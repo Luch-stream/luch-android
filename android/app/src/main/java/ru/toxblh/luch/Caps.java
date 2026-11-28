@@ -183,6 +183,11 @@ final class Caps {
         int rotation = d.getRotation();
         out.put("current", size.x + "x" + size.y + "@" + Math.round(d.getRefreshRate()));
         out.put("rotation", rotation * 90);
+        // Pixels per Android dp at that size (2.4375 on a Pixel drawing at 1080x2404): a sender that draws a desktop
+        // for a phone makes it this many times smaller in points, so it reads at the size of the phone's own apps.
+        android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+        d.getRealMetrics(metrics);
+        if (metrics.density > 0) out.put("density", Math.round(metrics.density * 10000) / 10000.0);
         out.put("refresh", Math.round(d.getRefreshRate()));
         out.put("type", deviceType(context));
         JSONArray hdr = new JSONArray();

@@ -789,7 +789,9 @@ the card or used for discovery.
   `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans). `audio`: MIME types with any
   decoder. `display`: `modes` ("WxH@Hz"), `hdr`, `game_mode` (minimal post-processing / ALLM). `device`: a snapshot
   of `battery`, `charge_mah`, `charging`, `thermal`, `power_save`, `interactive` when available.
-  `display` also carries `current` (rotated WxH@Hz), `rotation` (degrees), `refresh` (Hz), and `type` (tv/tablet/phone).
+  `display` also carries `current` (rotated WxH@Hz), `rotation` (degrees), `refresh` (Hz), `type` (tv/tablet/phone)
+  and `density` (pixels per Android dp at `current`, 2.4375 on a phone drawing at 1080x2404): a sender that draws a
+  desktop for a phone or tablet makes it that many times smaller in points, the size of the phone's own apps.
 
 - `bench`: measured, or `null` until done. Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`): decode
   latency at 1920x1080, 60 fps, low-latency configuration, queueInputBuffer → output. `prefer`: the MIME type to

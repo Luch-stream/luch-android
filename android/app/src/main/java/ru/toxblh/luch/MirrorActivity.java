@@ -97,7 +97,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         // The picture keeps its proportions on any screen (a phone is not 16:9): fit it in the window, bars on the sides.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             fit(r - l, b - t);
-            tellShape();
+            settleThenTell();
         });
         ink = new InkView(this, out -> InkView.viewFrame(video, ink, out), () -> {
             MirrorSession s = MirrorSession.current;
@@ -489,11 +489,22 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         lastPixels = null;
         cropSeenCount = 0;
         fit(rootView.getWidth(), rootView.getHeight());
-        tellShape();
+        settleThenTell();
         SurfaceHolder holder = video.getHolder();
         if (holder != null && holder.getSurface() != null && holder.getSurface().isValid()) {
             s.setSurface(holder.getSurface());
         }
+    }
+
+    private final Runnable tellShape = this::tellShape;
+
+    /**
+     * Tells how this screen stands once it has stood still for half a second: it opens the way the screen before it
+     * stood (Luch's own, upright on a phone) and turns a moment later, which is not worth a new screen on the sender.
+     */
+    private void settleThenTell() {
+        handler.removeCallbacks(tellShape);
+        handler.postDelayed(tellShape, 500);
     }
 
     /** The session told how this screen stands, and which way (1 on its side, 2 upright); none told yet: 0. */
@@ -529,6 +540,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         cropHandler.removeCallbacksAndMessages(null);
         if (cropAnim != null) cropAnim.cancel();
         handler.removeCallbacks(closeIfStillStopped);
+        handler.removeCallbacks(tellShape);
         if (shown == this) {
             shown = null;
             hotBadge = null;
