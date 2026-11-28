@@ -105,7 +105,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullUser"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 

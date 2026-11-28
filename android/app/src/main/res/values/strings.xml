@@ -124,6 +124,7 @@
     <string name="sound_android10">Android 10 or newer</string>
     <string name="hot_badge">🔥 hot — lower the quality</string>
     <string name="back_again_to_stop">Press Back again to stop</string>
+    <string name="panel_hide">Hide the panel</string>
     <string name="media_audio_short">Audio</string>
     <string name="media_subs_short">Subtitles</string>
     <string name="media_quality">Quality</string>

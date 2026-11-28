@@ -245,7 +245,17 @@ receiver → {"t":"stats","decode_ms":..,"host_ms":..,"fps":..,"lost":..,"droppe
            may also carry "battery" (percent), "charging", "thermal"
            ("none|light|moderate|severe|critical|emergency|shutdown"), "power_save", "interactive"
 sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH"}
+receiver → {"t":"display","current":"WxH@Hz","rotation":deg} how the picture's screen stands now: once it is up, and
+                                                             again whenever a phone turned it the other way
 ```
+
+**Turning.** On a phone or tablet the picture's screen turns with the device (as the person's auto-rotate allows); a
+TV's never does. `display` gives the screen's size the way it stands (`current`, as in the welcome's, section 5) once
+the picture is up and again each time it turns between on its side and upright. A sender that draws a screen of the
+receiver's own (a virtual screen at the receiver's mode) makes it again the same way up, with a new `start` on the same
+connection, once the turning has settled; a sender that shows its own screen as it is need do nothing, the receiver
+fits the picture. Until the first `display` a sender takes the receiver to be on its side: the welcome's `current` is
+how the receiver's own screens stood, which may be upright on a phone held on its side.
 
 The receiver ends a session itself with `reason` `back` (Back on the remote) or `screen_closed` (Home, another app
 on top, or the screen staying off; on Android 8+ the session first goes on without the screen, muted, and ends with

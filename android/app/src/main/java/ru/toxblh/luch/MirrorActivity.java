@@ -95,7 +95,10 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         // The picture keeps its proportions on any screen (a phone is not 16:9): fit it in the window, bars on the sides.
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> fit(r - l, b - t));
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            fit(r - l, b - t);
+            tellShape();
+        });
         ink = new InkView(this, out -> InkView.viewFrame(video, ink, out), () -> {
             MirrorSession s = MirrorSession.current;
             return s == null ? null : s.control;
@@ -486,9 +489,38 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         lastPixels = null;
         cropSeenCount = 0;
         fit(rootView.getWidth(), rootView.getHeight());
+        tellShape();
         SurfaceHolder holder = video.getHolder();
         if (holder != null && holder.getSurface() != null && holder.getSurface().isValid()) {
             s.setSurface(holder.getSurface());
+        }
+    }
+
+    /** The session told how this screen stands, and which way (1 on its side, 2 upright); none told yet: 0. */
+    private MirrorSession toldTo;
+    private int toldShape;
+
+    /**
+     * Turned with the phone, this screen tells the sender (PROTOCOL.md 4a, {@code display}): one that draws a screen
+     * of the receiver's own (ultra-low latency, extended) turns it to match. Once per session and shape; a TV, which
+     * never turns, tells once.
+     */
+    private void tellShape() {
+        MirrorSession s = MirrorSession.current;
+        Display d = getWindowManager().getDefaultDisplay();
+        if (s == null || d == null) return;
+        android.graphics.Point size = new android.graphics.Point();
+        d.getRealSize(size);
+        if (size.x <= 0 || size.y <= 0) return;
+        int shape = size.y > size.x ? 2 : 1;
+        if (s == toldTo && shape == toldShape) return;
+        toldTo = s;
+        toldShape = shape;
+        try {
+            s.control.send(new org.json.JSONObject().put("t", "display")
+                    .put("current", size.x + "x" + size.y + "@" + Math.round(d.getRefreshRate()))
+                    .put("rotation", d.getRotation() * 90));
+        } catch (org.json.JSONException ignored) {
         }
     }
 
@@ -507,6 +539,11 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override
     public void onBackPressed() {
+        // Back first takes the panel away, as it closes a menu; only on the picture does it stop the session.
+        if (panel.getVisibility() == View.VISIBLE) {
+            togglePanel();
+            return;
+        }
         if (backGuard.confirm(this)) stop();
     }
 
@@ -984,6 +1021,11 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         col.setOrientation(android.widget.LinearLayout.VERTICAL);
         int pad = Ui.dp(this, 16);
         col.setPadding(pad, pad, pad, pad);
+        // A tap inside a scrolling panel never reaches its own click: a button takes it away, as Back does.
+        android.widget.Button hide = Ui.button(this, "✕  " + getString(R.string.panel_hide), false, v -> togglePanel());
+        col.addView(hide, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                Ui.dp(this, 44)));
+        ((android.widget.LinearLayout.LayoutParams) hide.getLayoutParams()).gravity = Gravity.END;
         if (live != null) {
             java.util.List<Luch.Peer> peers = Luch.connected();
             col.addView(Ui.flowCard(this, peers.isEmpty() ? null : peers.get(0), live, Ui.isTv(this), Luch.name(this)));
