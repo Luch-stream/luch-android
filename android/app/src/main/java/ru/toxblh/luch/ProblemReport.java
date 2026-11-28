@@ -96,7 +96,8 @@ final class ProblemReport {
         Made made;
         try {
             made = build(app, what, hide);
-        } catch (IOException | JSONException | RuntimeException e) {
+        } catch (IOException | JSONException | RuntimeException | LinkageError e) {
+            // LinkageError: a helper class that cannot load (it once was Redact) fails the report, not the app.
             Log.w(LuchService.TAG, "report failed", e);
             tell(activity, app.getString(R.string.report_failed, String.valueOf(e.getMessage())));
             return;

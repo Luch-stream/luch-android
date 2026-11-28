@@ -16,8 +16,9 @@ import java.util.regex.Pattern;
  * apart. Loopback and the unspecified address stay: they say nothing about anyone. Plain Java, for the JVM tests.
  */
 final class Redact {
+    /** "[-:]", not "[:-]": Android's regex engine (ICU) reads "[:" as the start of a "[:property:]". */
     private static final Pattern MAC = Pattern.compile(
-            "(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f:])");
+            "(?<![0-9A-Fa-f:])[0-9A-Fa-f]{2}(?:[-:][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f:])");
     private static final String V4 = "(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)){3}";
     private static final String H = "[0-9A-Fa-f]{1,4}";
     /**
