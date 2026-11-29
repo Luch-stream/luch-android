@@ -216,6 +216,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
 
     private void analyze() {
         analyzing = false;
+        if (Build.VERSION.SDK_INT < 24) return;   // PixelCopy: before Android 7 the picture just fits
         MirrorSession s = MirrorSession.current;
         Surface surface = video.getHolder().getSurface();
         if (fitMode != 3 || s == null || surface == null || !surface.isValid() || s.videoWidth() <= 0 || s.videoHeight() <= 0) {

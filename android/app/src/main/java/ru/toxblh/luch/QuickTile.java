@@ -26,6 +26,7 @@ public class QuickTile extends TileService {
     }
 
     @Override
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")   // the Intent form only before Android 14
     public void onClick() {
         MirrorSession s = MirrorSession.current;
         if (s != null && !s.ended()) {

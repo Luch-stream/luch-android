@@ -191,8 +191,13 @@ final class Ui {
         return button(c, label, primary, 0, click);
     }
 
+    /** What a row of choices calls with the index picked (java.util.function only exists from Android 7). */
+    interface Pick {
+        void accept(int index);
+    }
+
     /** A row of choices, the chosen one filled; {@code pick} gets the index. */
-    static LinearLayout chips(Context c, String[] labels, int chosen, java.util.function.IntConsumer pick) {
+    static LinearLayout chips(Context c, String[] labels, int chosen, Pick pick) {
         LinearLayout row = new LinearLayout(c);
         for (int i = 0; i < labels.length; i++) {
             final int index = i;

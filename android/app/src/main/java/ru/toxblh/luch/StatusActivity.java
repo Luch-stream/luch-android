@@ -1158,6 +1158,7 @@ public class StatusActivity extends Activity {
      * The Wi‑Fi or Ethernet network senders reach us on. Not the active one: with a VPN on, that is the tunnel, and its
      * address is not where anyone on the LAN can find us.
      */
+    @android.annotation.TargetApi(23)   // its callers return early before Android 6
     static android.net.Network lan(ConnectivityManager cm) {
         for (android.net.Network n : cm.getAllNetworks()) {
             NetworkCapabilities c = cm.getNetworkCapabilities(n);

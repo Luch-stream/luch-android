@@ -120,6 +120,7 @@ final class AudioFeed {
         encoder = null;
     }
 
+    @android.annotation.TargetApi(29)   // made only where possible(): Android 10+
     private void loop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
