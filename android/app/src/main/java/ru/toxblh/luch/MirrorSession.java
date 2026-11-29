@@ -480,6 +480,23 @@ final class MirrorSession {
         lost(why);
     }
 
+    /**
+     * Releases the decoder on a thread of its own and waits for it, at most {@code ms}. A codec that hangs (a media server
+     * that spins, as the 6.0 emulator's does at times) would hold the end of the session, which would then stay current
+     * and no later start be answered. Waiting otherwise keeps a TV with one hardware decoder from being asked for two.
+     */
+    private static void releaseWithin(MediaCodec d, long ms) {
+        Thread t = new Thread(() -> release(d), "luch-decoder-release");
+        t.setDaemon(true);
+        t.start();
+        try {
+            t.join(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (t.isAlive()) Log.w(LuchService.TAG, "decoder release hangs for " + ms + " ms: the session ends without it");
+    }
+
     private static void release(MediaCodec d) {
         try {
             d.stop();
@@ -1451,7 +1468,7 @@ final class MirrorSession {
         if (videoSocket != null) videoSocket.close();
         if (audioSocket != null) audioSocket.close();
         MediaCodec d = takeDecoder();
-        if (d != null) release(d);
+        if (d != null) releaseWithin(d, 2_000);
         synchronized (MirrorSession.class) {
             if (current == this) current = null;
         }
