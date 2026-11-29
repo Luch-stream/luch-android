@@ -276,9 +276,24 @@ final class TestSender {
     JSONObject start(JSONObject audio) throws Exception {
         JSONObject bench = Bench.cached(InstrumentationRegistry.getInstrumentation().getTargetContext());
         if (bench != null && !bench.optString("prefer").isEmpty()) codec = bench.optString("prefer");
-        // the clips the test can send
-        if (!codec.equals("video/hevc") && !codec.equals(Av1.MIME)) codec = "video/avc";
+        // The clips the test can send. Without one of the preferred codec (VP9, which a loaded emulator may prefer),
+        // the faster of HEVC and AVC that the bench decoded: the 5.0 emulator decodes no High-profile AVC at all.
+        if (!codec.equals("video/hevc") && !codec.equals(Av1.MIME)) codec = fasterClip(bench);
         return startCodec(codec, audio);
+    }
+
+    private static String fasterClip(JSONObject bench) {
+        String best = "video/avc";
+        double bestMs = Double.MAX_VALUE;
+        for (String mime : new String[] {"video/hevc", "video/avc"}) {
+            JSONObject r = bench == null ? null : bench.optJSONObject(mime);
+            double ms = r == null || r.has("error") ? Double.NaN : r.optDouble("ms", Double.NaN);
+            if (!Double.isNaN(ms) && ms < bestMs) {
+                bestMs = ms;
+                best = mime;
+            }
+        }
+        return best;
     }
 
     /** A start's "group" (PROTOCOL.md 4k), null for none: what an older sender sends. */

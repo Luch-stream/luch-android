@@ -51,8 +51,19 @@ public class SyncTest {
         return new JSONObject().put("codec", "audio/opus").put("rate", 48000).put("channels", 2).put("frame_ms", 5);
     }
 
+    /**
+     * The mirror screen first: the receiver waits for it before decoding (seconds after a Home before Android 10), and
+     * the frames that queued up meanwhile would read as that late in need_ms.
+     */
+    private static void screenUp() {
+        long until = SystemClock.uptimeMillis() + 10_000;
+        while (!MirrorActivity.isShown() && SystemClock.uptimeMillis() < until) SystemClock.sleep(50);
+        assertTrue("mirror screen did not open", MirrorActivity.isShown());
+    }
+
     /** Streams picture and silence for {@code ms}; returns the stats lines. */
     private java.util.List<JSONObject> stream(JSONObject ready, long ms) throws Exception {
+        screenUp();
         sender.sendOpusHead(ready.getInt("audio_port"));
         Thread a = sender.streamSilence(ready.getInt("audio_port"), ms);
         sender.stream(ready.getInt("video_port"), ms);
@@ -135,6 +146,7 @@ public class SyncTest {
                 .put("mode", "interactive").put("tolerance_ms", 20);
         sender.delayUnits = 0;
         JSONObject ready = sender.start(null);
+        screenUp();
         sender.stream(ready.getInt("video_port"), 5_000);
         JSONObject last = null;
         for (JSONObject m : sender.drain()) {
