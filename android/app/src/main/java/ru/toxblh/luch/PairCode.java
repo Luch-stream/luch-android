@@ -26,6 +26,11 @@ import java.util.concurrent.TimeUnit;
  * lets this phone in without asking.
  */
 public class PairCode extends Activity {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private static final String CHANNEL = "pair";
     private static final int NOTIFICATION = 7;
     private static final long WAIT_S = 150;   // the TV keeps its code for 2 minutes

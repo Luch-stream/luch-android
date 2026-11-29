@@ -226,4 +226,16 @@
         <item quantity="many">%d файлов не показаны: телевизор показывает что-то одно</item>
         <item quantity="other">%d файла не показаны: телевизор показывает что-то одно</item>
     </plurals>
+    <string name="check_update">Проверить обновления</string>
+    <string name="update_checking">Проверяю…</string>
+    <string name="update_latest">Установлена последняя версия (%s)</string>
+    <string name="update_found">Вышла версия %s: кнопка на главном экране</string>
+    <string name="update_check_failed">Не удалось проверить: нет связи с лентой релизов</string>
+    <string name="setting_language">Язык</string>
+    <string name="language_system">Системный</string>
+    <string name="group_general">ОСНОВНЫЕ</string>
+    <string name="group_security">БЕЗОПАСНОСТЬ</string>
+    <string name="group_updates">ОБНОВЛЕНИЯ</string>
+    <string name="group_diagnostics">ДИАГНОСТИКА</string>
+    <string name="version_label">Версия</string>
 </resources>

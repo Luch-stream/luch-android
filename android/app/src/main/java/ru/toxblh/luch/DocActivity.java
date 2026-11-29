@@ -40,6 +40,11 @@ import java.util.concurrent.Executors;
  * page, OK switches between the whole page and the page's width (up/down then scroll), Back stops.
  */
 public class DocActivity extends Activity {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private final BackGuard backGuard = new BackGuard();
     static final long MAX_BYTES = 200L * 1024 * 1024;
 

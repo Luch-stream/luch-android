@@ -32,6 +32,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.net.Inet4Address;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -53,6 +54,8 @@ public class StatusActivity extends Activity {
     private boolean backOn;
     /** 0 receive, 1 send. */
     private int tab;
+    /** The settings page (the gear), a phone's: groups of rows instead of one list under the receiver. */
+    private boolean settingsOpen;
     private boolean receivingNow, sendingNow;
     private GestureDetector swipe;
     private Luch.Receiver pending;
@@ -69,7 +72,7 @@ public class StatusActivity extends Activity {
             c.fontScale = 1.1f;
             base = base.createConfigurationContext(c);
         }
-        super.attachBaseContext(base);
+        super.attachBaseContext(Lang.wrap(base));
     }
 
     @Override
@@ -194,6 +197,12 @@ public class StatusActivity extends Activity {
         pulses.clear();
         root.removeAllViews();
         content = root;
+        if (settingsOpen && !tvMode) {
+            settingsPage(enabled);
+            updateButton(demo);
+            syncBack();
+            return;
+        }
         if (!tvMode) header();
         boolean sending = Sender.active();
         if (live != null) tab = 0;
@@ -250,8 +259,6 @@ public class StatusActivity extends Activity {
             } else {
                 split();
                 nearbyList(nearby, tv, name);
-                spacer();
-                settingsCard(enabled);
             }
             if (enabled) findMe();
         }
@@ -643,6 +650,11 @@ public class StatusActivity extends Activity {
 
     /** Back goes one step: from "Send" to "Receive" first, only then out of the app. */
     private boolean backStep() {
+        if (settingsOpen) {
+            settingsOpen = false;
+            render();
+            return true;
+        }
         if (tab == 1 && !sendingNow) {
             switchTab(0);
             return true;
@@ -658,7 +670,7 @@ public class StatusActivity extends Activity {
     /** Android 13+: the callback exists only while there is a step to go back to, so the system keeps its own exit animation otherwise. */
     private void syncBack() {
         if (Build.VERSION.SDK_INT < 33) return;
-        boolean need = tab == 1 && !sendingNow;
+        boolean need = settingsOpen || (tab == 1 && !sendingNow);
         if (need == backOn) return;
         backOn = need;
         if (backCb == null) backCb = () -> backStep();
@@ -692,7 +704,10 @@ public class StatusActivity extends Activity {
         gear.setColorFilter(Ui.TEXT);
         gear.setBackground(Ui.round(this, Ui.BUTTON_TONAL, 24, 0));
         gear.setContentDescription(getString(R.string.settings));
-        gear.setOnClickListener(v -> renameDialog());
+        gear.setOnClickListener(v -> {
+            settingsOpen = true;
+            render();
+        });
         row.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
         content.addView(row, Ui.below(this, 0));
     }
@@ -998,12 +1013,115 @@ public class StatusActivity extends Activity {
             card.addView(dryRunRow());
         }
         card.addView(divider());
+        card.addView(languageRow());
+        if (Updater.enabled()) {
+            card.addView(divider());
+            card.addView(checkUpdateRow());
+        }
+        card.addView(divider());
         card.addView(reportRow());
         if (AutoReports.available()) {
             card.addView(divider());
             card.addView(autoReportsRow());
         }
         content.addView(card, Ui.below(this, 20));
+    }
+
+    /** A row that shows a value on the right and does something when pressed. */
+    private View valueRow(String label, String value, View.OnClickListener click) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.addView(Ui.text(this, label, 17, Ui.TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(Ui.text(this, value, 15, Ui.MUTED, false));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(click);
+        return row;
+    }
+
+    /** One group of the settings page: a caption over a card of rows. */
+    private LinearLayout group(String title, View... rows) {
+        TextView head = Ui.label(this, title);
+        head.setPadding(dp(8), dp(22), 0, dp(10));
+        content.addView(head);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        for (int i = 0; i < rows.length; i++) {
+            if (i > 0) card.addView(divider());
+            card.addView(rows[i]);
+        }
+        content.addView(card, Ui.below(this, 0));
+        return card;
+    }
+
+    /** The gear: back arrow and title, then the groups General, Security, Updates, Diagnostics. */
+    private void settingsPage(boolean enabled) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        ImageButton back = new ImageButton(this);
+        back.setImageResource(R.drawable.ic_back);
+        back.setColorFilter(Ui.TEXT);
+        back.setBackground(Ui.round(this, Ui.BUTTON_TONAL, 24, 0));
+        back.setContentDescription(getString(R.string.rename_cancel));
+        back.setOnClickListener(v -> backStep());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView title = Ui.text(this, getString(R.string.settings), 26, Ui.AMBER, true);
+        title.setPadding(dp(16), 0, 0, 0);
+        bar.addView(title);
+        content.addView(bar, Ui.below(this, 0));
+
+        Gate gate = ControlServer.gate(this);
+        List<View> general = new ArrayList<>();
+        general.add(valueRow(getString(R.string.rename_title), Luch.name(this), v -> renameDialog()));
+        general.add(languageRow());
+        general.add(switchRow(getString(R.string.setting_background), enabled, (b, on) -> {
+            Luch.setEnabled(this, on);
+            render();
+        }));
+        general.add(switchRow(getString(R.string.setting_offer), Luch.offerNotification(this),
+                (b, on) -> Luch.setOfferNotification(this, on)));
+        group(getString(R.string.group_general), general.toArray(new View[0]));
+
+        List<View> security = new ArrayList<>();
+        security.add(switchRow(getString(R.string.setting_guest), gate.guest(), (b, on) -> gate.setGuest(on)));
+        int paired = gate.paired().size();
+        if (paired > 0) security.add(forgetRow(gate, paired));
+        if (SleepService.supported()) security.add(sleepRow());
+        group(getString(R.string.group_security), security.toArray(new View[0]));
+
+        if (Updater.enabled()) {
+            group(getString(R.string.group_updates),
+                    valueRow(getString(R.string.version_label), Updater.currentVersion(this), v -> { }),
+                    checkUpdateRow());
+        }
+
+        List<View> diag = new ArrayList<>();
+        diag.add(reportRow());
+        if (AutoReports.available()) diag.add(autoReportsRow());
+        if (BuildConfig.DEBUG) diag.add(dryRunRow());
+        group(getString(R.string.group_diagnostics), diag.toArray(new View[0]));
+    }
+
+    /** "Paired computers: N": one press of OK would undo every pairing, so it is asked first, "Cancel" in focus. */
+    private View forgetRow(Gate gate, int paired) {
+        View forget = Ui.text(this, getString(R.string.setting_paired, paired), 17, Ui.TEXT, false);
+        forget.setPadding(dp(20), dp(14), dp(20), dp(14));
+        forget.setFocusable(true);
+        forget.setClickable(true);
+        forget.setOnClickListener(v -> new android.app.AlertDialog.Builder(this,
+                android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(getString(R.string.forget_title, paired))
+                .setMessage(R.string.forget_message)
+                .setPositiveButton(R.string.forget_yes, (d, w) -> {
+                    gate.forgetAll();
+                    render();
+                })
+                .setNegativeButton(R.string.rename_cancel, null)
+                .show()
+                .getButton(android.content.DialogInterface.BUTTON_NEGATIVE).requestFocus());
+        return forget;
     }
 
     private View divider() {
@@ -1027,6 +1145,69 @@ public class StatusActivity extends Activity {
                     : getString(R.string.calibration_refused, o.why);
             runOnUiThread(() -> t.setText(text));
         }, "luch-calibration-dry-run").start());
+        return t;
+    }
+
+    /** The app's language: the system's or one of {@link Lang#CODES}; the screen is made again with it. */
+    private View languageRow() {
+        String now = Lang.get(this);
+        String name = getString(R.string.language_system);
+        for (int i = 1; i < Lang.CODES.length; i++) if (Lang.CODES[i].equals(now)) name = Lang.NAMES[i];
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.addView(Ui.text(this, getString(R.string.setting_language), 17, Ui.TEXT, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(Ui.text(this, name, 15, Ui.MUTED, false));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(v -> {
+            String[] items = new String[Lang.CODES.length];
+            int checked = 0;
+            for (int i = 0; i < items.length; i++) {
+                items[i] = i == 0 ? getString(R.string.language_system) : Lang.NAMES[i];
+                if (Lang.CODES[i].equals(now)) checked = i;
+            }
+            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(R.string.setting_language)
+                    .setSingleChoiceItems(items, checked, (d, which) -> {
+                        d.dismiss();
+                        if (!Lang.CODES[which].equals(now)) {
+                            Lang.set(this, Lang.CODES[which]);
+                            recreate();
+                        }
+                    })
+                    .show();
+        });
+        return row;
+    }
+
+    /** Asks the release feed now, not at the next daily check; the answer is in the row, an update found gets its button. */
+    private View checkUpdateRow() {
+        TextView t = Ui.text(this, getString(R.string.check_update), 17, Ui.TEXT, false);
+        t.setPadding(dp(20), dp(14), dp(20), dp(14));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setOnClickListener(v -> {
+            t.setText(R.string.update_checking);
+            Context app = getApplicationContext();
+            new Thread(() -> {
+                String answer;
+                try {
+                    Updater.Release r = Updater.check(app, Updater.LATEST);
+                    Updater.available = r;
+                    answer = r == null ? getString(R.string.update_latest, Updater.currentVersion(app))
+                            : getString(R.string.update_found, r.version);
+                } catch (java.io.IOException e) {
+                    answer = getString(R.string.update_check_failed);
+                }
+                String text = answer;
+                runOnUiThread(() -> {
+                    Luch.notifyListeners();
+                    t.setText(text);
+                });
+            }, "luch-update-check-now").start();
+        });
         return t;
     }
 
