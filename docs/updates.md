@@ -49,6 +49,8 @@ Failures worth knowing about (a digest or key mismatch, the installer refusing) 
   push the tag. Both CIs build the same numbers, so a TV that took one feed's APK can take the other's next time.
 - APKs signed with another key (`luch-debug.apk`, or a release from before the release key, 0.2) cannot be updated
   over: install `luch-release.apk` once by hand (`adb install`; uninstall the old one first if Android refuses).
+  A release build signed with the debug key (`-PluchDebugSign`) does not offer updates at all, since every one
+  would fail on the press.
 
 ## Trying an update on an emulator
 

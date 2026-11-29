@@ -58,6 +58,13 @@ public class UpdaterTest {
     }
 
     @Test
+    public void aCopySignedWithTheDebugKeyIsRecognised() {
+        // The tests run in a debug build, signed with the SDK's debug key: a release built that way
+        // (-PluchDebugSign) offers no update, since Android would refuse the release key's APK over it.
+        assertTrue(Updater.debugSigned(context));
+    }
+
+    @Test
     public void versionsCompareByNumber() {
         assertTrue(Updater.compare("0.3", "0.2") > 0);
         assertTrue(Updater.compare("0.10", "0.9") > 0);

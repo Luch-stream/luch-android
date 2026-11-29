@@ -179,6 +179,31 @@ final class Updater {
     }
 
     /** Whether the APK is signed with the same key as this app (an update from anyone else would be refused anyway). */
+    /** Signed with the Android SDK's debug key (its certificate is always "CN=Android Debug"). */
+    static boolean debugSigned(Context context) {
+        PackageManager pm = context.getPackageManager();
+        try {
+            Signature[] mine;
+            if (Build.VERSION.SDK_INT >= 28) {
+                PackageInfo self = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
+                mine = self.signingInfo == null ? null : self.signingInfo.getApkContentsSigners();
+            } else {
+                mine = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES).signatures;
+            }
+            if (mine == null) return false;
+            java.security.cert.CertificateFactory cf = java.security.cert.CertificateFactory.getInstance("X.509");
+            for (Signature s : mine) {
+                java.security.cert.X509Certificate c = (java.security.cert.X509Certificate)
+                        cf.generateCertificate(new java.io.ByteArrayInputStream(s.toByteArray()));
+                String dn = c.getSubjectX500Principal().getName().toLowerCase(java.util.Locale.ROOT);
+                if (dn.contains("cn=android debug")) return true;
+            }
+            return false;
+        } catch (PackageManager.NameNotFoundException | java.security.cert.CertificateException e) {
+            return false;
+        }
+    }
+
     static boolean sameSigner(Context context, File apk) {
         PackageManager pm = context.getPackageManager();
         try {
@@ -258,6 +283,12 @@ final class Updater {
 
     private static void checkInBackground(Context app, boolean mayInstall) {
         lastCheckMs = System.currentTimeMillis();
+        if (!BuildConfig.DEBUG && debugSigned(app)) {
+            // A release built locally (-PluchDebugSign): Android installs no release over it, so offering one would
+            // only fail on the press. It is replaced by hand once (docs/updates.md).
+            Log.i(LuchService.TAG, "update check: skipped, this copy is signed with the debug key");
+            return;
+        }
         new Thread(() -> {
             try {
                 Release r = check(app, latestUrl(app));
