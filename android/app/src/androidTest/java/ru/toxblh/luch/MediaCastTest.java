@@ -27,7 +27,8 @@ import java.io.InputStream;
 
 /**
  * Media (PROTOCOL.md section 4b) as a sender plays it: a 12 s clip with two sound tracks and WebVTT subtitles, served
- * over HTTP on loopback, so the sender's address is 127.0.0.1 and the "only from the sender" rule holds.
+ * over HTTP on loopback, so the sender's address is 127.0.0.1 and the "only from the sender" rule holds. Its picture
+ * is H.264 Constrained Baseline: the Android 5.0 emulator's software decoder takes no other profile.
  */
 @RunWith(AndroidJUnit4.class)
 public class MediaCastTest {
