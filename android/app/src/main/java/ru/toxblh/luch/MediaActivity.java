@@ -67,6 +67,11 @@ import java.util.Map;
  */
 @OptIn(markerClass = UnstableApi.class)
 public class MediaActivity extends Activity implements SurfaceHolder.Callback, Player.Listener {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private final BackGuard backGuard = new BackGuard();
     static final float[] RATES = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
     private static final long REPORT_MS = 5000, OSD_MS = 3000, LOAD_MS = 30_000;

@@ -226,4 +226,16 @@
         <item quantity="one">%d file left out: the TV shows one kind at a time</item>
         <item quantity="other">%d files left out: the TV shows one kind at a time</item>
     </plurals>
+    <string name="check_update">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_latest">This is the latest version (%s)</string>
+    <string name="update_found">Version %s is out: the button is on the main screen</string>
+    <string name="update_check_failed">Could not check: no connection to the release feed</string>
+    <string name="setting_language">Language</string>
+    <string name="language_system">System</string>
+    <string name="group_general">GENERAL</string>
+    <string name="group_security">SECURITY</string>
+    <string name="group_updates">UPDATES</string>
+    <string name="group_diagnostics">DIAGNOSTICS</string>
+    <string name="version_label">Version</string>
 </resources>

@@ -28,6 +28,11 @@ import android.widget.TextView;
  * Wi-Fi held in low-latency mode while it is up. Back ends the session; Home or another app on top only mutes it (Android 8+).
  */
 public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private final BackGuard backGuard = new BackGuard();
     private static volatile MirrorActivity shown;
     /** What the picture is actually being rendered into, for the stats overlay. */

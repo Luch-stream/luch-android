@@ -24,6 +24,11 @@ import java.util.List;
  * the app it was shared from, and stays until the TV shows the thing, so a pairing code can be typed meanwhile.
  */
 public class ShareActivity extends Activity implements CastService.Progress {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private static final int REQUEST_CAPTURE = 78, REQUEST_AUDIO = 79;
     private static final long LOOK_MS = 6000;
     private final Handler main = new Handler(Looper.getMainLooper());

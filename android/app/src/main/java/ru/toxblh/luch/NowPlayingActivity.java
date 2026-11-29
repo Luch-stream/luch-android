@@ -32,6 +32,11 @@ import java.net.URL;
  * ends the session.
  */
 public class NowPlayingActivity extends Activity {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private final BackGuard backGuard = new BackGuard();
     private static final long DIM_MS = 15_000;
     private static volatile NowPlayingActivity instance;

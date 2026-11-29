@@ -29,6 +29,11 @@ import java.util.concurrent.Executors;
 
 /** One photo of a {@link PhotoSession} full screen, on black, fitted; left and right on the remote (or a swipe) go to the next. */
 public class PhotoActivity extends Activity {
+    @Override
+    protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(Lang.wrap(base));
+    }
+
     private final BackGuard backGuard = new BackGuard();
     private static final long MAX_BYTES = 80L * 1024 * 1024;
     private static final int MAX_SIDE = 4096;
