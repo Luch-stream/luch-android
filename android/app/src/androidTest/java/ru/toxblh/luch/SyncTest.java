@@ -5,7 +5,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assume.assumeTrue;
 
+import android.os.Build;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -79,10 +81,13 @@ public class SyncTest {
         JSONObject ready = sender.start(audio());
         java.util.List<JSONObject> stats = stream(ready, 8_000);
         assertTrue("clock requests: " + sender.clockRequests.get(), sender.clockRequests.get() >= 16);
-        JSONObject last = null;
-        for (JSONObject s : stats) if (s.has("sync_err_ms") && s.optJSONObject("out") != null
-                && s.getJSONObject("out").has("video_err_ms")) last = s;
-        assertNotNull("no stats with both errors: " + stats, last);
+        JSONObject last = null, lastVideo = null;
+        for (JSONObject s : stats) {
+            JSONObject o = s.optJSONObject("out");
+            if (s.has("sync_err_ms") && o != null && o.has("audio_resyncs")) last = s;
+            if (s.has("sync_err_ms") && o != null && o.has("video_err_ms")) lastVideo = s;
+        }
+        assertNotNull("no stats with the sound's error: " + stats, last);
         Log.i("LuchTest", "group stats " + last);
         JSONObject clock = last.getJSONObject("clock");
         // On one device the round trip is local: the estimate must be well under a millisecond.
@@ -92,12 +97,6 @@ public class SyncTest {
         // after (the stats of the last seconds must agree with the first that had them).
         JSONObject out = last.getJSONObject("out");
         assertTrue(last.toString(), out.getInt("audio_resyncs") <= 4);
-        // A picture is shown near pts + D. Released at T − P/2, it should read within ±P/2 on a TV; the emulator
-        // reports its renders 5 to 10 ms before the time asked for, so here it reads −14 to −18 ms at 60 Hz. Only a
-        // real display can prove the half period (docs: sync, real-device plan).
-        double ve = out.getDouble("video_err_ms");
-        assertTrue(last.toString(), Math.abs(ve) < 25);
-        assertEquals(last.toString(), 300, out.getDouble("video_pts_ms"), 25);
         assertTrue(last.toString(), last.getDouble("need_ms") > 0 && last.getDouble("need_ms") < 300);
         int resyncs = -1;
         for (JSONObject s : stats) {
@@ -106,6 +105,26 @@ public class SyncTest {
             if (resyncs < 0) resyncs = o.getInt("audio_resyncs");
             assertEquals("no resync in the last seconds: " + stats, resyncs, o.getInt("audio_resyncs"));
         }
+        assumeRenderCallbacks(lastVideo, "no stats with the picture's error");
+        JSONObject vout = lastVideo.getJSONObject("out");
+        // A picture is shown near pts + D. Released at T − P/2, it should read within ±P/2 on a TV; the emulator
+        // reports its renders 5 to 10 ms before the time asked for, so here it reads −14 to −18 ms at 60 Hz. Only a
+        // real display can prove the half period (docs: sync, real-device plan).
+        double ve = vout.getDouble("video_err_ms");
+        assertTrue(lastVideo.toString(), Math.abs(ve) < 25);
+        assertEquals(lastVideo.toString(), 300, vout.getDouble("video_pts_ms"), 25);
+    }
+
+    /**
+     * When a picture was shown comes from the decoder's render callback alone: there is none before Android 6, and
+     * the 6.0 and 7.0 emulators never call it (the stats' video_ms is estimated there, the picture's sync figures are
+     * left out). From Android 8.0 they must be there.
+     */
+    private static void assumeRenderCallbacks(JSONObject stats, String what) {
+        if (stats == null && Build.VERSION.SDK_INT < 26) {
+            assumeTrue("no render callbacks here: when a picture was shown is not measured", false);
+        }
+        assertNotNull(what, stats);
     }
 
     @Test
@@ -121,7 +140,7 @@ public class SyncTest {
             if ("stats".equals(m.optString("t")) && m.optJSONObject("out") != null
                     && m.getJSONObject("out").has("video_pts_ms")) last = m;
         }
-        assertNotNull("no pts → display in stats", last);
+        assumeRenderCallbacks(last, "no pts → display in stats");
         Log.i("LuchTest", "interactive stats " + last);
         assertTrue(sender.clockRequests.get() >= 16);
         double vpts = last.getJSONObject("out").getDouble("video_pts_ms");

@@ -103,6 +103,12 @@ final class MirrorSession {
      * track's timestamps, and decoder input to the display from the render callbacks, both without the picture's hold.
      */
     private final Window audioMs = new Window(2000), videoMs = new Window(600);
+    /**
+     * The render callback has been heard from. Some Android 6 and 7 systems (their emulators among them) never call
+     * it: past {@link #NO_RENDER_CALLBACK_FRAMES} frames without one, the path is estimated as before Android 6.
+     */
+    private volatile boolean renderCallbacks;
+    private static final int NO_RENDER_CALLBACK_FRAMES = 60;
     private volatile AudioOut audioOut;
     /** The scheduled playout's hard resyncs and concealed chunks so far, for stats. */
     private volatile int audioResyncs = -1, audioConcealed;
@@ -802,7 +808,7 @@ final class MirrorSession {
                     framesRendered++;
                     decodeUsSum += now / 1000 - pts;
                     decodeCount++;
-                    if (Build.VERSION.SDK_INT < 23) {
+                    if (estimatePath()) {
                         synchronized (videoMs) {
                             videoMs.add((now / 1000 - pts) / 1000.0 + periodNs / 1e6);
                         }
@@ -826,7 +832,7 @@ final class MirrorSession {
                 codec.releaseOutputBuffer(index, System.nanoTime() + hold);
                 framesRendered++;
                 now = System.nanoTime() / 1000;
-                if (Build.VERSION.SDK_INT < 23) {
+                if (estimatePath()) {
                     // No render callback: decode time and one refresh period stand for the path to the display.
                     synchronized (videoMs) {
                         videoMs.add((now - pts) / 1000.0 + periodNs / 1e6);
@@ -842,6 +848,11 @@ final class MirrorSession {
                 report("render", e);
             }
         }
+    }
+
+    /** No render callback to measure the picture's path by: none before Android 6, or none has come. */
+    private boolean estimatePath() {
+        return Build.VERSION.SDK_INT < 23 || !renderCallbacks && framesRendered > NO_RENDER_CALLBACK_FRAMES;
     }
 
     /** The frame of decoder pts {@code pts} is on its way to the screen: for shown_seq and the render callback. */
@@ -874,6 +885,10 @@ final class MirrorSession {
         double path = due == 0 ? (nanoTime / 1000 - ptsUs) / 1000.0 - hold / 1e6
                 : (decoded - ptsUs * 1000 + Math.max(0, nanoTime - rel)) / 1e6;
         synchronized (videoMs) {
+            if (!renderCallbacks) {
+                renderCallbacks = true;
+                videoMs.clear();   // estimates made while it was late: the measurements take over
+            }
             videoMs.add(path);
         }
         if (sync != null && sender != Long.MIN_VALUE) {

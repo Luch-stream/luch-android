@@ -686,8 +686,9 @@ sender   → {"t":"offset","ms":<signed>}       this receiver's own correction, 
   `sync_err_ms`: the median of presented − due over the last second (the sound's when it plays sound, else the
   picture's; `out.video_err_ms` is the picture's). `out.audio_ms`: arrival (scheduled: decode plus the track) to the
   ear, from `AudioTrack.getTimestamp` (`audio_src` `timestamp`) or the playback head and a 20 ms guess (`head`);
-  `out.video_ms`: decoder input to the display, from the render callbacks; `out.video_pts_ms`: pts to the display,
-  what an interactive sender waits the sound for.
+  `out.video_ms`: decoder input to the display, from the render callbacks (none before Android 6, and some 6.0 and 7.x
+  systems never call them: decode time plus a refresh period there, and no `video_pts_ms` or `video_err_ms`);
+  `out.video_pts_ms`: pts to the display, what an interactive sender waits the sound for.
 - **D.** Watching: one D for all, the largest `need_ms` plus 2 ms, at least 150 ms; it rises at once and falls by 1 ms
   a second after 30 s well below. Interactive: the picture at once (D = 0 on video packets) and the sound at the later
   of its own need and the TVs' `video_pts_ms`; only a speaker slower than the picture plus `tolerance_ms` holds the

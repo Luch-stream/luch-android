@@ -16,6 +16,11 @@ Nobody on the project has such hardware: everything below is checked on emulator
 | Android 7.0 (24) | `Display.getHdrCapabilities`, `java.util.function`, `ConcurrentHashMap.newKeySet` | HDR left empty, own interface, `Collections.newSetFromMap` | `hdr_info` |
 | Android 6.0 (23) | `Context.getSystemService(Class)`, `AudioTrack.Builder`, `write(byte[]…, WRITE_NON_BLOCKING)`, `Display.getSupportedModes`, `getActiveNetwork`, `ImageFormat.PRIVATE`, `KEY_PRIORITY` / `KEY_OPERATING_RATE` | `Compat.service` by name, the old `AudioTrack` constructor, `write(ByteBuffer…)`, the current mode only, `Compat.ipv4()`, the decoder bench decodes to memory, no decoder keys at all | `display_modes` |
 
+Android 6.0 brought MediaCodec's render callback, which says when each picture really reached the display; some 6.0
+and 7.x systems never call it (their emulators among them). Without one, and after 60 frames without one, the
+picture's path (`video_ms` in the stats, and the `sync` hold that comes from it) is decode time plus a refresh period,
+and a group's picture figures (`video_err_ms`, `video_pts_ms`) are left out (PROTOCOL.md 4h).
+
 Before Android 7 the audio buffer cannot be shortened, and the system may give a track more than asked for (the 5.0
 emulator: 3343 frames for the 2229 asked, 70 ms): the receiver reads what the track really has (`getNativeFrameCount`,
 `getBufferSizeInFrames` on 6.0). A group's scheduled sound keeps the track full, and a track starts only once full: with
