@@ -75,6 +75,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private MediaCast cast;
     private ExoPlayer player;
     private boolean prepared, surfaceReady, ended;
+    /** The screen's close after an end or a failure, waiting (closeSoon). */
+    private Runnable closing;
     private String state = "loading";
     /** The player waits for data while it should play: told as "loading", so a sender stops moving its clock. */
     private boolean buffering;
@@ -215,6 +217,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     /** Starts {@code m}, replacing whatever played. */
     void take(MediaCast m) {
+        if (closing != null) main.removeCallbacks(closing);
+        closing = null;
         if (cast != null) cast.detach(this);
         cast = m;
         ink.reset();
@@ -341,10 +345,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                 ended = true;
                 lastBy = "receiver";
                 setState("ended");
-                main.postDelayed(() -> {
-                    if (cast != null) cast.endedHere("ended");
-                    finish();
-                }, 1500);
+                closeSoon("ended", 1500);
                 break;
             default:
                 break;
@@ -419,11 +420,24 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         lastBy = "receiver";
         state = "error";
         report(detail);
+        closeSoon("error", 3000);
+    }
+
+    /**
+     * Closes the screen in a moment, once the sender has seen the end or the error; the cast it was for is told why.
+     * A new cast meanwhile (a sender trying the link another way right after a failure) keeps the screen: take()
+     * drops this, or the new cast's screen would close under it and the sender hear that it ended.
+     */
+    private void closeSoon(String reason, long ms) {
         MediaCast m = cast;
-        main.postDelayed(() -> {
-            if (m != null && m == cast) m.endedHere("error");
+        if (closing != null) main.removeCallbacks(closing);
+        closing = () -> {
+            closing = null;
+            if (m == null || m != cast) return;
+            m.endedHere(reason);
             finish();
-        }, 3000);
+        };
+        main.postDelayed(closing, ms);
     }
 
     // ---- commands, from the sender or from the remote --------------------------------------------------------

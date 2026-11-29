@@ -277,6 +277,28 @@ public class MediaCastTest {
         assertEquals("ended", stop.getString("reason"));
     }
 
+    /**
+     * A sender that tries the link another way right after the TV failed it (the browser extension: direct, then
+     * relayed) gets the second cast played on, not closed with the first one's error screen a moment later.
+     */
+    @Test
+    public void aCastRightAfterAFailurePlaysOn() throws Exception {
+        sender.send(new JSONObject().put("t", "media").put("via", "sender").put("title", "Gone")
+                .put("src", new JSONArray().put(new JSONObject().put("url", http.url("gone.mp4")).put("mime", "video/mp4"))));
+        JSONObject failed = state(m -> m.optString("state").equals("error"), "the first one fails");
+        assertTrue(failed.toString(), failed.optString("detail").contains("HTTP 404"));
+        sender.send(media());
+        state(m -> m.optString("state").equals("playing"), "the second one plays");
+        // past the moment the failed one's screen would have closed
+        SystemClock.sleep(4_000);
+        for (JSONObject m : sender.drain()) {
+            assertFalse("no stop: " + m, m.optString("t").equals("stop"));
+        }
+        assertNotNull(MediaCast.current);
+        cmd(new JSONObject().put("do", "state"));
+        assertEquals("playing", state(m -> true, "state after").optString("state"));
+    }
+
     @Test
     public void aSenderThatGoesTakesItsVideoAlong() throws Exception {
         sender.send(media());
