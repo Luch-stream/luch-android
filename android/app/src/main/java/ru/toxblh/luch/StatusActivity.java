@@ -146,6 +146,12 @@ public class StatusActivity extends Activity {
         Luch.addListener(listener);
         render();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
+        if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
+        // Back from Android's "install unknown apps" page with the switch on: go on with the update asked for.
+        if (updateAfterAllow && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
+            updateAfterAllow = false;
+            installUpdate();
+        }
     }
 
     /**
@@ -237,6 +243,8 @@ public class StatusActivity extends Activity {
                 right.addView(panel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 content = panel;
                 nearbyList(nearby, tv, name);
+                // Inside the panel, above the settings: below them it falls off the bottom of a TV's screen.
+                updateButton(demo);
                 spacer();
                 settingsCard(enabled);
             } else {
@@ -247,7 +255,7 @@ public class StatusActivity extends Activity {
             }
             if (enabled) findMe();
         }
-        updateButton(demo);
+        if (!(tvMode && tab != 1 && live == null)) updateButton(demo);
         rings(root);
         if (tvMode) {
             // After layout (before it the request is lost) and only if the redraw left nothing focused.
@@ -1125,6 +1133,9 @@ public class StatusActivity extends Activity {
         content.addView(b, pill(12));
     }
 
+    /** Sent to Android's "install unknown apps" page by the update button. */
+    private boolean updateAfterAllow;
+
     private void installUpdate() {
         Updater.Release r = Updater.available;
         if (r == null) return;
@@ -1135,6 +1146,7 @@ public class StatusActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName())));
+                updateAfterAllow = true;
             } catch (ActivityNotFoundException e) {
                 content.addView(Ui.text(this, getString(R.string.update_allow), 15, Ui.MUTED, false));
             }

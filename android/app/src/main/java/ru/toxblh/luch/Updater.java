@@ -63,7 +63,9 @@ final class Updater {
     static volatile Release available;
     /** Downloading or waiting for the installer. */
     static volatile boolean installing;
-    private static final long FIRST_CHECK_MS = 60_000, CHECK_EVERY_MS = 24 * 60 * 60 * 1000L;
+    private static final long FIRST_CHECK_MS = 60_000, CHECK_EVERY_MS = 24 * 60 * 60 * 1000L, RECHECK_MS = 30 * 60_000L;
+    private static volatile long lastCheckMs;
+    private static final String REOPEN = "update_reopen";
 
     private Updater() {
     }
@@ -238,20 +240,48 @@ final class Updater {
         Context app = context.getApplicationContext();
         Runnable[] tick = new Runnable[1];
         tick[0] = () -> {
-            new Thread(() -> {
-                try {
-                    Release r = check(app, latestUrl(app));
-                    available = r;
-                    Luch.notifyListeners();
-                    if (r != null) Log.i(LuchService.TAG, "update available: " + r.version);
-                    if (r != null && quiet(app) && idle(app)) start(app, r, false);
-                } catch (IOException e) {
-                    Log.i(LuchService.TAG, "update check: " + e.getMessage());
-                }
-            }, "luch-update-check").start();
+            checkInBackground(app, true);
             main.postDelayed(tick[0], CHECK_EVERY_MS);
         };
         main.postDelayed(tick[0], FIRST_CHECK_MS);
+    }
+
+    /**
+     * When the status screen opens: a TV left on for days would otherwise learn of a release only at its daily
+     * check. At most every half hour.
+     */
+    static void checkSoon(Context context) {
+        if (!enabled() || installing) return;
+        if (System.currentTimeMillis() - lastCheckMs < RECHECK_MS) return;
+        checkInBackground(context.getApplicationContext(), false);
+    }
+
+    private static void checkInBackground(Context app, boolean mayInstall) {
+        lastCheckMs = System.currentTimeMillis();
+        new Thread(() -> {
+            try {
+                Release r = check(app, latestUrl(app));
+                available = r;
+                Luch.notifyListeners();
+                if (r != null) Log.i(LuchService.TAG, "update available: " + r.version);
+                if (mayInstall && r != null && quiet(app) && idle(app)) start(app, r, false);
+            } catch (IOException e) {
+                Log.i(LuchService.TAG, "update check: " + e.getMessage());
+            }
+        }, "luch-update-check").start();
+    }
+
+    /** Set before an update the person asked for: the status screen comes back once the new version starts. */
+    static void markReopen(Context context, boolean reopen) {
+        context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putBoolean(REOPEN, reopen).apply();
+    }
+
+    /** True once, after an update the person started from the status screen. */
+    static boolean takeReopen(Context context) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("luch", Context.MODE_PRIVATE);
+        if (!prefs.getBoolean(REOPEN, false)) return false;
+        prefs.edit().remove(REOPEN).apply();
+        return true;
     }
 
     /**
@@ -296,6 +326,7 @@ final class Updater {
             installing = true;
         }
         Luch.notifyListeners();
+        markReopen(app, byUser);
         new Thread(() -> {
             try {
                 update(app, r, byUser);
@@ -305,6 +336,7 @@ final class Updater {
                 if (String.valueOf(e.getMessage()).contains("digest") || String.valueOf(e.getMessage()).contains("key")) {
                     Reports.error(app, "update " + r.version + ": " + e.getMessage(), null, null);
                 }
+                markReopen(app, false);
                 installing = false;
                 Luch.notifyListeners();
             }

@@ -14,7 +14,8 @@ removes the updater code from the other builds (check with the APK's dex: no `ap
 
 ## What the `github` build does
 
-1. A minute after the service starts, then once a day, it asks the ALS release feed
+1. A minute after the service starts, then once a day, and whenever the status screen opens (at most every half
+   hour: a TV left on for days would otherwise hear of a release only at its daily check), it asks the ALS release feed
    (`https://altlinux.space/api/v1/repos/Luch/luch-android/releases/latest`) and, if that does not answer, GitHub's
    (`https://api.github.com/repos/Luch-stream/luch-android/releases/latest`); no account, no identifiers beyond what any
    HTTP request carries. The feeds are `BuildConfig.UPDATE_FEEDS` (`-PluchUpdateFeeds=a|b` changes them).
@@ -24,8 +25,10 @@ removes the updater code from the other builds (check with the APK's dex: no `ap
    installer checks the key again.
 4. Installing:
    - **The person presses "Update to X" on the status screen.** The first time, Android asks whether Luch may install
-     apps (a settings page; on TVs without one the screen explains where to allow it) and then asks to confirm the
-     update.
+     apps (a settings page; on TVs without one the screen explains where to allow it); back from it with the switch
+     on, the update goes on by itself, and Android may ask to confirm it. Once the new version starts, the status
+     screen comes back if Luch may display over other apps (Android 10+ allows no screen from the background
+     otherwise; then the TV is left on its launcher).
    - **In the background**, only when the system will not ask anything (Android 12+, Luch already being the app that
      installed itself, allowed to install apps) and nothing is playing, mirroring or measuring. If the system wants
      to ask anyway, the background update is dropped rather than popping up over a film; the status screen still
