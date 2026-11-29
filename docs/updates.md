@@ -42,7 +42,8 @@ Failures worth knowing about (a digest or key mismatch, the installer refusing) 
   key**: Android installs an update only over an APK with the same signature. If the key is lost, installed copies
   can never be updated again; keep a copy of it outside GitHub.
 - Without the secrets CI publishes `luch-release-unsigned.apk` instead, which the updater ignores.
-- Raise `versionCode` and `versionName` in `android/app/build.gradle`, tag `vX.Y`, push the tag.
+- Raise `versionName` in `android/app/build.gradle` (the code follows it: 0.6 → 600, 1.2.3 → 10203), tag `vX.Y`,
+  push the tag. Both CIs build the same numbers, so a TV that took one feed's APK can take the other's next time.
 - APKs signed with another key (`luch-debug.apk`, or a release from before the release key, 0.2) cannot be updated
   over: install `luch-release.apk` once by hand (`adb install`; uninstall the old one first if Android refuses).
 

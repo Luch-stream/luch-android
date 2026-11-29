@@ -60,9 +60,9 @@ jobs:
           if [ "$GITHUB_REPOSITORY" != "Luch/luch-android" ]; then
             args="-PluchUpdateFeeds=${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/releases/latest"
           fi
-          # A tag decides the version the app reports; without one the numbers of build.gradle stay.
+          # A tag decides the version the app reports (the code follows it, as on GitHub); without one build.gradle's stays.
           if [ -n "$TAG" ]; then
-            args="$args -PluchVersionName=${TAG#v} -PluchVersionCode=${GITHUB_RUN_NUMBER}"
+            args="$args -PluchVersionName=${TAG#v}"
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           ./gradlew --no-daemon $args assembleGithubDebug assembleGithubRelease assembleFdroidRelease
