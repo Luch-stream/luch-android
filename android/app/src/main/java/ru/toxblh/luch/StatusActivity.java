@@ -988,6 +988,10 @@ public class StatusActivity extends Activity {
         }
         card.addView(divider());
         card.addView(reportRow());
+        if (AutoReports.available()) {
+            card.addView(divider());
+            card.addView(autoReportsRow());
+        }
         content.addView(card, Ui.below(this, 20));
     }
 
@@ -1023,6 +1027,18 @@ public class StatusActivity extends Activity {
         t.setClickable(true);
         t.setOnClickListener(v -> ProblemReport.ask(this));
         return t;
+    }
+
+    /** Crashes and failures to the developers by themselves (AutoReports): on until turned off. */
+    private View autoReportsRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(20), dp(2), dp(20), dp(12));
+        LinearLayout top = optionRow(getString(R.string.auto_reports));
+        top.addView(optionSwitch(AutoReports.enabled(this), on -> AutoReports.setEnabled(this, on)));
+        row.addView(top);
+        row.addView(Ui.text(this, getString(R.string.auto_reports_what), 14, Ui.MUTED, false));
+        return row;
     }
 
     /** Turning the TV off from a computer: on, or a way to the accessibility switch that turns it on. */

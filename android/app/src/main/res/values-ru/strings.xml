@@ -181,6 +181,8 @@
     <string name="report_why_many">слишком много отчётов за последнее время, попробуйте позже</string>
     <string name="report_why_refused">сервер отказал (%s)</string>
     <string name="report_why_server">у сервера неполадки (%s), попробуйте позже</string>
+    <string name="auto_reports">Отправлять отчёты о сбоях сами</string>
+    <string name="auto_reports_what">Когда Luch падает или показ не удаётся, разработчикам уходит, что сломалось, где в коде и на каком ТВ. Без журнала, адресов, ссылок и имён.</string>
     <string name="report_why_network">нет связи с сервером (%s)</string>
     <!-- "Show on TV" from the share sheet (CastService) and pairing this phone with a TV (PairCode). -->
     <string name="share_looking">Ищу телевизоры…</string>

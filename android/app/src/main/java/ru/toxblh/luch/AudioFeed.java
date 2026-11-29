@@ -81,6 +81,7 @@ final class AudioFeed {
             encoder.start();
         } catch (Exception e) {
             Log.w(TAG, "audio capture not available", e);
+            Reports.error(context, "audio capture not available", e, null);
             release();
             return false;
         }
@@ -154,7 +155,10 @@ final class AudioFeed {
                 }
             }
         } catch (Exception e) {
-            if (running) Log.w(TAG, "audio feed stopped", e);
+            if (running) {
+                Log.w(TAG, "audio feed stopped", e);
+                Reports.error(context, "audio feed stopped", e, null);
+            }
         }
     }
 

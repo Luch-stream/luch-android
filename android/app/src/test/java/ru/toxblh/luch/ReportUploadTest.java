@@ -325,4 +325,42 @@ public class ReportUploadTest {
         assertEquals("(nothing written)", ReportUpload.firstLine("  "));
         assertEquals("It froze", ReportUpload.firstLine("\n It froze \nthen more"));
     }
+
+    @Test
+    public void aCrashGoesAsOneEnvelopeWithItsEvent() throws Exception {
+        JSONObject r = new JSONObject().put("kind", "crash").put("what", "java.lang.IllegalStateException: render")
+                .put("count", 1).put("stack", "java.lang.IllegalStateException: render\n\tat ru.toxblh.luch.X.y(X.java:1)\n")
+                .put("signature", "crash|render|x").put("device", "Maker Model").put("android", "14");
+        JSONObject event = AutoReports.event(r, EVENT_ID, NOW, "0.4", "ru.toxblh.luch", "github");
+        new ReportUpload(ReportUpload.Dsn.parse(dsn())).sendEvent(event, "0.4");
+        assertEquals(1, seen.size());
+        Seen s = seen.get(0);
+        assertEquals("POST", s.method);
+        assertEquals("/api/42/envelope/", s.path);
+        assertEquals("application/x-sentry-envelope", s.type);
+        assertEquals("Sentry sentry_version=7, sentry_key=abc123, sentry_client=luch-android/0.4", s.auth);
+        String[] lines = new String(s.body, StandardCharsets.UTF_8).split("\n");
+        assertEquals(3, lines.length);
+        assertEquals(EVENT_ID, new JSONObject(lines[0]).getString("event_id"));
+        JSONObject item = new JSONObject(lines[1]);
+        assertEquals("event", item.getString("type"));
+        assertEquals(lines[2].getBytes(StandardCharsets.UTF_8).length, item.getInt("length"));
+        JSONObject sent = new JSONObject(lines[2]);
+        assertEquals("fatal", sent.getString("level"));
+        assertEquals("crash|render|x", sent.getJSONArray("fingerprint").getString(0));
+    }
+
+    @Test
+    public void aRefusedCrashSaysWhy() throws Exception {
+        answers.add(new Object[]{429, "{\"detail\":\"slow down\"}"});
+        JSONObject event = AutoReports.event(new JSONObject().put("kind", "error").put("what", "x"), EVENT_ID, NOW,
+                "0.4", "ru.toxblh.luch", "github");
+        try {
+            new ReportUpload(ReportUpload.Dsn.parse(dsn())).sendEvent(event, "0.4");
+            fail("429 is a failure");
+        } catch (ReportUpload.Failure f) {
+            assertEquals(ReportUpload.Why.TOO_MANY, f.why);
+            assertEquals("slow down", f.detail);
+        }
+    }
 }

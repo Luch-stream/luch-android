@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.Date;
+
+/** What AutoReports sends a GlitchTip for a kept report, and when it sends it again. */
+public class AutoReportsTest {
+    private static final Date NOW = new Date(1_800_000_000_123L);
+
+    private static final String CRASH = "java.lang.ExceptionInInitializerError\n"
+            + "\tat ru.toxblh.luch.ProblemReport.names(ProblemReport.java:387)\n"
+            + "\tat ru.toxblh.luch.ProblemReport.build(ProblemReport.java:288)\n"
+            + "\tat java.lang.Thread.run(Thread.java:1012)\n"
+            + "Caused by: java.util.regex.PatternSyntaxException: Syntax error U_REGEX_BAD_INTERVAL near index 12\n"
+            + "\tat com.android.icu.util.regex.PatternNative.compileImpl(Native Method)\n"
+            + "\tat ru.toxblh.luch.Redact.<clinit>(Redact.java:31)\n"
+            + "\t... 3 more\n";
+
+    private static JSONObject report(String kind, String what, String stack) throws Exception {
+        return new JSONObject()
+                .put("id", "55e5e982-d065-427e-bdd3-27829c8bef59")
+                .put("kind", kind)
+                .put("time", NOW.getTime() - 60_000)
+                .put("count", 1)
+                .put("what", what)
+                .put("thread", "luch-report")
+                .put("stack", stack)
+                .put("details", new JSONObject().put("codec", "video/avc"))
+                .put("app", "0.4")
+                .put("android", "14")
+                .put("sdk", 34)
+                .put("device", "XGIMI XR14A")
+                .put("hardware", "mt5896")
+                .put("signature", kind + "|" + what + "|first frames");
+    }
+
+    @Test
+    public void aCrashIsAFatalEventWithItsCauseFirst() throws Exception {
+        JSONObject e = AutoReports.event(report("crash", "java.lang.ExceptionInInitializerError", CRASH),
+                "0123456789abcdef0123456789abcdef", NOW, "0.4", "ru.toxblh.luch", "github");
+        assertEquals("fatal", e.getString("level"));
+        assertEquals("luch-android@0.4", e.getString("release"));
+        assertEquals("java", e.getString("platform"));
+        assertEquals("crash|java.lang.ExceptionInInitializerError|first frames",
+                e.getJSONArray("fingerprint").getString(0));
+        assertEquals("mt5896", e.getJSONObject("tags").getString("hardware"));
+        assertEquals("XGIMI", e.getJSONObject("contexts").getJSONObject("device").getString("manufacturer"));
+        assertEquals("XR14A", e.getJSONObject("contexts").getJSONObject("device").getString("model"));
+        assertEquals("video/avc", e.getJSONObject("extra").getJSONObject("details").getString("codec"));
+
+        JSONArray values = e.getJSONObject("exception").getJSONArray("values");
+        assertEquals(2, values.length());
+        JSONObject cause = values.getJSONObject(0), outer = values.getJSONObject(1);
+        assertEquals("PatternSyntaxException", cause.getString("type"));
+        assertEquals("java.util.regex", cause.getString("module"));
+        assertEquals("Syntax error U_REGEX_BAD_INTERVAL near index 12", cause.getString("value"));
+        assertEquals("ExceptionInInitializerError", outer.getString("type"));
+        assertEquals("", outer.getString("value"));
+
+        // Frames oldest first; ours in_app, the platform's not; "Native Method" has no line.
+        JSONArray of = outer.getJSONObject("stacktrace").getJSONArray("frames");
+        assertEquals(3, of.length());
+        assertEquals("java.lang.Thread", of.getJSONObject(0).getString("module"));
+        assertFalse(of.getJSONObject(0).getBoolean("in_app"));
+        JSONObject top = of.getJSONObject(2);
+        assertEquals("ru.toxblh.luch.ProblemReport", top.getString("module"));
+        assertEquals("names", top.getString("function"));
+        assertEquals("ProblemReport.java", top.getString("filename"));
+        assertEquals(387, top.getInt("lineno"));
+        assertTrue(top.getBoolean("in_app"));
+        JSONArray cf = cause.getJSONObject("stacktrace").getJSONArray("frames");
+        assertEquals("<clinit>", cf.getJSONObject(0).getString("function"));
+        assertEquals("Native Method", cf.getJSONObject(1).getString("filename"));
+        assertFalse(cf.getJSONObject(1).has("lineno"));
+    }
+
+    @Test
+    public void aFailureWithoutAStackIsAnErrorMessage() throws Exception {
+        JSONObject e = AutoReports.event(report("error", "media: HTTP 410", ""),
+                "0123456789abcdef0123456789abcdef", NOW, "0.4-dev", "ru.toxblh.luch.dev", "github");
+        assertEquals("error", e.getString("level"));
+        assertFalse(e.has("exception"));
+        assertEquals("media: HTTP 410", e.getJSONObject("message").getString("formatted"));
+        assertEquals("ru.toxblh.luch.dev", e.getJSONObject("tags").getString("app_id"));
+    }
+
+    @Test
+    public void anErrorWithAStackKeepsItsWordsToo() throws Exception {
+        JSONObject e = AutoReports.event(report("error", "audio feed stopped",
+                        "java.lang.IllegalStateException\n\tat android.media.MediaCodec.dequeueOutputBuffer(MediaCodec.java:3)\n"),
+                "0123456789abcdef0123456789abcdef", NOW, "0.4", "ru.toxblh.luch", "fdroid");
+        assertEquals("IllegalStateException",
+                e.getJSONObject("exception").getJSONArray("values").getJSONObject(0).getString("type"));
+        assertEquals("audio feed stopped", e.getJSONObject("message").getString("formatted"));
+    }
+
+    @Test
+    public void aRepeatGoesAgainAtMostOnceAnHour() throws Exception {
+        long now = NOW.getTime();
+        JSONObject r = report("error", "render", "");
+        assertTrue("new: due", AutoReports.due(r, now));
+        r.put("auto_sent_count", 1).put("auto_sent_at", now);
+        assertFalse("sent, nothing new", AutoReports.due(r, now + 1));
+        r.put("count", 5);
+        assertFalse("repeats within the hour wait", AutoReports.due(r, now + AutoReports.REPEAT_MS - 1));
+        assertTrue("and go after it", AutoReports.due(r, now + AutoReports.REPEAT_MS));
+    }
+}

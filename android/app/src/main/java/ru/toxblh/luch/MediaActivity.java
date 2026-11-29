@@ -355,11 +355,31 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     public void onPlayerError(PlaybackException e) {
         // A refused piece says which host and what status (the whole link may carry a token, so not the link).
         Throwable c = e.getCause();
+        JSONObject details = new JSONObject();
+        try {
+            details.put("error", e.getErrorCodeName()).put("state", state);
+            MediaCast m = cast;
+            if (m != null && m.url != null) {
+                String path = Uri.parse(m.url).getLastPathSegment();
+                details.put("type", path == null || path.lastIndexOf('.') < 0 ? "" : path.substring(path.lastIndexOf('.') + 1));
+            }
+        } catch (JSONException | RuntimeException ignored) {
+        }
         if (c instanceof HttpDataSource.InvalidResponseCodeException) {
             HttpDataSource.InvalidResponseCodeException h = (HttpDataSource.InvalidResponseCodeException) c;
-            fail("HTTP " + h.responseCode + " from " + h.dataSpec.uri.getHost());
+            String host = h.dataSpec.uri.getHost();
+            // The site's host says what was watched: only in a developer's build (ru.toxblh.luch.dev).
+            if (BuildConfig.APPLICATION_ID.endsWith(".dev")) {
+                try {
+                    details.put("host", host);
+                } catch (JSONException ignored) {
+                }
+            }
+            Reports.error(this, "media: HTTP " + h.responseCode, null, details);
+            fail("HTTP " + h.responseCode + " from " + host);
             return;
         }
+        Reports.error(this, "media: " + e.getErrorCodeName(), e, details);
         fail("player error " + e.getErrorCodeName() + (c == null || c.getMessage() == null ? "" : ": " + c.getMessage()));
     }
 

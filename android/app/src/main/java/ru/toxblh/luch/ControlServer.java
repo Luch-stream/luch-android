@@ -97,6 +97,7 @@ final class ControlServer {
             }
         } catch (IOException e) {
             Log.w(LuchService.TAG, "listen failed", e);
+            Reports.error(context, "listen failed", e, null);
             return -1;
         }
         running = true;

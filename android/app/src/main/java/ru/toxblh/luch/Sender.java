@@ -246,6 +246,7 @@ final class Sender {
                 talk();
             } catch (Exception e) {
                 Log.w(TAG, "sender failed", e);
+                Reports.error(context, "sender failed", e, null);
                 error = String.valueOf(e.getMessage());
                 end("failed");
             }

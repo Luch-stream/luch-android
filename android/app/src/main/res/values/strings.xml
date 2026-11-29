@@ -183,6 +183,8 @@
     <string name="report_why_many">too many reports lately, try later</string>
     <string name="report_why_refused">the server refused it (%s)</string>
     <string name="report_why_server">the server has a problem (%s), try later</string>
+    <string name="auto_reports">Send crash reports by themselves</string>
+    <string name="auto_reports_what">When Luch crashes or a show fails, what failed, where in the code and on what TV goes to the developers. No log, no addresses, links or names.</string>
     <string name="report_why_network">no connection to the server (%s)</string>
     <!-- "Show on TV" from the share sheet (CastService) and pairing this phone with a TV (PairCode). -->
     <string name="share_looking">Looking for TVs…</string>

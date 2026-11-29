@@ -278,7 +278,10 @@ public class CastService extends Service {
             } catch (InterruptedException e) {
                 fail(null, false);
             } catch (Exception e) {
-                if (!ended) Log.w(TAG, "cast failed", e);
+                if (!ended) {
+                    Log.w(TAG, "cast failed", e);
+                    Reports.error(service, "cast failed", e, null);
+                }
                 fail(ended ? null : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
             }
         }

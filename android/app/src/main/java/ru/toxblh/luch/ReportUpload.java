@@ -158,6 +158,15 @@ final class ReportUpload {
         return new Sent(eventId, notAttached);
     }
 
+    /** One event made elsewhere (AutoReports: a crash or a failure), in one envelope; nothing attached. */
+    void sendEvent(JSONObject event, String version) throws Failure {
+        byte[] payload = event.toString().getBytes(StandardCharsets.UTF_8);
+        if (payload.length > EVENT_MAX) throw new Failure(Why.TOO_BIG, 0, payload.length + " bytes");
+        String eventId = event.optString("event_id");
+        post(envelope(header(eventId, new Date()), "{\"type\":\"event\",\"length\":" + payload.length + "}", payload),
+                version, done -> { });
+    }
+
     /** Stops a send under way (the person pressed Cancel); {@link #send} then fails, unless the event is in. */
     void cancel() {
         cancelled = true;

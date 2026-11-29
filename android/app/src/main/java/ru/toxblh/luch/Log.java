@@ -49,9 +49,16 @@ final class Log {
         add('W', msg, tr);
     }
 
+    /** An error: logged, and kept as a report too (Reports, and so GlitchTip when AutoReports sends). */
     static void e(String tag, String msg, Throwable tr) {
+        e(tag, msg, tr, true);
+    }
+
+    /** {@code report} false: already a report (the crash handler's own line). */
+    static void e(String tag, String msg, Throwable tr, boolean report) {
         android.util.Log.e(tag, msg, tr);
         add('E', msg, tr);
+        if (report) Reports.logged(msg, tr);
     }
 
     /** The last {@code maxBytes} of the log, whole lines; empty before start. */

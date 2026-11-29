@@ -3,7 +3,7 @@ package ru.toxblh.luch;
 
 import android.app.Application;
 
-/** Only here so the log file and crash reports are kept whichever part of the app starts first. */
+/** Only here so the log file and crash reports are kept (and sent) whichever part of the app starts first. */
 public class LuchApp extends Application {
     @Override
     public void onCreate() {
@@ -11,5 +11,6 @@ public class LuchApp extends Application {
         Log.start(this);
         AudioFeed.restoreVolume(this); // a phone left muted by a session that was cut short
         Reports.install(this);
+        AutoReports.kick(this); // a crash's report from the last run, and any that did not go then
     }
 }

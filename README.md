@@ -89,6 +89,11 @@ updates them; no self-update code or permission in them).
 "Report a problem": the person sees what the file holds and sends it with one press, no account. Without it (the
 default, and F-Droid's build) there is no such button and Luch sends nothing anywhere.
 
+A build with the DSN also sends its crashes and failures by itself (the player refusing a link, a show that breaks off,
+audio that stops, a crash, sent on the next start): what failed, the stack, the TV's model and chip, Android's and Luch's
+versions. No log, no addresses, links or names; one GlitchTip issue per failure, a repeat at most once an hour, at most
+30 a day. "Send crash reports by themselves" on the status screen turns it off.
+
 The decoder benchmark clips in `android/app/src/main/assets/bench` are made by `tools/gen_bench.sh` (ffmpeg's test
 pattern); `tools/testsend.py <tv ip>` sends a test pattern to a receiver without luch-linux.
 

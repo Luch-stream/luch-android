@@ -31,8 +31,10 @@ sides together.
   - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome.
   - `LatencyOverlay`, `LatencyPattern`: the latency lab's pattern over the mirror screen (PROTOCOL.md, section 4j);
     the layout and the QR code must stay the same as luch-linux's `luch-latency/src/pattern.rs` (`LatencyPatternTest`).
-  - `Reports`: crash and error reports kept on the TV and handed to a sender that asks (PROTOCOL.md, section 6).
-    No server and no logs; keep addresses and names out of anything added to a report.
+  - `Reports`: crash and error reports kept on the TV and handed to a sender that asks (PROTOCOL.md, section 6);
+    `Log.e` keeps one too. `AutoReports` sends each to GlitchTip by itself in a build with a report DSN (on until
+    turned off on the status screen; a crash on the next start; fingerprint = the report's signature, a repeat once
+    an hour, 30 a day). No logs; `Reports.scrub` hides addresses and links: keep names out of anything added.
   - The log (PROTOCOL.md 6a): `Log` stands in for `android.util.Log` (the app's classes do not import Android's, so
     their lines also reach the file; don't add that import), `LogFile` (2 × 1 MB, a writer thread, a bounded queue
     that drops), `LogShare` (`{"t":"logs"}`, gzip in base64 parts). `ProblemReport` is the status screen's "Report a
