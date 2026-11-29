@@ -125,7 +125,9 @@ final class MirrorSession {
     private static final int MAX_DECODER_RESETS = 5;
 
     // ---- video state (receive thread only, except where noted) ----
-    private MediaCodec decoder;
+    /** Set by the receive thread; taken away under {@link #decoderLock} by whoever releases it (see takeDecoder). */
+    private volatile MediaCodec decoder;
+    private final Object decoderLock = new Object();
     private String decoderName = "";
     private long curSeq = -1;
     private int curShards, curGot, curFlags, curLen;
@@ -442,21 +444,36 @@ final class MirrorSession {
         if (decoder != null && s != old) surfaceSwapped = true;
     }
 
+    /**
+     * The decoder, no longer the session's: whoever takes it releases it. The receive thread resetting a failed decoder
+     * and the thread ending the session (a stop, the sender gone) took the same one at once: two releases of one codec
+     * at a time crashed the app in native code on Android 7 (decStrong in MediaCodec.native_release) and hung the end
+     * of the session on 5.0 and 6.0, after which no sender got an answer.
+     */
+    private MediaCodec takeDecoder() {
+        synchronized (decoderLock) {
+            MediaCodec d = decoder;
+            decoder = null;
+            return d;
+        }
+    }
+
     /** Drops the decoder; the next IDR makes a new one on the current surface (receive thread). */
     private void resetDecoder(String why) throws IOException {
         if (++decoderResets > MAX_DECODER_RESETS) throw new IOException("decoder keeps failing: " + why);
         Log.i(LuchService.TAG, "decoder reset: " + why);
-        MediaCodec d = decoder;
-        decoder = null;
+        MediaCodec d = takeDecoder();
         waiting.clear();
-        if (d != null) {
-            try {
-                d.stop();
-            } catch (RuntimeException ignored) {
-            }
-            d.release();
-        }
+        if (d != null) release(d);
         lost(why);
+    }
+
+    private static void release(MediaCodec d) {
+        try {
+            d.stop();
+        } catch (RuntimeException ignored) {
+        }
+        d.release();
     }
 
     // ---- video: receive and reassemble ---------------------------------------------------------------------
@@ -654,6 +671,8 @@ final class MirrorSession {
      * picture is due (local ns), 0 for as soon as possible.
      */
     private void decode(byte[] frame, int len, boolean idr, long seq, long pts, long dueNs) throws IOException {
+        MediaCodec decoder = this.decoder;   // the session may end meanwhile and take it
+        if (decoder == null) return;
         int index;
         try {
             // Short normally; longer for an IDR and the first frames, while the decoder sets up its output buffers.
@@ -709,25 +728,39 @@ final class MirrorSession {
             framesDropped++;
             return false;
         }
-        decoder = LowLatencyDecoder.create(videoMime, width, height, fps, s, operatingRate);
-        if (decoder == null && (ended || !s.isValid())) {
+        MediaCodec d = LowLatencyDecoder.create(videoMime, width, height, fps, s, operatingRate);
+        if (d == null && (ended || !s.isValid())) {
             // The screen went away while the decoder was being set up: not the decoder's fault (issue #1). Wait for
             // it to come back; if it does not, MirrorActivity ends the session as closed.
             framesDropped++;
             return false;
         }
-        if (decoder == null) {
+        if (d == null) {
             send("error", "start_failed", "no decoder for " + videoMime);
             report("no decoder for " + videoMime, null);
             throw new IOException("no decoder for " + videoMime);
         }
-        decoderName = decoder.getName();
-        if (Build.VERSION.SDK_INT >= 23) {
-            // When each frame really reached the display: decode, queue and the compositor, which the decode time
-            // alone does not show. Its pts is the local time the frame went into the decoder.
-            decoder.setOnFrameRenderedListener((codec, ptsUs, nanoTime) -> onRendered(ptsUs, nanoTime), null);
+        boolean late;
+        synchronized (decoderLock) {
+            late = ended;
+            if (!late) decoder = d;
         }
-        thread(this::renderLoop, "luch-render");
+        if (late) {   // the session ended while it was being made: nobody else has it
+            release(d);
+            return false;
+        }
+        try {
+            decoderName = d.getName();
+            if (Build.VERSION.SDK_INT >= 23) {
+                // When each frame really reached the display: decode, queue and the compositor, which the decode time
+                // alone does not show. Its pts is the local time the frame went into the decoder.
+                d.setOnFrameRenderedListener((codec, ptsUs, nanoTime) -> onRendered(ptsUs, nanoTime), null);
+            }
+        } catch (IllegalStateException e) {   // released meanwhile by end(), or failed: released here if still ours
+            if (takeDecoder() == d) release(d);
+            return false;
+        }
+        thread(() -> renderLoop(d), "luch-render");
         return true;
     }
 
@@ -735,9 +768,8 @@ final class MirrorSession {
      * Takes every decoded frame that is ready. As soon as possible (D = 0): draws only the newest one, at once. With a
      * due time (D > 0): each in turn, released at its time minus half a period so its VSYNC lands on it.
      */
-    private void renderLoop() {
+    private void renderLoop(MediaCodec codec) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
-        MediaCodec codec = decoder;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         boolean watching = sync != null && "watch".equals(sync.mode);
         try {
@@ -1396,14 +1428,8 @@ final class MirrorSession {
         input.close();
         if (videoSocket != null) videoSocket.close();
         if (audioSocket != null) audioSocket.close();
-        MediaCodec d = decoder;
-        if (d != null) {
-            try {
-                d.stop();
-            } catch (RuntimeException ignored) {
-            }
-            d.release();
-        }
+        MediaCodec d = takeDecoder();
+        if (d != null) release(d);
         synchronized (MirrorSession.class) {
             if (current == this) current = null;
         }
