@@ -281,6 +281,24 @@ final class Updater {
         checkInBackground(context.getApplicationContext(), false);
     }
 
+    /**
+     * Whether this copy can update itself at all: the github build, and not a release signed with the debug key
+     * (Android installs no release over it). The status screen shows the update rows only then.
+     */
+    static boolean offered(Context context) {
+        return enabled() && (BuildConfig.DEBUG || !debugSigned(context));
+    }
+
+    /** "Check for updates" on the settings page: asks the feed at once (call off the main thread). */
+    static Release checkNow(Context context) throws IOException {
+        Context app = context.getApplicationContext();
+        lastCheckMs = System.currentTimeMillis();
+        Release r = check(app, latestUrl(app));
+        available = r;
+        Luch.notifyListeners();
+        return r;
+    }
+
     private static void checkInBackground(Context app, boolean mayInstall) {
         lastCheckMs = System.currentTimeMillis();
         if (!BuildConfig.DEBUG && debugSigned(app)) {

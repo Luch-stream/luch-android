@@ -76,9 +76,17 @@ public class StatusActivity extends Activity {
     }
 
     @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("settings", settingsOpen);
+    }
+
+    @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         tvMode = Ui.isTv(this);
+        // Made again after a language choice (or a rotation): stay on the settings page if it was open.
+        settingsOpen = state != null && state.getBoolean("settings", false);
         if (Luch.enabled(this)) LuchService.start(this);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.BG);
@@ -176,6 +184,7 @@ public class StatusActivity extends Activity {
 
     @Override
     protected void onPause() {
+        updateAnswer = null;
         Luch.removeListener(listener);
         for (android.animation.Animator a : pulses) a.pause();
         super.onPause();
@@ -1014,7 +1023,7 @@ public class StatusActivity extends Activity {
         }
         card.addView(divider());
         card.addView(languageRow());
-        if (Updater.enabled()) {
+        if (Updater.offered(this)) {
             card.addView(divider());
             card.addView(checkUpdateRow());
         }
@@ -1091,7 +1100,7 @@ public class StatusActivity extends Activity {
         if (SleepService.supported()) security.add(sleepRow());
         group(getString(R.string.group_security), security.toArray(new View[0]));
 
-        if (Updater.enabled()) {
+        if (Updater.offered(this)) {
             group(getString(R.string.group_updates),
                     valueRow(getString(R.string.version_label), Updater.currentVersion(this), v -> { }),
                     checkUpdateRow());
@@ -1184,32 +1193,35 @@ public class StatusActivity extends Activity {
 
     /** Asks the release feed now, not at the next daily check; the answer is in the row, an update found gets its button. */
     private View checkUpdateRow() {
-        TextView t = Ui.text(this, getString(R.string.check_update), 17, Ui.TEXT, false);
+        // The answer is kept in a field: the check's result redraws the screen, and with it this row.
+        TextView t = Ui.text(this, updateAnswer != null ? updateAnswer : getString(R.string.check_update), 17, Ui.TEXT, false);
         t.setPadding(dp(20), dp(14), dp(20), dp(14));
         t.setFocusable(true);
         t.setClickable(true);
         t.setOnClickListener(v -> {
-            t.setText(R.string.update_checking);
-            Context app = getApplicationContext();
+            updateAnswer = getString(R.string.update_checking);
+            t.setText(updateAnswer);
             new Thread(() -> {
                 String answer;
                 try {
-                    Updater.Release r = Updater.check(app, Updater.LATEST);
-                    Updater.available = r;
-                    answer = r == null ? getString(R.string.update_latest, Updater.currentVersion(app))
+                    Updater.Release r = Updater.checkNow(this);
+                    answer = r == null ? getString(R.string.update_latest, Updater.currentVersion(this))
                             : getString(R.string.update_found, r.version);
                 } catch (java.io.IOException e) {
                     answer = getString(R.string.update_check_failed);
                 }
                 String text = answer;
                 runOnUiThread(() -> {
-                    Luch.notifyListeners();
-                    t.setText(text);
+                    updateAnswer = text;
+                    render();
                 });
             }, "luch-update-check-now").start();
         });
         return t;
     }
+
+    /** What the last "Check for updates" answered, shown in its row until the screen is left. */
+    private String updateAnswer;
 
     /** One file with this device's log and what it runs on, for the person to send where they like (ProblemReport). */
     private View reportRow() {
