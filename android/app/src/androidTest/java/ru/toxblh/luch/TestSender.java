@@ -2,8 +2,10 @@
 package ru.toxblh.luch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assume.assumeTrue;
 
 import android.content.Context;
+import android.os.Build;
 import android.os.SystemClock;
 
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -49,6 +51,20 @@ final class TestSender {
      * The sender's pts clock (µs): this device's monotonic clock 7 s ahead, so that a receiver which did not map it
      * through its clock estimate would be 7 s off.
      */
+    /**
+     * Skips a test that times the sound where the sound's clock keeps jumping, before Android 8.0: the 7.0 emulator's
+     * timestamps run far off their nominal rate, a jump and a resync every second. From Android 8.0 a jumping clock
+     * fails the test instead. Call it while the session is still on.
+     */
+    static void assumeSteadySoundClock() {
+        MirrorSession s = MirrorSession.current;
+        int jumps = s == null ? -1 : s.audioClockJumps();
+        if (Build.VERSION.SDK_INT < 26) {
+            assumeTrue("the sound clock jumped " + jumps + " times in the session: its timestamps cannot be timed by",
+                    jumps <= 1);
+        }
+    }
+
     static long senderUs() {
         return System.nanoTime() / 1000 + 7_000_000;
     }

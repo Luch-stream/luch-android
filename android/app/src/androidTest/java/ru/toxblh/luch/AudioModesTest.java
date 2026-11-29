@@ -107,6 +107,7 @@ public class AudioModesTest {
                     && m.getJSONObject("out").has("audio_ms") && m.getJSONObject("out").has("video_ms")) last = m;
         }
         assertNotNull("no stats with the audio track up", last);
+        TestSender.assumeSteadySoundClock();
         android.util.Log.i("LuchTest", "sync=" + sync + " stats " + last);
         return last;
     }

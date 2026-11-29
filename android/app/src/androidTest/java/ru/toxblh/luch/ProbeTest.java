@@ -72,11 +72,15 @@ public class ProbeTest {
         assertEquals(done.toString(), "probe_done", done.getString("t"));
         assertEquals("p1", done.getString("id"));
         assertTrue(done.toString(), done.getString("src").matches("timestamp|head"));
+        // A sound clock that keeps jumping moves the playout by each jump: where the sweeps were heard says nothing.
+        TestSender.assumeSteadySoundClock();
         JSONArray played = done.getJSONArray("played");
         assertEquals(2, played.length());
         // Heard where the program sound of that pts is: at + D + offset, as closely as the playout keeps time.
         assertEquals(done.toString(), at + 300_000 + 5_000, played.getLong(0), 5_000);
-        assertEquals(done.toString(), 500_000, played.getLong(1) - played.getLong(0), 1_000);
+        // 200 ms + 300 ms apart in the schedule. Within half a 5 ms chunk: a chunk dropped or repeated between them
+        // shows, the timestamps' own jitter (a ms or two on the emulators) does not.
+        assertEquals(done.toString(), 500_000, played.getLong(1) - played.getLong(0), 2_500);
         a.join();
         v.join();
     }

@@ -203,6 +203,12 @@ final class MirrorSession {
         return ended ? null : live;
     }
 
+    /** How often the sound's clock has jumped against its own line so far, -1 without sound: for the tests. */
+    int audioClockJumps() {
+        AudioOut o = audioOut;
+        return o == null ? -1 : o.clock.jumps();
+    }
+
     private void publishLive(double decodeMs, double hostMs, long shownFps, double recvMbps) {
         JSONObject sd = senderStats;
         double rtt = sd == null ? 0 : sd.optDouble("rtt_ms", 0);

@@ -55,6 +55,14 @@ cd android && ANDROID_SERIAL=emulator-5554 ./gradlew connectedGithubDebugAndroid
 ```
 
 Run the whole suite on 21, 23, 24 and the API 34 TV image (`android-tv;arm64-v8a`) before a release.
+`ANDROID_SERIAL` takes several serials separated by commas, so the old three can run at once. Uninstall any other
+Luch build first (`adb uninstall ru.toxblh.luch`), so that the build under test is the only receiver there.
+
+What the old emulators cannot do is skipped, not failed: `Av1MirrorTest` without an AV1 decoder (none before Android
+10); the tests that time the sound (`AudioModesTest`'s, `ProbeTest`, `SyncTest`'s group) where its clock keeps
+jumping (the 7.0 emulator's timestamps: a jump and a resync every second); `SyncTest`'s picture figures without render
+callbacks (5.0 to 7.0). If a 6.0 or 7.0 emulator's media server spins at 100% after a run, decoding is slow and timing
+tests fail: restart it (`adb root`, then kill `mediaserver` or `media.codec`).
 `AudioModesTest` checks the welcome's `limits` and the `sync` hold for the version it runs on; `MirrorStartTest`
 plays a sender with the codec the receiver's bench prefers.
 

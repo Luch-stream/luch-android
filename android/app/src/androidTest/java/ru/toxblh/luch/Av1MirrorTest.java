@@ -4,6 +4,7 @@ package ru.toxblh.luch;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.junit.Assume.assumeTrue;
 
 import android.app.Instrumentation;
 import android.content.Context;
@@ -37,6 +38,7 @@ import java.nio.ByteBuffer;
  * Mirroring in AV1 (PROTOCOL.md 4, video): the bench clip as a sender sends it, and this device's own encoder as the
  * phone's sender uses it, its frames through the receiver over localhost, a lost frame answered with a key frame.
  * On an emulator the codecs are software ones; on a phone with AV1 in hardware (a Pixel 10) both ends are hardware.
+ * Skipped without an AV1 decoder (the encoder's test also without an encoder): Android before 10 has neither.
  * Presses no sleep key: safe to run alone on a phone (with -PluchDev beside a release).
  */
 @RunWith(AndroidJUnit4.class)
@@ -50,6 +52,8 @@ public class Av1MirrorTest {
     public void setUp() throws Exception {
         instrumentation = InstrumentationRegistry.getInstrumentation();
         context = instrumentation.getTargetContext();
+        // Android's own AV1 decoder came with Android 10; a TV may have one in hardware before that, or none at all.
+        assumeTrue("no AV1 decoder on this device", anyCodec(Av1.MIME, false) != null);
         shell("appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
         wake();
         LuchService.start(context);
@@ -95,8 +99,8 @@ public class Av1MirrorTest {
     public void theEncodersFramesAreShownAndALossIsAnsweredWithAKeyFrame() throws Exception {
         String name = Sender.encoderFor(Av1.MIME);
         boolean hardware = name != null;
-        if (name == null) name = anyEncoder(Av1.MIME);   // an emulator: Android's own, in software
-        assertNotNull("no AV1 encoder at all", name);
+        if (name == null) name = anyCodec(Av1.MIME, true);   // an emulator: Android's own, in software
+        assumeTrue("no AV1 encoder on this device", name != null);
         int w = hardware ? 1920 : 640, h = hardware ? 1080 : 360;
         sender.width = w;
         sender.height = h;
@@ -208,9 +212,10 @@ public class Av1MirrorTest {
         }
     }
 
-    private static String anyEncoder(String mime) {
+    /** Any encoder (or decoder) of {@code mime}, software ones too; null when there is none. */
+    private static String anyCodec(String mime, boolean encoder) {
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-            if (!info.isEncoder()) continue;
+            if (info.isEncoder() != encoder) continue;
             for (String t : info.getSupportedTypes()) if (t.equalsIgnoreCase(mime)) return info.getName();
         }
         return null;

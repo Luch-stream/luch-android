@@ -10,6 +10,7 @@ import static org.junit.Assert.fail;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.os.Build;
 import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.os.SystemClock;
@@ -73,6 +74,9 @@ public class MirrorStartTest {
         while (MirrorSession.current != null && SystemClock.uptimeMillis() < until) SystemClock.sleep(100);
         wake();
         shell("input keyevent KEYCODE_HOME");
+        // Before Android 10 Home holds back activity starts from the background for 5 s: the next test's screen would
+        // come up seconds late (the receiver asks again each second), after its few seconds of video.
+        if (Build.VERSION.SDK_INT < 29) SystemClock.sleep(5_000);
     }
 
     /** Issue #1: with the screen asleep the picture used to close at once and the sender got "no decoder". */

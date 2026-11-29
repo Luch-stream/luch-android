@@ -92,6 +92,7 @@ public class SyncTest {
         JSONObject clock = last.getJSONObject("clock");
         // On one device the round trip is local: the estimate must be well under a millisecond.
         assertTrue(clock.toString(), clock.getLong("err_us") < 1000);
+        TestSender.assumeSteadySoundClock();
         assertTrue(last.toString(), Math.abs(last.getDouble("sync_err_ms")) < 2);
         // The emulator's sound runs dry at first, its buffer grows and its timestamps move: a few resyncs then, none
         // after (the stats of the last seconds must agree with the first that had them).
