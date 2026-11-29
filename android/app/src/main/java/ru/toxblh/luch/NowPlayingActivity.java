@@ -41,6 +41,7 @@ public class NowPlayingActivity extends Activity {
     private TextView title, artist, info;
     private MediaActivity.Bar bar;
     private LinearLayout box;
+    private LinearLayout text;
     private String shownArt;
     private long receivedAt;
     private final Runnable dim = () -> box.animate().alpha(0.25f).setDuration(1500).start();
@@ -79,19 +80,15 @@ public class NowPlayingActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setGravity(Gravity.CENTER_VERTICAL);
         int pad = Ui.dp(this, 48);
         box.setPadding(pad, pad, pad, pad);
         art = new ImageView(this);
         art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setBackground(Ui.round(this, Ui.CARD_HIGH, 24, 0));
         art.setClipToOutline(true);
-        int side = Ui.dp(this, 280);
-        box.addView(art, new LinearLayout.LayoutParams(side, side));
-        LinearLayout text = new LinearLayout(this);
+        box.addView(art);
+        text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
-        text.setPadding(Ui.dp(this, 40), 0, 0, 0);
         title = Ui.text(this, "", 34, Ui.TEXT, true);
         artist = Ui.text(this, "", 22, Ui.MUTED, false);
         info = Ui.text(this, "", 16, Ui.AMBER, false);
@@ -102,10 +99,11 @@ public class NowPlayingActivity extends Activity {
         bp.topMargin = Ui.dp(this, 24);
         text.addView(bar, bp);
         text.addView(info);
-        box.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        box.addView(text);
         root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         setContentView(root);
+        arrange(getResources().getConfiguration());
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
@@ -116,6 +114,35 @@ public class NowPlayingActivity extends Activity {
         }
         update();
         main.post(tick);
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        arrange(c);
+    }
+
+    /**
+     * On its side (a TV, a phone turned) the cover is left of the words; upright (a phone held as a phone) the cover
+     * is on top and the words under it, centred: side by side they had a column a letter wide.
+     */
+    private void arrange(android.content.res.Configuration c) {
+        boolean upright = c.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        int pad = Ui.dp(this, upright ? 32 : 48);
+        int screen = Ui.dp(this, Math.max(1, upright ? c.screenWidthDp : c.screenHeightDp));
+        int side = Math.min(Ui.dp(this, 280), screen - 2 * pad);
+        box.setOrientation(upright ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        box.setGravity(upright ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+        box.setPadding(pad, pad, pad, pad);
+        art.setLayoutParams(new LinearLayout.LayoutParams(side, side));
+        text.setPadding(upright ? 0 : Ui.dp(this, 40), upright ? Ui.dp(this, 32) : 0, 0, 0);
+        text.setGravity(upright ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        text.setLayoutParams(upright
+                ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        for (TextView v : new TextView[] {title, artist, info}) {
+            v.setGravity(upright ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        }
     }
 
     private void update() {
