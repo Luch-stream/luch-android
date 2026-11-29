@@ -42,6 +42,8 @@ public class NowPlayingActivity extends Activity {
     private MediaActivity.Bar bar;
     private LinearLayout box;
     private LinearLayout text;
+    /** What the camera's cutout and the gesture bar take of each edge. */
+    private android.graphics.Rect clear = new android.graphics.Rect();
     /** Previous, play/pause and next on a touch screen (a phone, a tablet): a TV has its remote. Null on a TV. */
     private LinearLayout keys;
     private android.widget.ImageButton previous, playPause, next;
@@ -118,6 +120,14 @@ public class NowPlayingActivity extends Activity {
         root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         setContentView(root);
+        // The whole screen, the camera's side too: a cover and words, no picture to lose at an edge. They keep clear of
+        // the cutout and the gesture bar.
+        Ui.immersive(this, true);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            clear = Ui.keepClear(in);
+            arrange(getResources().getConfiguration());
+            return in;
+        });
         arrange(getResources().getConfiguration());
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -151,6 +161,12 @@ public class NowPlayingActivity extends Activity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) Ui.immersive(this, true);   // the bars a swipe brought back go again
+    }
+
+    @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
         arrange(c);
@@ -167,7 +183,7 @@ public class NowPlayingActivity extends Activity {
         int side = Math.min(Ui.dp(this, 280), screen - 2 * pad);
         box.setOrientation(upright ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         box.setGravity(upright ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
-        box.setPadding(pad, pad, pad, pad);
+        box.setPadding(pad + clear.left, pad + clear.top, pad + clear.right, pad + clear.bottom);
         art.setLayoutParams(new LinearLayout.LayoutParams(side, side));
         text.setPadding(upright ? 0 : Ui.dp(this, 40), upright ? Ui.dp(this, 32) : 0, 0, 0);
         text.setGravity(upright ? Gravity.CENTER_HORIZONTAL : Gravity.START);

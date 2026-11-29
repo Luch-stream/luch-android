@@ -124,6 +124,8 @@
     <string name="share_pick">Where to show</string>
     <string name="share_none">No Luch receivers in sight. Open Luch on the TV.</string>
     <string name="fit_smart">No bars</string>
+    <string name="screen_safe">Safe area</string>
+    <string name="screen_whole">Whole screen</string>
     <string name="sound_android10">Android 10 or newer</string>
     <string name="hot_badge">🔥 hot — lower the quality</string>
     <string name="back_again_to_stop">Press Back again to stop</string>

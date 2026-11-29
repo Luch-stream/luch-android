@@ -36,6 +36,54 @@ final class Ui {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
 
+    /**
+     * The whole screen for a picture: the status and navigation bars hidden (a swipe brings them back for a moment) and
+     * the window laid out where they were, under the gesture bar too. {@code underCutout} also takes the camera's side
+     * of the screen (and its rounded corners); without it that side stays black, the safe way for a picture that has
+     * something near its edge.
+     */
+    static void immersive(android.app.Activity a, boolean underCutout) {
+        android.view.Window w = a.getWindow();
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = !underCutout
+                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_NEVER
+                    : android.os.Build.VERSION.SDK_INT >= 30
+                            ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        w.setStatusBarColor(Color.TRANSPARENT);
+        w.setNavigationBarColor(Color.TRANSPARENT);
+        if (android.os.Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(android.view.WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
+    }
+
+    /** What the camera's cutout and the gesture bar take of each edge now, to keep words and keys clear of them. */
+    static android.graphics.Rect keepClear(android.view.WindowInsets in) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets i = in.getInsets(android.view.WindowInsets.Type.displayCutout()
+                    | android.view.WindowInsets.Type.mandatorySystemGestures());
+            r.set(i.left, i.top, i.right, i.bottom);
+        } else if (android.os.Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null) {
+            android.view.DisplayCutout d = in.getDisplayCutout();
+            r.set(d.getSafeInsetLeft(), d.getSafeInsetTop(), d.getSafeInsetRight(), d.getSafeInsetBottom());
+        }
+        return r;
+    }
+
     static boolean isTv(Context c) {
         UiModeManager m = (UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
         return m != null && m.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;

@@ -132,8 +132,15 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         }
         stats.setVisibility(statsOn ? View.VISIBLE : View.GONE);
         showLatencyLab();
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
-                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        Ui.immersive(this, wholeScreen());
+        // The panel's keys stay clear of the camera and the gesture bar when the picture takes the whole screen.
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Rect c = Ui.keepClear(in);
+            panel.setPadding(c.left, 0, c.right, c.bottom);
+            stats.setTranslationX(c.left);
+            stats.setTranslationY(c.top);
+            return in;
+        });
         shown = this;
         requestFastDisplay();
 
@@ -1044,6 +1051,15 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             col.addView(Ui.stats(this, live), Ui.below(this, 10));
         }
         col.addView(Ui.chips(this, fitNames(), fitMode, this::setFitMode), Ui.below(this, 12));
+        if (!Ui.isTv(this)) {
+            // A phone or tablet: the picture beside its camera too, or the safe area only (the camera's side black).
+            col.addView(Ui.chips(this, new String[] {getString(R.string.screen_safe), getString(R.string.screen_whole)},
+                    wholeScreen() ? 1 : 0, i -> {
+                        prefs().edit().putBoolean("whole_screen", i == 1).apply();
+                        Ui.immersive(this, i == 1);
+                        refreshPanel();
+                    }), Ui.below(this, 8));
+        }
         if (s != null && s.input.senderWants && !s.input.denied()) {
             col.addView(Ui.chips(this, new String[] {getString(R.string.touch_direct), getString(R.string.touch_pad)},
                     touchMode, this::setTouchMode), Ui.below(this, 8));
@@ -1053,6 +1069,17 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         ((android.widget.LinearLayout.LayoutParams) stop.getLayoutParams()).topMargin = Ui.dp(this, 10);
         panel.removeAllViews();
         panel.addView(col);
+    }
+
+    /** The picture also beside the camera (a phone's whole screen), as chosen in the panel; the safe area by default. */
+    private boolean wholeScreen() {
+        return prefs().getBoolean("whole_screen", false);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) Ui.immersive(this, wholeScreen());   // the bars a swipe brought back go again
     }
 
     private String[] fitNames() {

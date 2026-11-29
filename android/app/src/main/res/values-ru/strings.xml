@@ -123,6 +123,8 @@
     <string name="share_pick">Куда показать</string>
     <string name="share_none">Приёмников Луча не видно. Откройте Луч на телевизоре.</string>
     <string name="fit_smart">Без полос</string>
+    <string name="screen_safe">Безопасная зона</string>
+    <string name="screen_whole">Весь экран</string>
     <string name="sound_android10">Нужен Android 10+</string>
     <string name="hot_badge">🔥 горячо — снизьте качество</string>
     <string name="back_again_to_stop">Нажмите «Назад» ещё раз, чтобы остановить</string>
