@@ -993,8 +993,9 @@ final class MirrorSession {
                             Log.i(LuchService.TAG, "audio track: capacity " + track.getBufferCapacityInFrames()
                                     + " frames, using " + frames);
                         } else {
-                            // Android 5 and 6 cannot shorten the buffer: the sound runs this far behind.
-                            frames = trackBytes / (2 * audioChannels);
+                            // Android 5 and 6 cannot shorten the buffer: the sound runs this far behind. It may be
+                            // more than asked for, and a track only starts once full: what it really has.
+                            frames = AudioOut.frames(track, trackBytes / (2 * audioChannels));
                             Log.i(LuchService.TAG, "audio track: " + frames + " frames, cannot be shortened here");
                         }
                         audioLatencyMs = frames * 1000 / audioRate;
@@ -1176,7 +1177,7 @@ final class MirrorSession {
         trackBytes = Math.max(min, frameBytes * 2);
         if (Build.VERSION.SDK_INT < 23) {
             // Android 5: no Builder; the stream type stands for the usage.
-            return new AudioTrack(android.media.AudioManager.STREAM_MUSIC, audioRate, mask,
+            return new AudioOut.OldTrack(android.media.AudioManager.STREAM_MUSIC, audioRate, mask,
                     AudioFormat.ENCODING_PCM_16BIT, trackBytes, AudioTrack.MODE_STREAM);
         }
         AudioTrack.Builder b = new AudioTrack.Builder()

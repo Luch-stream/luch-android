@@ -33,6 +33,29 @@ final class AudioOut implements AudioPlayout.Output {
         this.frameBytes = 2 * channels;
     }
 
+    /** An Android 5 track: the frames it really has are only told to a subclass (getNativeFrameCount). */
+    static final class OldTrack extends AudioTrack {
+        OldTrack(int stream, int rate, int channelMask, int encoding, int bytes, int mode) {
+            super(stream, rate, channelMask, encoding, bytes, mode);
+        }
+
+        @SuppressWarnings("deprecation")
+        int frames() {
+            return getNativeFrameCount();
+        }
+    }
+
+    /**
+     * The frames {@code track} really has before Android 7 (which cannot be told to shorten it), {@code asked} where
+     * that is not known. The system may give more than asked for.
+     */
+    static int frames(AudioTrack track, int asked) {
+        int n = 0;
+        if (Build.VERSION.SDK_INT >= 23) n = track.getBufferSizeInFrames();
+        else if (track instanceof OldTrack) n = ((OldTrack) track).frames();
+        return n > 0 ? n : asked;
+    }
+
     long written() {
         return written;
     }

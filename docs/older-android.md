@@ -16,6 +16,11 @@ Nobody on the project has such hardware: everything below is checked on emulator
 | Android 7.0 (24) | `Display.getHdrCapabilities`, `java.util.function`, `ConcurrentHashMap.newKeySet` | HDR left empty, own interface, `Collections.newSetFromMap` | `hdr_info` |
 | Android 6.0 (23) | `Context.getSystemService(Class)`, `AudioTrack.Builder`, `write(byte[]…, WRITE_NON_BLOCKING)`, `Display.getSupportedModes`, `getActiveNetwork`, `ImageFormat.PRIVATE`, `KEY_PRIORITY` / `KEY_OPERATING_RATE` | `Compat.service` by name, the old `AudioTrack` constructor, `write(ByteBuffer…)`, the current mode only, `Compat.ipv4()`, the decoder bench decodes to memory, no decoder keys at all | `display_modes` |
 
+Before Android 7 the audio buffer cannot be shortened, and the system may give a track more than asked for (the 5.0
+emulator: 3343 frames for the 2229 asked, 70 ms): the receiver reads what the track really has (`getNativeFrameCount`,
+`getBufferSizeInFrames` on 6.0). A group's scheduled sound keeps the track full, and a track starts only once full: with
+the size asked for it never started on 5.0, and a group there had no sound, no sync and no calibration.
+
 Android 5.0 decoders accept unknown keys in `configure()` and then fail on the first buffer, too late for
 `LowLatencyDecoder`'s retry loop, so below Android 6 the decoder gets the plain format. The emulator's software AVC
 decoder (`OMX.google.h264.decoder`) takes only the Baseline profile; the bench then reports an error for AVC and
