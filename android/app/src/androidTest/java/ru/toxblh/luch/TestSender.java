@@ -260,7 +260,8 @@ final class TestSender {
     JSONObject start(JSONObject audio) throws Exception {
         JSONObject bench = Bench.cached(InstrumentationRegistry.getInstrumentation().getTargetContext());
         if (bench != null && !bench.optString("prefer").isEmpty()) codec = bench.optString("prefer");
-        if (!codec.equals("video/hevc")) codec = "video/avc";   // the two clips the test can send
+        // the clips the test can send
+        if (!codec.equals("video/hevc") && !codec.equals(Av1.MIME)) codec = "video/avc";
         return startCodec(codec, audio);
     }
 
@@ -269,10 +270,13 @@ final class TestSender {
     /** A start's "watch_device" (PROTOCOL.md 5): false sends none, as an older sender. */
     boolean watchDevice;
 
+    /** The picture's size in a start. */
+    int width = 1920, height = 1080;
+
     JSONObject startCodec(String mime, JSONObject audio) throws Exception {
         codec = mime;
         JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror")
-                .put("video", new JSONObject().put("codec", codec).put("width", 1920).put("height", 1080)
+                .put("video", new JSONObject().put("codec", codec).put("width", width).put("height", height)
                         .put("fps", 30));
         if (audio != null) start.put("audio", audio);
         if (group != null) start.put("group", group);
@@ -343,27 +347,42 @@ final class TestSender {
         return t;
     }
 
-    /** The bench clip of {@link #codec} (one access unit per AUD), looped at 30 fps for {@code ms}. */
+    /**
+     * The bench clip of {@link #codec} (one access unit per AUD; AV1: one temporal unit per IVF frame, the sequence
+     * header in the key frame's), looped at 30 fps for {@code ms}.
+     */
     void stream(int port, long ms) throws Exception {
         stream(udp(false), port, ms); // the socket that answers the receiver's clock requests
     }
 
     /** As {@link #stream(int, long)}, from {@code udp}: the socket the receiver's input comes back to (PROTOCOL.md 4i). */
     void stream(DatagramSocket udp, int port, long ms) throws Exception {
-        boolean hevc = codec.equals("video/hevc");
-        List<byte[]> frames = accessUnits(readAsset(hevc ? "bench/hevc.h265" : "bench/avc.h264"), hevc);
+        boolean hevc = codec.equals("video/hevc"), av1 = codec.equals(Av1.MIME);
+        List<byte[]> frames = av1 ? Bench.ivfFrames(readAsset("bench/av1.ivf"))
+                : accessUnits(readAsset(hevc ? "bench/hevc.h265" : "bench/avc.h264"), hevc);
         {
             InetAddress to = InetAddress.getByName("127.0.0.1"); // IPv4, as the receiver binds it
             long until = SystemClock.uptimeMillis() + ms;
             for (int i = 0; SystemClock.uptimeMillis() < until && !udp.isClosed(); i++) {
                 byte[] f = frames.get(i % frames.size());
-                boolean idr = hevc ? hasNal(f, 19, true) || hasNal(f, 20, true) : hasNal(f, 5, false);
-                boolean config = hasNal(f, hevc ? 32 : 7, hevc);   // VPS / SPS
+                boolean idr = av1 ? Av1.has(f, Av1.SEQUENCE_HEADER)   // the clip's only key frame has it
+                        : hevc ? hasNal(f, 19, true) || hasNal(f, 20, true) : hasNal(f, 5, false);
+                boolean config = av1 ? idr : hasNal(f, hevc ? 32 : 7, hevc);   // sequence header / VPS / SPS
                 int flags = (idr ? 1 : 0) | (config ? 2 : 0);
                 sendFrame(udp, to, port, f, flags);
                 SystemClock.sleep(33);
             }
         }
+    }
+
+    /** One frame of a real encoder to {@code port}: what a sender's pump does with each output buffer. */
+    void sendUnit(int port, byte[] data, boolean key) throws IOException {
+        sendFrame(udp(false), InetAddress.getByName("127.0.0.1"), port, data, key ? 3 : 0);
+    }
+
+    /** A frame that never goes: its sequence number is used up, so the receiver sees a gap. */
+    void skipUnit() {
+        seq++;
     }
 
     /**

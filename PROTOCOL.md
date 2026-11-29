@@ -159,12 +159,15 @@ Every message has `t` (type). Unknown fields are ignored; an unknown `t` is answ
 ```
 sender   → {"t":"hello","v":0,"id":"<uuid>","name":"<host>","app":"luchd/0.1","want":["mirror","media","photo"]}
 receiver → {"t":"welcome","v":0,"id":"<uuid>","name":"<display>","model":"<model>",
-            "decoders":["video/avc","video/hevc"],"max":"3840x2160","modes":[]}
+            "decoders":["video/avc","video/hevc","video/av01"],"max":"3840x2160","modes":[]}
 either   → {"t":"ping","n":<int>}          answer {"t":"pong","n":<same>}
 either   → {"t":"bye"}                     then close
 ```
 
 - The receiver answers `hello` within 2 s or closes. `modes` lists what it can do now; v0 sends `[]`.
+- `decoders`: the video MIME types the receiver decodes in hardware, of `video/avc` (H.264), `video/hevc`,
+  `video/av01` (AV1) and `video/x-vnd.on2.vp9` (VP9, not sent by any sender yet). A receiver without the list (an
+  old one) takes H.264.
 - Either side pings every 10 s while idle; 30 s without any line = dead, close.
 - One sender at a time may hold a *session* later; v0 allows any number of connected senders.
 - On the TLS port the receiver answers `hello` with `welcome` (`"v":1`) when the sender is paired, else with the
@@ -298,8 +301,23 @@ the sequence never repeats under one key.
 | 20 | u16 | host latency, capture to send, in 0.1 ms |
 | 22 | u16 | playout delay D in 0.1 ms (section 4k); 0 = as soon as possible, what older senders send |
 
-**Video**: one access unit per frame, Annex-B (H.264/HEVC), no B-frames, one reference frame, an IDR only when asked
-for, parameter sets inside every IDR access unit.
+**Video**: `codec` in `start` is `video/avc` (H.264), `video/hevc` or `video/av01` (AV1), one the receiver lists in
+`decoders`. One access unit per frame, no B-frames, one reference frame, an IDR only when asked for (flags bit0 set
+on it and only on it).
+
+- H.264 and HEVC: Annex-B (start codes), parameter sets (VPS/SPS/PPS) inside every IDR access unit.
+- AV1: one *temporal unit* per frame, in the low-overhead bitstream format of the AV1 spec (section 5, what IVF and
+  WebRTC carry; not the length-prefixed Annex B of the spec, and not the AV1CodecConfigurationRecord `av1C` of
+  MP4): OBUs one after another, each with `obu_has_size_field` = 1. Main profile (`seq_profile` 0), 8-bit 4:2:0.
+  A temporal delimiter OBU may open the unit (encoders put one there; the receiver drops it). The "IDR" is a key
+  frame (`frame_type` KEY_FRAME, shown: it resets every reference; an intra-only frame is not one), and its unit
+  carries the sequence header OBU, after the temporal delimiter and before the frame: `TD, SEQUENCE_HEADER, FRAME`
+  (a frame header and tile groups instead of the FRAME OBU are fine too). Every unit holds exactly one shown frame,
+  as it is to be drawn: no hidden frames for later (alt-ref), no `show_existing_frame`, no frames put off (lag in
+  frames 0), so no extra delay; tiles, metadata OBUs and padding are fine. An encoder that hands the sequence header out separately (a
+  codec-config buffer, often an `av1C` record: `0x81`, three bytes, then the OBUs) still sends it in every key
+  frame's unit. The receiver keeps the last sequence header it saw and gives it to a decoder it makes again (a new
+  surface) in front of a key frame that came without one, but senders must not count on that.
 **Audio**: Opus, one packet per datagram. A codec-config packet (flags bit1) carries the 19-byte OpusHead; it comes
 first and again with every video IDR.
 
@@ -795,7 +813,9 @@ the card or used for discovery.
 
 - `bench`: measured, or `null` until done. Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`): decode
   latency at 1920x1080, 60 fps, low-latency configuration, queueInputBuffer → output. `prefer`: the MIME type to
-  encode for: the fastest measured decoder, with codecs within 0.5 ms of the fastest treated as tied.
+  encode for: the fastest measured decoder, with codecs within 0.5 ms of the fastest treated as tied, and AV1
+  within 2 ms (the same picture in fewer bits is time saved on the network, and AV1 is wanted wherever both ends
+  have it in hardware; a decoder further behind, like an MStar projector's at 15 ms to HEVC's 9.3, loses).
   Ties favour compression efficiency: AV1, HEVC, VP9, then H.264. This is decode latency only; the sender
   must account for its own encode latency and available encoders before choosing the stream codec.
 
@@ -833,8 +853,10 @@ when there is no result yet, but only while nothing plays (a video would lose it
   request to the display), `wifi_low_latency` (before Android 10), `hdr_info` (before 7: HDR support unknown),
   `display_modes` (Android 5: only the current display mode is listed). Unknown limits are to be shown as is.
 
-Senders: encode `bench.prefer` when they can, else `video/avc`. On Android 5 the AVC decoder may only take the
-Baseline profile (emulators do; real TVs usually decode High in hardware): the bench then reports an
+Senders: encode `bench.prefer` when they can, in hardware for AV1 (a software AV1 encoder is too slow for a screen);
+else the first of AV1, HEVC, H.264 that is in `decoders` and that they can encode; else `video/avc`. With no
+`bench` yet the same order applies, so two ends with AV1 in hardware use it. On Android 5 the AVC decoder may only
+take the Baseline profile (emulators do; real TVs usually decode High in hardware): the bench then reports an
 error for `video/avc` and prefers another codec.
 
 ## 6. Crash and error reports

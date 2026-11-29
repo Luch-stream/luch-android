@@ -13,7 +13,9 @@ to, the way AirPlay and Chromecast work, but open and built for the lowest delay
   set up with every known low-latency key and the display is asked for its game mode. On a projector with a MediaTek
   (MStar) chip, capture to decode takes about 13 ms with HEVC.
 - **Knows its hardware.** After install it measures each hardware decoder (H.264, HEVC, VP9, AV1) and tells senders
-  which one decodes fastest, along with sizes, frame rates, 10-bit, HDR and audio formats.
+  which one decodes fastest, along with sizes, frame rates, 10-bit, HDR and audio formats. Mirroring takes H.264,
+  HEVC and AV1; AV1 is chosen wherever both ends have it in hardware and its decoder is not clearly slower (an Android
+  phone with a hardware AV1 encoder, a Pixel 10 for one, sends its screen in AV1).
 - **Works next to a VPN.** Everything goes over the interface the TV was found on, never the default route.
 - **Small.** About 6 MB of memory when idle; no Google services, no analytics, nothing beyond the local network.
 

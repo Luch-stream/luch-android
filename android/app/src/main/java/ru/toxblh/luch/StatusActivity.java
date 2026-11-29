@@ -427,10 +427,13 @@ public class StatusActivity extends Activity {
         vh.setPadding(dp(8), dp(22), 0, dp(10));
         content.addView(vh);
         LinearLayout chips = new LinearLayout(this);
-        String[] keys = {"auto", "hevc", "avc"};
-        String[] names = {getString(R.string.codec_auto), "HEVC", "H.264"};
+        // AV1 only on a phone with a hardware AV1 encoder (Sender.encoderFor)
+        boolean av1 = Sender.canSendAv1();
+        String[] keys = av1 ? new String[] {"auto", "av1", "hevc", "avc"} : new String[] {"auto", "hevc", "avc"};
+        String[] names = av1 ? new String[] {getString(R.string.codec_auto), "AV1", "HEVC", "H.264"}
+                : new String[] {getString(R.string.codec_auto), "HEVC", "H.264"};
         String chosen = codecPref();
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < keys.length; i++) {
             final String key = keys[i];
             boolean on = key.equals(chosen);
             TextView c = Ui.text(this, names[i], 16, on ? Ui.TEXT : Ui.MUTED, on);
@@ -441,7 +444,7 @@ public class StatusActivity extends Activity {
                 render();
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1);
-            lp.setMargins(i == 0 ? 0 : dp(4), 0, i == 2 ? 0 : dp(4), 0);
+            lp.setMargins(i == 0 ? 0 : dp(4), 0, i == keys.length - 1 ? 0 : dp(4), 0);
             chips.addView(c, lp);
         }
         content.addView(chips, Ui.below(this, 0));

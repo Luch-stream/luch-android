@@ -26,8 +26,15 @@ public class BenchPreferenceTest {
         assertEquals("video/hevc", Bench.preferred(r));
     }
     @Test public void toleranceIsRelativeToFastestWithoutAccumulating() throws Exception {
-        assertEquals("video/hevc", Bench.preferred(results(5, 5.5, 5.8, 6.2)));
-        assertEquals("video/avc", Bench.preferred(results(5, 5.51, 6, 7)));
+        assertEquals("video/hevc", Bench.preferred(results(5, 5.5, 5.8, 7.2)));
+        assertEquals("video/avc", Bench.preferred(results(5, 5.51, 6, 7.01)));
+    }
+    @Test public void av1IsTiedWithinTwoMilliseconds() throws Exception {
+        // a Pixel 10: AV1 8.6 ms, HEVC 7.7
+        assertEquals("video/av01", Bench.preferred(results(9, 7.7, 9.9, 8.6)));
+        assertEquals("video/av01", Bench.preferred(results(5, 5.5, 5.8, 7)));
+        // an MStar projector: AV1 15 ms, HEVC 9.3
+        assertEquals("video/hevc", Bench.preferred(results(12.5, 9.3, 9.2, 15)));
     }
     @Test public void missingAndInvalidMeasurementsAreIgnored() throws Exception {
         assertNull(Bench.preferred(new JSONObject()));

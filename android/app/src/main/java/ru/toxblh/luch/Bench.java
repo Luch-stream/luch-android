@@ -45,6 +45,12 @@ final class Bench {
             "video/av01", "video/hevc", "video/x-vnd.on2.vp9", "video/avc"
     };
     private static final double TIE_MS = 0.5;
+    /**
+     * AV1 counts as tied for longer: the same picture in fewer bits (a quarter or so fewer than HEVC) is time saved on
+     * Wi-Fi, and AV1 is wanted wherever both ends have it. A decoder slower than that (MStar's, 6 ms behind HEVC with
+     * stutters) still loses.
+     */
+    private static final double AV1_TIE_MS = 2.0;
     private static final int W = 1920, H = 1080, FPS = 60;
     /** The first frames include the decoder warming up; they are not counted. */
     private static final int WARMUP = 5;
@@ -136,7 +142,9 @@ final class Bench {
         }
     }
 
-    /** Consider only codecs within 0.5 ms of the global minimum; ties cannot accumulate across codecs. */
+    /**
+     * Consider only codecs within 0.5 ms of the global minimum (AV1: 2 ms); ties cannot accumulate across codecs.
+     */
     static String preferred(JSONObject results) {
         double fastest = Double.POSITIVE_INFINITY;
         for (String mime : COMPRESSION_ORDER) {
@@ -147,7 +155,8 @@ final class Bench {
         for (String mime : COMPRESSION_ORDER) {
             JSONObject r = results.optJSONObject(mime);
             double ms = r == null || r.has("error") ? Double.NaN : r.optDouble("ms", Double.NaN);
-            if (!Double.isNaN(ms) && !Double.isInfinite(ms) && ms >= 0 && ms <= fastest + TIE_MS) return mime;
+            double tie = mime.equals(Av1.MIME) ? AV1_TIE_MS : TIE_MS;
+            if (!Double.isNaN(ms) && !Double.isInfinite(ms) && ms >= 0 && ms <= fastest + tie) return mime;
         }
         return null;
     }
@@ -195,6 +204,8 @@ final class Bench {
             }
         }, "luch-bench-drain");
         out.start();
+        // AV1 goes in as a mirroring session gives it (no temporal delimiters), so the figure is the session's.
+        Av1.Feed av1 = mime.equals(Av1.MIME) ? new Av1.Feed() : null;
         long t0 = SystemClock.elapsedRealtimeNanos();
         for (int n = 0; n < frames.size(); n++) {
             long due = t0 + n * 1_000_000_000L / FPS;
@@ -204,8 +215,14 @@ final class Bench {
             if (in < 0) continue;
             ByteBuffer b = codec.getInputBuffer(in);
             b.clear();
-            b.put(frames.get(n));
-            codec.queueInputBuffer(in, 0, frames.get(n).length, System.nanoTime() / 1000,
+            byte[] f = frames.get(n);
+            int len = f.length;
+            if (av1 != null) {
+                len = av1.put(f, f.length, n == 0, b);
+            } else {
+                b.put(f);
+            }
+            codec.queueInputBuffer(in, 0, len, System.nanoTime() / 1000,
                     n == 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
         }
         try {

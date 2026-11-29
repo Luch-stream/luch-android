@@ -79,7 +79,7 @@ final class Sender {
         }
     }
 
-    /** Starts showing the screen on {@code to}; {@code codecPref} is "auto", "hevc" or "avc". */
+    /** Starts showing the screen on {@code to}; {@code codecPref} is "auto", "av1", "hevc" or "avc". */
     static synchronized Session begin(Context context, Luch.Receiver to, String codecPref, MediaProjection projection, boolean audio) {
         Session old = current;
         if (old != null) old.end("replaced");
@@ -96,14 +96,125 @@ final class Sender {
         if (s != null) new Thread(() -> s.end("stopped"), "luch-sender-stop").start();
     }
 
-    static boolean canEncode(String mime) {
+    /**
+     * The encoder to use for {@code mime}, null for none: a hardware one first. AV1 only in hardware: Android's own AV1
+     * encoder is software, far too slow for a screen at 60 frames a second.
+     */
+    static String encoderFor(String mime) {
+        String any = null;
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (!info.isEncoder()) continue;
-            for (String type : info.getSupportedTypes()) {
-                if (type.equalsIgnoreCase(mime)) return true;
+            boolean types = false;
+            for (String type : info.getSupportedTypes()) types |= type.equalsIgnoreCase(mime);
+            if (!types) continue;
+            if (Build.VERSION.SDK_INT >= 29) {
+                if (info.isHardwareAccelerated() && !info.isSoftwareOnly()) return info.getName();
             }
+            if (any == null) any = info.getName();
         }
-        return false;
+        return Av1.MIME.equals(mime) ? null : any;
+    }
+
+    private static volatile Boolean av1Encoder;
+
+    /** Whether this phone has a hardware AV1 encoder; looked up once (the status screen asks at every redraw). */
+    static boolean canSendAv1() {
+        Boolean b = av1Encoder;
+        if (b == null) av1Encoder = b = encoderFor(Av1.MIME) != null;
+        return b;
+    }
+
+    /** What the receiver is sent in each choice: AV1 first, the most compression for the bits. */
+    private static final String[] CODECS = {Av1.MIME, "video/hevc", "video/avc"};
+
+    /**
+     * The codec of a session ({@code pref} "auto", "av1", "hevc" or "avc"), of those both ends have: the receiver's
+     * hardware decoders ("decoders" in its welcome; an older receiver without the list takes H.264) and this phone's
+     * encoders ({@code encodable}). Auto: the receiver's measured best (bench "prefer", PROTOCOL.md 5), else AV1, HEVC,
+     * H.264 in that order.
+     */
+    static String chooseCodec(JSONObject welcome, String pref, java.util.Set<String> encodable) {
+        JSONArray dec = welcome.optJSONArray("decoders");
+        java.util.Set<String> both = new java.util.HashSet<>();
+        for (String m : CODECS) {
+            boolean rx = false;
+            for (int i = 0; dec != null && i < dec.length(); i++) rx |= m.equals(dec.optString(i));
+            if (dec == null && m.equals("video/avc")) rx = true;
+            if (rx && encodable.contains(m)) both.add(m);
+        }
+        String asked = "av1".equals(pref) ? Av1.MIME : "hevc".equals(pref) ? "video/hevc" : "avc".equals(pref) ? "video/avc" : "";
+        if (both.contains(asked)) return asked;
+        JSONObject bench = welcome.optJSONObject("bench");
+        String prefer = bench == null ? "" : bench.optString("prefer");
+        if (both.contains(prefer)) return prefer;
+        for (String m : CODECS) if (both.contains(m)) return m;
+        return "video/avc";
+    }
+
+    /** The codecs this phone can send, for {@link #chooseCodec}. */
+    static java.util.Set<String> encodable() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String m : CODECS) if (encoderFor(m) != null) out.add(m);
+        return out;
+    }
+
+    /**
+     * An encoder's output as the frame that goes out (PROTOCOL.md 4, video): a key frame carries what the decoder
+     * starts from, H.264's and HEVC's parameter sets or AV1's sequence header, taken from the codec-config buffer
+     * ({@code config}) when the encoder did not put it in the frame itself.
+     */
+    static byte[] accessUnit(String mime, byte[] data, boolean key, byte[] config) {
+        if (!key || config == null) return data;
+        if (Av1.MIME.equals(mime)) return Av1.withSequenceHeader(data, Av1.configObus(config));
+        return startsWithParameterSets(data, mime) ? data : concat(config, data);
+    }
+
+    /** An access unit that already opens with a parameter set (H.264 SPS = 7, HEVC VPS = 32). */
+    private static boolean startsWithParameterSets(byte[] d, String mime) {
+        int i = d.length > 4 && d[2] == 0 ? 4 : 3;
+        if (d.length <= i) return false;
+        return mime.equals("video/hevc") ? ((d[i] >> 1) & 0x3F) == 32 : (d[i] & 0x1F) == 7;
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        byte[] r = new byte[a.length + b.length];
+        System.arraycopy(a, 0, r, 0, a.length);
+        System.arraycopy(b, 0, r, a.length, b.length);
+        return r;
+    }
+
+    /**
+     * The encoder of a session, configured, not started: a screen's frames from a Surface, CBR, an IDR only when the
+     * receiver asks for one (a minute's interval otherwise), the low-latency keys. Null when this phone has none.
+     */
+    static MediaCodec makeEncoder(String mime, int w, int h, int fps) throws IOException {
+        String name = encoderFor(mime);
+        return name == null ? null : makeEncoder(name, mime, w, h, fps);
+    }
+
+    /** As {@link #makeEncoder(String, int, int, int)} with the encoder {@code name}. */
+    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps) throws IOException {
+        MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 60);   // an IDR when the receiver asks, not on a timer
+        f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+        f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);   // a still screen still sends something
+        // AV1 encoders refuse the key (configure fails on Android's own): accessUnit puts the sequence header in
+        if (!Av1.MIME.equals(mime)) f.setInteger("prepend-sps-pps-to-idr-frames", 1);
+        if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);
+        // AV1: no frames held back for later (hidden reference frames), as "no B-frames" for the others
+        if (Build.VERSION.SDK_INT >= 29 && Av1.MIME.equals(mime)) f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
+        if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        MediaCodec e = MediaCodec.createByCodecName(name);
+        try {
+            e.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+        } catch (RuntimeException failed) {
+            e.release();
+            throw failed;
+        }
+        return e;
     }
 
     /** Where {@link #frame} puts each packet: the first {@code length} bytes of its buffer. */
@@ -261,7 +372,8 @@ final class Sender {
             }
             JSONObject welcome = link.hello(Link.helloFrom(context, "mirror"), to.id, Link.pins(context), pairUi());
             this.welcome = welcome;
-            String mime = chooseCodec(welcome);
+            String mime = chooseCodec(welcome, pref, encodable());
+            Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoderFor(mime) + ")");
             int[] size = chooseSize();
             DisplayMetrics dm = metrics();
             JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
@@ -327,27 +439,6 @@ final class Sender {
                     .put("sync", false);
         }
 
-        /** Auto: what the receiver measured as best, else HEVC when both ends have it, else H.264. */
-        private String chooseCodec(JSONObject welcome) {
-            JSONArray dec = welcome.optJSONArray("decoders");
-            boolean rxHevc = false, rxAvc = false;
-            for (int i = 0; dec != null && i < dec.length(); i++) {
-                if ("video/hevc".equals(dec.optString(i))) rxHevc = true;
-                if ("video/avc".equals(dec.optString(i))) rxAvc = true;
-            }
-            if (dec == null) rxAvc = true;
-            boolean hevc = rxHevc && canEncode("video/hevc");
-            boolean avc = rxAvc && canEncode("video/avc");
-            if ("hevc".equals(pref) && hevc) return "video/hevc";
-            if ("avc".equals(pref) && avc) return "video/avc";
-            JSONObject bench = welcome.optJSONObject("bench");
-            String prefer = bench == null ? "" : bench.optString("prefer");
-            if ("video/hevc".equals(prefer) && hevc) return "video/hevc";
-            if ("video/avc".equals(prefer) && avc) return "video/avc";
-            if (hevc) return "video/hevc";
-            return "video/avc";
-        }
-
         private DisplayMetrics metrics() {
             DisplayMetrics dm = new DisplayMetrics();
             WindowManager wm = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
@@ -365,18 +456,8 @@ final class Sender {
         }
 
         private Surface makeEncoder(String mime, int w, int h) throws IOException {
-            MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
-            f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-            f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
-            f.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
-            f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 60);   // an IDR when the receiver asks, not on a timer
-            f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
-            f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);   // a still screen still sends something
-            f.setInteger("prepend-sps-pps-to-idr-frames", 1);
-            if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);
-            if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
-            MediaCodec e = MediaCodec.createEncoderByType(mime);
-            e.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+            MediaCodec e = Sender.makeEncoder(mime, w, h, FPS);
+            if (e == null) throw new IOException("no encoder for " + mime);
             Surface input = e.createInputSurface();
             e.start();
             encoder = e;
@@ -541,7 +622,7 @@ final class Sender {
             int frames = 0;
             long bytes = 0, hostSum = 0;
             String name = encoder.getName();
-            String codec = mime.equals("video/hevc") ? "HEVC" : "H.264";
+            String codec = MirrorSession.codecName(mime);
             String res = size[0] + "x" + size[1];
             while (!ended) {
                 int[] want = pendingSize;
@@ -573,7 +654,7 @@ final class Sender {
                         continue;
                     }
                     boolean key = (flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0;
-                    if (key && config != null && !startsWithParameterSets(data, mime)) data = concat(config, data);
+                    data = accessUnit(mime, data, key, config);
                     long host = Math.max(0, Math.min(6500, (System.nanoTime() / 1000 - pts) / 100));
                     sendFrame(packet, peer, port, data, key, pts, (int) host);
                     frames++;
@@ -608,20 +689,6 @@ final class Sender {
         private void sendFrame(byte[] packet, InetAddress peer, int port, byte[] data, boolean key, long pts, int host)
                 throws IOException {
             frame(packet, crypt, seq++, key, pts, host, data, n -> udp.send(new DatagramPacket(packet, n, peer, port)));
-        }
-
-        /** An access unit that already opens with a parameter set (H.264 SPS = 7, HEVC VPS = 32). */
-        private static boolean startsWithParameterSets(byte[] d, String mime) {
-            int i = d.length > 4 && d[2] == 0 ? 4 : 3;
-            if (d.length <= i) return false;
-            return mime.equals("video/hevc") ? ((d[i] >> 1) & 0x3F) == 32 : (d[i] & 0x1F) == 7;
-        }
-
-        private static byte[] concat(byte[] a, byte[] b) {
-            byte[] r = new byte[a.length + b.length];
-            System.arraycopy(a, 0, r, 0, a.length);
-            System.arraycopy(b, 0, r, a.length, b.length);
-            return r;
         }
     }
 }

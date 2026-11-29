@@ -28,7 +28,11 @@ sides together.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
     port and known there as its Bluetooth device), `DirectGroup` (the Wi-Fi Direct group), `Direct` (the answers,
     names and passphrases, the group's lifetime, who is asked; plain Java with a JVM test).
-  - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome.
+  - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome. `Av1`: AV1
+    temporal units (PROTOCOL.md 4, video): the sender's key frames with the sequence header, what the decoder is
+    given (no temporal delimiter, the last sequence header for a decoder made again); plain Java with a JVM test.
+    `Av1MirrorTest` mirrors the AV1 bench clip and this device's own encoder through the receiver (no sleep key:
+    fine alone on a phone).
   - `LatencyOverlay`, `LatencyPattern`: the latency lab's pattern over the mirror screen (PROTOCOL.md, section 4j);
     the layout and the QR code must stay the same as luch-linux's `luch-latency/src/pattern.rs` (`LatencyPatternTest`).
   - `Reports`: crash and error reports kept on the TV and handed to a sender that asks (PROTOCOL.md, section 6);
@@ -51,7 +55,8 @@ sides together.
     once, the last used on top; `ReceiverBrowse` when the receiver is off), `SharePlan` (what was shared → photo,
     media, doc, open_app, or the screen with the file opened here for office files), `ShareServer` (the files over
     HTTP with Range, to that receiver only), `CastService` (the show, its notification: photos and pages turned,
-    pause, stop). `Link`, `SharePlan`, `ShareServer`, `ReceiverChoice` and `Sender.frame` have JVM tests.
+    pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder). `Link`, `SharePlan`,
+    `ShareServer`, `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit` and `Sender.chooseCodec` have JVM tests.
 - `android/app/src/androidTest/`: on-device tests; `MirrorStartTest` plays the sender over localhost.
 - `tools/testsend.py`: a test sender (ffmpeg's test pattern) for checking a receiver by hand.
 

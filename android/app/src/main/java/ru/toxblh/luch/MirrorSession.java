@@ -79,6 +79,8 @@ final class MirrorSession {
     private final Context context;
     final Control control;
     private final String videoMime;
+    /** AV1's temporal units on their way to the decoder; null for the other codecs, whose frames go as they come. */
+    private final Av1.Feed av1;
     private final int width, height, fps;
     /** Experiment: ask every decoder to run flat out (KEY_OPERATING_RATE), not only Qualcomm's. */
     private final boolean operatingRate;
@@ -177,6 +179,17 @@ final class MirrorSession {
     private volatile Live live;
     private final long startedAt = SystemClock.elapsedRealtime();
 
+    /** A video MIME type as people know it: "AV1", "HEVC", "H.264". */
+    static String codecName(String mime) {
+        switch (mime) {
+            case "video/avc": return "H.264";
+            case "video/hevc": return "HEVC";
+            case Av1.MIME: return "AV1";
+            case "video/x-vnd.on2.vp9": return "VP9";
+            default: return mime;
+        }
+    }
+
     /** The figures of the last second, null before the first one and once the session has ended. */
     Live live() {
         return ended ? null : live;
@@ -187,7 +200,7 @@ final class MirrorSession {
         double rtt = sd == null ? 0 : sd.optDouble("rtt_ms", 0);
         double host = sd != null && sd.has("host_ms") ? sd.optDouble("host_ms", hostMs) : hostMs;
         String res = sd != null ? sd.optString("res", width + "x" + height) : width + "x" + height;
-        live = new Live(videoMime.equals("video/hevc") ? "HEVC" : "H.264", res.replace('x', '\u00d7'), decoderName,
+        live = new Live(codecName(videoMime), res.replace('x', '\u00d7'), decoderName,
                 (int) shownFps, framesLost, framesDropped, recvMbps, host + rtt / 2 + decodeMs, rtt,
                 SystemClock.elapsedRealtime() - startedAt);
         Luch.notifyListeners();
@@ -210,6 +223,7 @@ final class MirrorSession {
         JSONObject v = start.optJSONObject("video");
         JSONObject a = start.optJSONObject("audio");
         videoMime = v == null ? "video/avc" : v.optString("codec", "video/avc");
+        av1 = Av1.MIME.equals(videoMime) ? new Av1.Feed() : null;
         width = v == null ? 1920 : v.optInt("width", 1920);
         height = v == null ? 1080 : v.optInt("height", 1080);
         fps = v == null ? 60 : v.optInt("fps", 60);
@@ -658,7 +672,11 @@ final class MirrorSession {
         try {
             ByteBuffer in = decoder.getInputBuffer(index);
             in.clear();
-            in.put(frame, 0, len);
+            if (av1 != null) {
+                len = av1.put(frame, len, idr, in);
+            } else {
+                in.put(frame, 0, len);
+            }
             synchronized (ptsRing) {
                 ptsRing[ringPos] = ptsUs;
                 seqRing[ringPos] = seq;
@@ -1162,7 +1180,7 @@ final class MirrorSession {
         double host = s != null && s.has("host_ms") ? s.optDouble("host_ms", hostMs) : hostMs;
         String res = s != null ? s.optString("res", width + "x" + height) : width + "x" + height;
         String enc = s != null ? s.optString("encoder", "?") : "?";
-        String codec = videoMime.equals("video/hevc") ? "HEVC" : videoMime.equals("video/avc") ? "H.264" : videoMime;
+        String codec = codecName(videoMime);
         StringBuilder b = new StringBuilder();
         b.append(String.format(java.util.Locale.US, "≈ %.0f ms  host + RTT/2 + decode, display not counted\n",
                 host + rtt / 2 + decodeMs));
