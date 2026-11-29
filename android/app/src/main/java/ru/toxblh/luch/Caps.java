@@ -71,9 +71,11 @@ final class Caps {
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder()) continue;
             if (Build.VERSION.SDK_INT >= 29 && (!info.isHardwareAccelerated() || info.isSoftwareOnly())) continue;
-            for (String mime : info.getSupportedTypes()) {
+            if (Build.VERSION.SDK_INT < 29 && LowLatencyDecoder.softwareName(info.getName())) continue;
+            for (String type : info.getSupportedTypes()) {
+                String mime = type.toLowerCase(java.util.Locale.ROOT);
                 if (!mime.startsWith("video/") || out.has(mime)) continue;
-                MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(mime);
+                MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
                 MediaCodecInfo.VideoCapabilities v = caps.getVideoCapabilities();
                 if (v == null) continue;
                 JSONObject c = new JSONObject();

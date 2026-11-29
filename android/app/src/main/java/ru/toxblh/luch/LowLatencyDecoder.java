@@ -103,11 +103,17 @@ final class LowLatencyDecoder {
             if (!types) continue;
             if (Build.VERSION.SDK_INT >= 29) {
                 if (info.isHardwareAccelerated() && !info.isSoftwareOnly()) return info.getName();
-            } else if (!info.getName().startsWith("OMX.google.") && !info.getName().startsWith("c2.android.")) {
+            } else if (!softwareName(info.getName())) {
                 return info.getName();
             }
             if (fallback == null) fallback = info.getName();
         }
         return fallback;
+    }
+
+    /** Android's own software codecs, by name: vendors write names in any case, so compared in lower case. */
+    static boolean softwareName(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        return n.startsWith("omx.google.") || n.startsWith("c2.android.");
     }
 }

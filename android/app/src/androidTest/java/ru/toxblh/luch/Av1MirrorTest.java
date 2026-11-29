@@ -84,7 +84,7 @@ public class Av1MirrorTest {
         }
         assertNotNull("no frames shown", stats);
         android.util.Log.i(TAG, "clip stats: " + stats);
-        assertTrue("decoded by " + stats.optString("decoder"), stats.optString("decoder").contains("av1"));
+        assertTrue("decoded by " + stats.optString("decoder"), stats.optString("decoder").toLowerCase(java.util.Locale.ROOT).contains("av1"));
     }
 
     /**
@@ -106,7 +106,7 @@ public class Av1MirrorTest {
         Surface input = enc.createInputSurface();
         enc.start();
         boolean[] drawing = {true};
-        Thread painter = new Thread(() -> paint(input, w, h, drawing), "test-painter");
+        Thread painter = new Thread(() -> paint(input, w, h, hardware, drawing), "test-painter");
         painter.start();
 
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
@@ -183,16 +183,20 @@ public class Av1MirrorTest {
         assertNotNull("no stats", lastStats);
         assertTrue("the loss was not counted: " + lastStats, lastStats.optInt("lost") > 0);
         assertTrue("no picture after the key frame: " + lastStats, lastStats.optInt("fps") > 0);
-        assertTrue("decoded by " + lastStats.optString("decoder"), lastStats.optString("decoder").contains("av1"));
+        assertTrue("decoded by " + lastStats.optString("decoder"), lastStats.optString("decoder").toLowerCase(java.util.Locale.ROOT).contains("av1"));
     }
 
-    /** A moving bar and a changing colour, 30 times a second: an encoder makes a frame of each. */
-    private static void paint(Surface s, int w, int h, boolean[] on) {
+    /**
+     * A moving bar and a changing colour, 30 times a second: an encoder makes a frame of each. A software encoder's
+     * surface is drawn on in software: the XGIMI's Mali ran out of buffers (EGL_BAD_ALLOC, the process aborted) drawing
+     * on it with the GPU.
+     */
+    private static void paint(Surface s, int w, int h, boolean gpu, boolean[] on) {
         Paint p = new Paint();
         p.setColor(Color.WHITE);
         for (int n = 0; on[0]; n++) {
             try {
-                Canvas c = s.lockHardwareCanvas();
+                Canvas c = gpu ? s.lockHardwareCanvas() : s.lockCanvas(null);
                 c.drawColor(Color.rgb(n * 3 % 256, 80, 160));
                 float x = (n * 12) % w;
                 c.drawRect(x, h / 3f, x + w / 10f, 2 * h / 3f, p);
