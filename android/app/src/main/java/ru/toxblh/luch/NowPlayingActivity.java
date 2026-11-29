@@ -42,6 +42,9 @@ public class NowPlayingActivity extends Activity {
     private MediaActivity.Bar bar;
     private LinearLayout box;
     private LinearLayout text;
+    /** Previous, play/pause and next on a touch screen (a phone, a tablet): a TV has its remote. Null on a TV. */
+    private LinearLayout keys;
+    private android.widget.ImageButton previous, playPause, next;
     private String shownArt;
     private long receivedAt;
     private final Runnable dim = () -> box.animate().alpha(0.25f).setDuration(1500).start();
@@ -99,6 +102,18 @@ public class NowPlayingActivity extends Activity {
         bp.topMargin = Ui.dp(this, 24);
         text.addView(bar, bp);
         text.addView(info);
+        if (!Ui.isTv(this)) {
+            keys = new LinearLayout(this);
+            keys.setOrientation(LinearLayout.HORIZONTAL);
+            keys.setGravity(Gravity.CENTER_VERTICAL);
+            previous = key(R.drawable.ic_previous, "previous", 56, R.string.media_previous);
+            playPause = key(R.drawable.ic_play, "play_pause", 72, R.string.media_play_pause);
+            next = key(R.drawable.ic_next, "next", 56, R.string.media_next);
+            LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            kp.topMargin = Ui.dp(this, 28);
+            text.addView(keys, kp);
+        }
         box.addView(text);
         root.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
@@ -114,6 +129,25 @@ public class NowPlayingActivity extends Activity {
         }
         update();
         main.post(tick);
+    }
+
+    /** A round key that sends `media` to the computer's player, as the remote's media keys do (PROTOCOL.md 4d). */
+    private android.widget.ImageButton key(int icon, String media, int sizeDp, int label) {
+        android.widget.ImageButton b = new android.widget.ImageButton(this);
+        b.setImageResource(icon);
+        b.setContentDescription(getString(label));
+        b.setBackground(Ui.round(this, media.equals("play_pause") ? Ui.AMBER : Ui.CARD_HIGH, sizeDp / 2, 0));
+        b.setColorFilter(media.equals("play_pause") ? 0xFF1A1A1A : 0xFFFFFFFF);
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setOnClickListener(v -> {
+            Remote.sendKey(media);
+            wake();
+        });
+        int size = Ui.dp(this, sizeDp);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(size, size);
+        p.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        keys.addView(b, p);
+        return b;
     }
 
     @Override
@@ -140,6 +174,12 @@ public class NowPlayingActivity extends Activity {
         text.setLayoutParams(upright
                 ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (keys != null) keys.setGravity(upright ? Gravity.CENTER : Gravity.START | Gravity.CENTER_VERTICAL);
+        if (keys != null) {
+            LinearLayout.LayoutParams kp = (LinearLayout.LayoutParams) keys.getLayoutParams();
+            kp.gravity = upright ? Gravity.CENTER_HORIZONTAL : Gravity.START;
+            keys.setLayoutParams(kp);
+        }
         for (TextView v : new TextView[] {title, artist, info}) {
             v.setGravity(upright ? Gravity.CENTER_HORIZONTAL : Gravity.START);
         }
@@ -164,8 +204,23 @@ public class NowPlayingActivity extends Activity {
             if (a.isEmpty()) art.setImageBitmap(null);
             else loadArt(a);
         }
+        if (keys != null) {
+            // What the player there can do (`can`); a sender that does not say gets all three.
+            org.json.JSONArray can = n == null ? null : n.optJSONArray("can");
+            java.util.List<String> able = new java.util.ArrayList<>();
+            for (int i = 0; can != null && i < can.length(); i++) able.add(can.optString(i));
+            enable(previous, can == null || able.contains("previous"));
+            enable(next, can == null || able.contains("next"));
+            enable(playPause, can == null || able.contains("play_pause"));
+            playPause.setImageResource("playing".equals(state) ? R.drawable.ic_pause : R.drawable.ic_play);
+        }
         progress();
         wake();
+    }
+
+    private static void enable(android.view.View v, boolean on) {
+        v.setEnabled(on);
+        v.setAlpha(on ? 1f : 0.35f);
     }
 
     private void progress() {

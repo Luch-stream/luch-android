@@ -111,6 +111,9 @@
     <string name="media_loading">Loading…</string>
     <string name="media_failed">Could not play this video</string>
     <string name="media_paused">Paused</string>
+    <string name="media_previous">Previous</string>
+    <string name="media_play_pause">Play or pause</string>
+    <string name="media_next">Next</string>
     <string name="media_speed_title">Speed</string>
     <string name="media_audio">Sound track</string>
     <string name="media_subs">Subtitles</string>

@@ -110,6 +110,9 @@
     <string name="media_loading">Загрузка…</string>
     <string name="media_failed">Не удалось воспроизвести видео</string>
     <string name="media_paused">Пауза</string>
+    <string name="media_previous">Назад</string>
+    <string name="media_play_pause">Воспроизвести или пауза</string>
+    <string name="media_next">Вперёд</string>
     <string name="media_speed_title">Скорость</string>
     <string name="media_audio">Звуковая дорожка</string>
     <string name="media_subs">Субтитры</string>
