@@ -149,6 +149,9 @@ public class NowPlayingActivity extends Activity {
         b.setBackground(Ui.round(this, media.equals("play_pause") ? Ui.AMBER : Ui.CARD_HIGH, sizeDp / 2, 0));
         b.setColorFilter(media.equals("play_pause") ? 0xFF1A1A1A : 0xFFFFFFFF);
         b.setScaleType(ImageView.ScaleType.CENTER);
+        // For the finger only: focused, OK on a remote or a keyboard clicked the first key (previous) and right moved
+        // the focus instead of skipping; the keys go to onKeyDown as on a TV (a projector may say it is no TV).
+        b.setFocusable(false);
         b.setOnClickListener(v -> {
             Remote.sendKey(media);
             wake();
