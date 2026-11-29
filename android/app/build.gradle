@@ -21,8 +21,8 @@ android {
         minSdk 21
         targetSdk 34
         // -PluchVersionCode / -PluchVersionName: only for trying an update on an emulator (docs/updates.md).
-        versionCode Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?: '4'))
-        versionName String.valueOf(project.findProperty('luchVersionName') ?: '0.4')
+        versionCode Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?: '5'))
+        versionName String.valueOf(project.findProperty('luchVersionName') ?: '0.5')
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
