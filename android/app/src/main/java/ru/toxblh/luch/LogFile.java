@@ -70,9 +70,11 @@ final class LogFile {
     /** Waits until everything queued so far is in the file, at most {@code ms}. */
     void flush(long ms) {
         CountDownLatch done = new CountDownLatch(1);
-        if (!queue.offer(done)) return;
+        long until = System.nanoTime() + ms * 1_000_000L;
         try {
-            done.await(ms, TimeUnit.MILLISECONDS);
+            // A full queue is waited on too: returning at once left what it held unwritten.
+            if (!queue.offer(done, ms, TimeUnit.MILLISECONDS)) return;
+            done.await(Math.max(0, until - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
