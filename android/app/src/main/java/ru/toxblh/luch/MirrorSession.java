@@ -840,6 +840,8 @@ final class MirrorSession {
 
     // ---- audio ---------------------------------------------------------------------------------------------
 
+    /** No underrun for this long: the track's buffer goes back a step. */
+    private static final long AUDIO_QUIET_MS = 10_000;
     private static final int AUDIO_BUFFER_STEP_MS = 10, MAX_AUDIO_BUFFER_MS = 200; // 200: a phone on Wi-Fi sends in 20 ms packets that arrive in bursts
 
     private void audioLoop() {
@@ -853,8 +855,8 @@ final class MirrorSession {
         long startedAt = SystemClock.uptimeMillis();
         long lastSeq = -1;
         byte[] pcm = new byte[0];
-        int bufMs = 0, underruns = 0;
-        long checkedAt = SystemClock.uptimeMillis();
+        int bufMs = 0, underruns = 0, startMs = 0;
+        long checkedAt = SystemClock.uptimeMillis(), grewAt = 0;
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         // With a group (PROTOCOL.md 4k): the clock exchanges run on this socket, and packets with D > 0 are played at
         // pts + D instead of at once. The loop then also wakes every 2 ms to keep the track filled on time.
@@ -948,6 +950,7 @@ final class MirrorSession {
                         audioLatencyMs = frames * 1000 / audioRate;
                         if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
                         bufMs = frames * 1000 / audioRate;
+                        startMs = bufMs;
                         // Scheduled, the track is kept full: a track starts playing only once its buffer is full
                         // (the start threshold), so a fill short of it would never start.
                         target = frames;
@@ -958,7 +961,8 @@ final class MirrorSession {
                     continue;
                 }
                 // A track that ran dry (a late packet, a pause of the garbage collector) crackles: give it more room,
-                // a step at a time, and keep it for the session. Costs that much more sound delay, only when needed.
+                // a step at a time. Costs that much more sound delay, so after a quiet while it goes back a step, down to
+                // where it started: kept for the session, one late burst left a phone at 100 ms (docs/audio.md).
                 if (track != null && Build.VERSION.SDK_INT >= 24 && SystemClock.uptimeMillis() - checkedAt >= 1000) {
                     checkedAt = SystemClock.uptimeMillis();
                     int u = track.getUnderrunCount();
@@ -966,11 +970,22 @@ final class MirrorSession {
                     if (u > underruns && bufMs < MAX_AUDIO_BUFFER_MS) {
                         bufMs += AUDIO_BUFFER_STEP_MS;
                         int frames = track.setBufferSizeInFrames(audioRate * bufMs / 1000);
+                        bufMs = frames * 1000 / audioRate;   // the track's capacity may cap it
                         target = frames;
                         audioLatencyMs = frames * 1000 / audioRate;
                         if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
                         Log.i(LuchService.TAG, "audio underruns " + u + ": buffer now " + audioLatencyMs + " ms");
+                        grewAt = checkedAt;
+                    } else if (u == underruns && bufMs > startMs && checkedAt - grewAt >= AUDIO_QUIET_MS) {
+                        bufMs = Math.max(startMs, bufMs - AUDIO_BUFFER_STEP_MS);
+                        int frames = track.setBufferSizeInFrames(audioRate * bufMs / 1000);
+                        target = frames;
+                        audioLatencyMs = frames * 1000 / audioRate;
+                        if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
+                        grewAt = checkedAt;
+                        Log.i(LuchService.TAG, "audio steady: buffer back to " + audioLatencyMs + " ms");
                     }
+                    if (u > underruns) grewAt = checkedAt;
                     underruns = u;
                 }
                 if (dec == null || seq <= lastSeq) continue;
