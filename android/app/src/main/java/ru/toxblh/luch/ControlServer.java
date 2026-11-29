@@ -37,6 +37,9 @@ final class ControlServer {
     /** How long the TV asks "allow?", and how long the person has to type the code on the sender. */
     static final long ASK_MS = 60_000, CODE_MS = 120_000;
     /** What anyone may send before being let in. */
+    /** When a sender last said anything on its control connection (a pong counts): a still screen sends no picture, but the sender is there. */
+    static volatile long heardAt;
+
     private static final java.util.List<String> FREE = java.util.Arrays.asList("hello", "ping", "pong", "bye", "error");
     /** Who is asked about a "direct" request on the TV (PROTOCOL.md 4m). */
     private static final Direct.Asks DIRECT_ASKS = new Direct.Asks(System::currentTimeMillis);
@@ -238,6 +241,7 @@ final class ControlServer {
                 }
                 if (line == null) break;
                 lastHeard = System.currentTimeMillis();
+                heardAt = android.os.SystemClock.uptimeMillis();
                 if (line.isEmpty()) continue;
                 JSONObject msg;
                 try {
