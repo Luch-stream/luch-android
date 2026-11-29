@@ -327,9 +327,14 @@ public class MediaCastTest {
         }
     }
 
-    private static void waitFor(java.util.function.BooleanSupplier ok, long ms, String what) {
+    /** java.util.function only exists from Android 7: a test class naming it does not even load before that. */
+    private interface Holds {
+        boolean now();
+    }
+
+    private static void waitFor(Holds ok, long ms, String what) {
         long until = SystemClock.uptimeMillis() + ms;
-        while (!ok.getAsBoolean()) {
+        while (!ok.now()) {
             if (SystemClock.uptimeMillis() > until) throw new AssertionError(what);
             SystemClock.sleep(100);
         }
