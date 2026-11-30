@@ -554,10 +554,19 @@ public class CastService extends Service {
                             oldPhotos = true;
                             turnPhotos();
                         } else if (awaiting > 0 && ("photo".equals(what) || "media".equals(what) || what.isEmpty())) {
-                            // the gallery's next thing did not show; what was on the TV before has ended for it
-                            awaiting--;
-                            say(service.getString(R.string.cast_failed, m.optString("detail", code)));
-                            notifyState();
+                            // The gallery's next thing did not show. The receiver may have ended what was on the TV to
+                            // make room for it (another kind) or kept it (the same kind): the phone no longer knows
+                            // what is there, so the show ends, the TV told, and the person is told why. The next tap
+                            // starts a new one.
+                            awaiting = 0;
+                            try {
+                                link.send(new JSONObject().put("t", "stop"));
+                            } catch (IOException ignored) {
+                                // gone already
+                            }
+                            String detail = m.optString("detail");
+                            fail(service.getString(R.string.cast_failed, detail.isEmpty() ? code : detail), false);
+                            return;
                         }
                         break;
                     }

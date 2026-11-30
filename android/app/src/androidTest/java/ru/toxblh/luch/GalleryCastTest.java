@@ -167,6 +167,30 @@ public class GalleryCastTest {
         assertNull(MediaCast.current);
     }
 
+    /**
+     * The next thing fails on the TV after the TV has ended what was there to make room for it (photos, then a video
+     * it cannot play): the show ends, on the TV and on the phone, rather than staying on with nothing shown.
+     */
+    @Test
+    public void aNextThingTheTvCannotShowEndsTheShow() throws Exception {
+        Intent share = CastService.share(context, photos, photoTypes, 0, false);
+        CastService.start(context, me(), photos, null, share);
+        waitFor("the photos on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        List<SharePlan.Shared> odd = new ArrayList<>();
+        odd.add(new SharePlan.Shared("video/x-luch-unplayable", "clip.xyz"));
+        List<Uri> one = new ArrayList<>();
+        one.add(clip);
+        assertTrue(CastService.replace(one, odd, 0, false));
+        waitFor("the show over on the phone", 15_000, () -> CastService.now() == null);
+        waitFor("and nothing left on the TV", 5_000, () -> PhotoSession.current == null && MediaCast.current == null);
+        // a new show starts as from scratch
+        CastService.start(context, me(), photos, null, CastService.share(context, photos, photoTypes, 1, false));
+        waitFor("photos again", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        assertEquals(photos.get(1), CastService.now().up);
+    }
+
     private void shell(String cmd) throws Exception {
         ParcelFileDescriptor pfd = instrumentation.getUiAutomation().executeShellCommand(cmd);
         try (InputStream in = new FileInputStream(pfd.getFileDescriptor())) {
