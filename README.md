@@ -67,6 +67,22 @@ On the TV, **OK** shows or hides the statistics (latency, bitrate, frames, decod
 lab (luch-linux, `docs/latency-lab.md`) measures the whole way from the computer's screen to the TV's with a phone
 filming both at 240 fps; the receiver then draws its own pattern in the corner (PROTOCOL.md, section 4j).
 
+## From an Android phone
+
+The same APK on a phone is also a sender:
+
+- **Send → Show** puts the phone's screen on a TV, with its sound on Android 10+.
+- **Show on TV** in any app's share sheet sends photos, a video or a sound, a PDF or a link to the TV in its own
+  quality (the TV fetches the file from the phone over the local network); the notification turns photos and pages
+  and pauses a video.
+- **Send → Photos and videos** is a gallery of the phone's own photos and videos, newest first, by album: a tap shows
+  the original file on the TV, a swipe in the full screen view turns the TV to the next one (and the TV's remote turns
+  the phone's view), and a video plays there with play, pause, ±10 s and seek on the phone. The github and F-Droid
+  builds read the library with Android's photo and video permission (on Android 14 the person may allow only some);
+  the Play build, and anyone who would rather not give it, chooses files in the system's photo picker instead.
+
+A TV that was never paired shows a code to type on the phone, once.
+
 ## Crash reports
 
 When the receiver crashes or a session fails on an error (no decoder, no sound), it keeps a short report on the TV:

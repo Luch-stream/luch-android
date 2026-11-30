@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The gallery's show as the phone runs it (CastService, ShareServer, Link) against this device's own receiver over
+ * loopback, paired both ways beforehand: the tapped photo up first among its neighbours, turns from the phone and from
+ * the TV's remote, a video on the same connection (its play, pause and seek), photos again, and Stop. Five test
+ * pictures and the media test clip, no one's real photos.
+ */
+@RunWith(AndroidJUnit4.class)
+public class GalleryCastTest {
+    private Instrumentation instrumentation;
+    private Context context;
+    private final List<Uri> photos = new ArrayList<>();
+    private final List<SharePlan.Shared> photoTypes = new ArrayList<>();
+    private Uri clip;
+
+    @Before
+    public void setUp() throws Exception {
+        instrumentation = InstrumentationRegistry.getInstrumentation();
+        context = instrumentation.getTargetContext();
+        shell("appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
+        shell("input keyevent KEYCODE_WAKEUP");
+        LuchService.start(context);
+        long until = SystemClock.uptimeMillis() + 10_000;
+        while (ControlServer.tlsPort <= 0 && SystemClock.uptimeMillis() < until) SystemClock.sleep(50);
+        assertTrue("the receiver's TLS port", ControlServer.tlsPort > 0);
+        // this phone as a sender, paired with itself as a TV: the TV knows its key, it pins the TV's certificate
+        Identity me = Identity.load(context, Link.ALIAS);
+        ControlServer.gate(context).pair(Pairing.hex(me.fingerprint), Luch.id(context), Luch.name(context));
+        Identity tv = Identity.load(context, Identity.ALIAS);
+        Link.pins(context).put(Luch.id(context), Pairing.hex(tv.fingerprint));
+        File dir = new File(context.getCacheDir(), "gallery-test");
+        dir.mkdirs();
+        int[] colours = {Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA};
+        for (int i = 0; i < colours.length; i++) {
+            File f = new File(dir, "IMG_" + i + ".jpg");
+            Bitmap b = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888);
+            new Canvas(b).drawColor(colours[i]);
+            try (OutputStream out = new FileOutputStream(f)) {
+                b.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            }
+            photos.add(Uri.fromFile(f));
+            photoTypes.add(new SharePlan.Shared("image/jpeg", f.getName()));
+        }
+        File video = new File(dir, "clip.mp4");
+        try (InputStream in = instrumentation.getContext().getAssets().open("media/clip.mp4");
+             OutputStream out = new FileOutputStream(video)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        clip = Uri.fromFile(video);
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        CastService.cancel();
+        long until = SystemClock.uptimeMillis() + 5_000;
+        while ((CastService.now() != null || PhotoSession.current != null || MediaCast.current != null)
+                && SystemClock.uptimeMillis() < until) {
+            SystemClock.sleep(100);
+        }
+        shell("input keyevent KEYCODE_HOME");
+    }
+
+    private Luch.Receiver me() {
+        return new Luch.Receiver(Luch.id(context), "Living room TV", "", "127.0.0.1",
+                LuchService.listening > 0 ? LuchService.listening : Luch.PORT, "", ControlServer.tlsPort);
+    }
+
+    interface Cond {
+        boolean ok();
+    }
+
+    private static void waitFor(String what, long ms, Cond c) {
+        long until = SystemClock.uptimeMillis() + ms;
+        while (!c.ok()) {
+            if (SystemClock.uptimeMillis() > until) throw new AssertionError("timed out waiting for " + what);
+            SystemClock.sleep(50);
+        }
+    }
+
+    @Test
+    public void theGallerysShowGoesOnOneConnection() throws Exception {
+        // a tap on the third photo: all five go, the third is up
+        Intent share = CastService.share(context, photos, photoTypes, 2, false);
+        CastService.start(context, me(), photos, null, share);
+        waitFor("the photos on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        PhotoSession shown = PhotoSession.current;
+        assertEquals(5, shown.items.size());
+        waitFor("the third photo up", 5_000, () -> PhotoSession.current.index == 2);
+        assertEquals(photos.get(2), CastService.now().up);
+
+        // a swipe on the phone
+        CastService.turn(3);
+        waitFor("the TV turned to the fourth", 5_000, () -> PhotoSession.current.index == 3);
+        waitFor("the phone knows", 5_000, () -> photos.get(3).equals(CastService.now().up));
+        SystemClock.sleep(500);
+        assertTrue("the TV's echo of the phone's turn is not taken for its own", !CastService.now().turnedOnTv);
+
+        // the TV's remote turns back: the phone hears it from the TV
+        SystemClock.sleep(1000);   // the photo screen up, to take the key
+        shell("input keyevent KEYCODE_DPAD_LEFT");
+        waitFor("the TV's own turn", 5_000, () -> CastService.now() != null && CastService.now().turnedOnTv
+                && photos.get(2).equals(CastService.now().up));
+
+        // a video paged onto: the same connection, the photos end, the show goes on
+        List<SharePlan.Shared> videoType = new ArrayList<>();
+        videoType.add(new SharePlan.Shared("video/mp4", "clip.mp4"));
+        List<Uri> one = new ArrayList<>();
+        one.add(clip);
+        assertTrue(CastService.replace(one, videoType, 0, false));
+        waitFor("the video on the TV", 30_000, () -> MediaCast.current != null && PhotoSession.current == null
+                && CastService.now() != null && CastService.now().kind == SharePlan.Kind.MEDIA && !CastService.now().loading);
+        assertEquals(clip, CastService.now().up);
+        waitFor("it plays", 20_000, () -> CastService.now() != null && CastService.now().playing);
+        CastService.media("pause", 0);
+        waitFor("paused on the TV", 10_000, () -> CastService.now() != null && CastService.now().paused
+                && !CastService.now().playing);
+        CastService.media("seek", 6);
+        waitFor("the seek said back", 10_000, () -> CastService.now() != null && Math.abs(CastService.now().pos - 6) < 1.5);
+        CastService.media("toggle", 0);
+        waitFor("playing again", 10_000, () -> CastService.now() != null && CastService.now().playing);
+
+        // and photos again, the last one up
+        assertTrue(CastService.replace(photos, photoTypes, 4, false));
+        waitFor("photos again", 20_000, () -> PhotoSession.current != null && MediaCast.current == null
+                && CastService.now() != null && CastService.now().kind == SharePlan.Kind.PHOTOS && !CastService.now().loading);
+        waitFor("the fifth up", 5_000, () -> PhotoSession.current.index == 4);
+        assertNotNull("the show is still on", CastService.now());
+
+        // Stop on the phone ends it on the TV
+        CastService.cancel();
+        waitFor("stopped", 10_000, () -> CastService.now() == null && PhotoSession.current == null);
+        assertNull(MediaCast.current);
+    }
+
+    private void shell(String cmd) throws Exception {
+        ParcelFileDescriptor pfd = instrumentation.getUiAutomation().executeShellCommand(cmd);
+        try (InputStream in = new FileInputStream(pfd.getFileDescriptor())) {
+            byte[] buf = new byte[4096];
+            while (in.read(buf) > 0) {
+                // wait for the command to finish
+            }
+        }
+        pfd.close();
+    }
+}

@@ -21,7 +21,8 @@ import java.util.List;
  * the receiver cannot draw, is opened here while this screen is shown there. "Luch: show this screen" asks where and
  * shows the screen (Android lets the person pick one app, so a gallery can be paged through on the phone while the
  * receiver follows). The only receiver around is taken at once; with several, the one used last is on top. Opens over
- * the app it was shared from, and stays until the TV shows the thing, so a pairing code can be typed meanwhile.
+ * the app it was shared from, and stays until the TV shows the thing, so a pairing code can be typed meanwhile. Luch's
+ * own gallery starts a show here too (CastService.share), with the photo up first and each file's type and name.
  */
 public class ShareActivity extends Activity implements CastService.Progress {
     @Override
@@ -56,7 +57,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
         uris = uris(getIntent());
         text = getIntent().getStringExtra(Intent.EXTRA_TEXT);
         if (!mirror) {
-            SharePlan plan = SharePlan.of(CastService.describe(this, uris), text);
+            SharePlan plan = SharePlan.of(CastService.describe(this, uris, getIntent()), text);
             if (plan.kind == SharePlan.Kind.NOTHING) {
                 Toast.makeText(this, CastService.problem(this, plan.problem, ""), Toast.LENGTH_LONG).show();
                 finish();
@@ -133,7 +134,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         CastService.progress = this;
-        CastService.start(this, to, uris, text);
+        CastService.start(this, to, uris, text, getIntent());
         dismiss();
         dialog = progress(getString(R.string.cast_connecting, to.name));
     }

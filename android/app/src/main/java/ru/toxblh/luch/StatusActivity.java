@@ -503,6 +503,7 @@ public class StatusActivity extends Activity {
             content = panel;
         } else {
             content.addView(intro, Ui.below(this, 16));
+            content.addView(galleryRow(), Ui.below(this, 12));
         }
         TextView head = Ui.label(this, getString(R.string.where_to));
         head.setPadding(dp(8), dp(22), 0, dp(10));
@@ -595,6 +596,27 @@ public class StatusActivity extends Activity {
                 .putBoolean(Sender.WATCH_DEVICE, on).apply()));
         options.addView(watch);
         content.addView(options, Ui.below(this, 20));
+    }
+
+    /** A phone's own photos and videos, each shown on a TV in its own quality (GalleryActivity). */
+    private View galleryRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        row.setPadding(dp(20), dp(16), dp(20), dp(16));
+        row.addView(Ui.tile(this, R.drawable.ic_gallery, Ui.AMBER_CONTAINER, Ui.AMBER, 48));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), 0, dp(8), 0);
+        col.addView(Ui.text(this, getString(R.string.gallery_title), 18, Ui.TEXT, true));
+        col.addView(Ui.text(this, getString(R.string.gallery_entry_sub), 15, Ui.MUTED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageView go = new ImageView(this);
+        go.setImageResource(R.drawable.ic_chevron);
+        go.setColorFilter(Ui.MUTED);
+        row.addView(go, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        row.setOnClickListener(v -> startActivity(new Intent(this, GalleryActivity.class)));
+        return row;
     }
 
     /** A row of the sender's options card: its words, then what changes it. */

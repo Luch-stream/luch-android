@@ -87,14 +87,35 @@ final class SharePlan {
     final int skipped;
     final String youtubeId;
     final double start;
+    /** The photo up first (the gallery's tapped one); a video sent paused (the gallery paged onto it). */
+    final int index;
+    final boolean paused;
 
     private SharePlan(Kind kind, List<Thing> things, Problem problem, int skipped, String youtubeId, double start) {
+        this(kind, things, problem, skipped, youtubeId, start, 0, false);
+    }
+
+    private SharePlan(Kind kind, List<Thing> things, Problem problem, int skipped, String youtubeId, double start,
+            int index, boolean paused) {
         this.kind = kind;
         this.things = Collections.unmodifiableList(things);
         this.problem = problem;
         this.skipped = skipped;
         this.youtubeId = youtubeId;
         this.start = start;
+        this.index = index;
+        this.paused = paused;
+    }
+
+    /**
+     * The same plan with the photo at {@code index} of what was shared up first (it is the first photo when that one
+     * is not a photo), and a video {@code paused}.
+     */
+    SharePlan at(int sharedIndex, boolean paused) {
+        int up = 0;
+        for (int i = 0; i < things.size(); i++) if (things.get(i).index == sharedIndex) up = i;
+        return new SharePlan(kind, new ArrayList<>(things), problem, skipped, youtubeId, start,
+                kind == Kind.PHOTOS ? up : 0, kind == Kind.MEDIA && paused);
     }
 
     private static SharePlan of(Kind kind, List<Thing> things, int skipped) {
@@ -198,7 +219,7 @@ final class SharePlan {
                     Thing t = things.get(i);
                     items.put(new JSONObject().put("url", links.get(i)).put("mime", t.mime).put("name", t.name));
                 }
-                return new JSONObject().put("t", "photo").put("index", 0).put("items", items);
+                return new JSONObject().put("t", "photo").put("index", index).put("items", items);
             }
             case DOC: {
                 Thing t = things.get(0);
@@ -210,8 +231,10 @@ final class SharePlan {
                 boolean direct = links.get(0) == null;
                 JSONObject src = new JSONObject().put("url", direct ? t.url : links.get(0));
                 if (!t.mime.isEmpty()) src.put("mime", t.mime);
-                return new JSONObject().put("t", "media").put("via", direct ? "direct" : "sender")
+                JSONObject m = new JSONObject().put("t", "media").put("via", direct ? "direct" : "sender")
                         .put("src", new JSONArray().put(src)).put("title", title(t.name));
+                if (paused) m.put("paused", true);
+                return m;
             }
             default:
                 throw new JSONException("nothing to send for " + kind);

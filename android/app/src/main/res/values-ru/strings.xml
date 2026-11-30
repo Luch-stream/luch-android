@@ -236,4 +236,24 @@
     <string name="group_updates">ОБНОВЛЕНИЯ</string>
     <string name="group_diagnostics">ДИАГНОСТИКА</string>
     <string name="version_label">Версия</string>
+    <string name="gallery_title">Фото и видео</string>
+    <string name="gallery_entry_sub">Оригиналы на телевизоре, листаются с телефона</string>
+    <string name="gallery_all">Все</string>
+    <string name="gallery_close">Назад</string>
+    <string name="gallery_access_title">Ваши фото и видео на телевизоре</string>
+    <string name="gallery_access_text">Чтобы показать их здесь, Luch нужен доступ к фото и видео на телефоне. Файл уходит только на тот телевизор, где вы его показываете, по вашей сети и только на время показа.</string>
+    <string name="gallery_pick_text">Выберите фото и видео для показа. Luch видит только их и отправляет каждый только на тот телевизор, где вы его показываете, по вашей сети.</string>
+    <string name="gallery_allow">Разрешить доступ</string>
+    <string name="gallery_open_settings">Разрешить в настройках</string>
+    <string name="gallery_pick">Выбрать фото и видео</string>
+    <string name="gallery_pick_short">Выбрать</string>
+    <string name="gallery_selected">Здесь только выбранные вами фото и видео.</string>
+    <string name="gallery_change">Изменить</string>
+    <string name="gallery_empty">На телефоне пока нет фото и видео</string>
+    <string name="gallery_loading">Открываю на телевизоре…</string>
+    <string name="gallery_on_tv">На «%s»</string>
+    <string name="gallery_play_on_tv">Включить на телевизоре</string>
+    <string name="gallery_back10">Назад на 10 с</string>
+    <string name="gallery_fwd10">Вперёд на 10 с</string>
+    <string name="gallery_no_picker">На телефоне нет приложения для выбора фото</string>
 </resources>

@@ -34,6 +34,14 @@
         tools:targetApi="tiramisu" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
+    <!-- The gallery (GalleryActivity) lists this phone's photos and videos to show them on a TV: Android 13+ asks for
+         photos and videos, 14+ also lets the person pick some only; storage before 13. Not in the play build
+         (src/play), which takes what the system's photo picker hands it, as Google Play asks of an app that is not a
+         gallery. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- The settings pages SleepService.openSettings looks for (Android 11+ hides them otherwise). -->
     <queries>
@@ -55,6 +63,13 @@
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.youtube.unplugged" />
+        <!-- The photo picker of Google Play services, for the gallery on Android before 11 (GalleryStore.picker). -->
+        <intent>
+            <action android:name="androidx.activity.result.contract.action.PICK_IMAGES" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.gms.provider.action.PICK_IMAGES" />
+        </intent>
     </queries>
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -151,6 +166,13 @@
                 <data android:mimeType="audio/*" />
             </intent-filter>
         </activity>
+
+        <!-- The phone's photos and videos, each shown on a TV in its own quality and turned from here (CastService). -->
+        <activity
+            android:name=".GalleryActivity"
+            android:label="@string/gallery_title"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
 
         <!-- "Luch: show this screen": the screen goes to a receiver, one app if the person picks one. -->
         <activity-alias

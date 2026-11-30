@@ -236,4 +236,24 @@
     <string name="group_updates">UPDATES</string>
     <string name="group_diagnostics">DIAGNOSTICS</string>
     <string name="version_label">Version</string>
+    <string name="gallery_title">Photos and videos</string>
+    <string name="gallery_entry_sub">The originals on the TV, turned from the phone</string>
+    <string name="gallery_all">All</string>
+    <string name="gallery_close">Back</string>
+    <string name="gallery_access_title">Your photos and videos on the TV</string>
+    <string name="gallery_access_text">To list them here, Luch needs to see the photos and videos on this phone. A file goes only to the TV you show it on, over your own network, and only while it is shown.</string>
+    <string name="gallery_pick_text">Choose the photos and videos to show. Luch sees only those, and sends each only to the TV you show it on, over your own network.</string>
+    <string name="gallery_allow">Allow access</string>
+    <string name="gallery_open_settings">Allow in settings</string>
+    <string name="gallery_pick">Choose photos and videos</string>
+    <string name="gallery_pick_short">Choose</string>
+    <string name="gallery_selected">Only the photos and videos you selected are here.</string>
+    <string name="gallery_change">Change</string>
+    <string name="gallery_empty">No photos or videos on this phone yet</string>
+    <string name="gallery_loading">Opening on the TV…</string>
+    <string name="gallery_on_tv">On “%s”</string>
+    <string name="gallery_play_on_tv">Play on TV</string>
+    <string name="gallery_back10">10 s back</string>
+    <string name="gallery_fwd10">10 s forward</string>
+    <string name="gallery_no_picker">This phone has no app to choose photos with</string>
 </resources>

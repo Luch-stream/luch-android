@@ -55,10 +55,97 @@ public class CastService extends Service {
 
     static volatile Progress progress;
 
+    /**
+     * The gallery's extras on a share to ShareActivity and on to here: the photo up first, a video sent paused, and
+     * each file's type and name (the gallery knows them; asking each file's app again would take a while for 200).
+     */
+    static final String EXTRA_INDEX = "ru.toxblh.luch.extra.INDEX", EXTRA_PAUSED = "ru.toxblh.luch.extra.PAUSED",
+            EXTRA_TYPES = "ru.toxblh.luch.extra.TYPES", EXTRA_NAMES = "ru.toxblh.luch.extra.NAMES";
+
+    /** What the gallery and the share screen watch: the show began, turned, played, ended. On the main thread. */
+    interface Watcher {
+        void changed();
+    }
+
+    private static final List<Watcher> WATCHERS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    static void watch(Watcher w) {
+        WATCHERS.add(w);
+    }
+
+    static void unwatch(Watcher w) {
+        WATCHERS.remove(w);
+    }
+
+    /** What is on the TV now, as the gallery shows it. */
+    static final class Now {
+        final String tv, receiverId;
+        /** It is on the TV (else still connecting, pairing, or asking); {@code loading}: the next thing is on its way. */
+        final boolean showing, loading;
+        final SharePlan.Kind kind;
+        /** The file up on the TV: the photo there, or the video. */
+        final Uri up;
+        /** Whether the last turn came from the TV (its remote), not from this phone. */
+        final boolean turnedOnTv;
+        final boolean paused, playing;
+        /** A video's position (s) at {@code atMs} (SystemClock.elapsedRealtime), its length (0: unknown) and rate. */
+        final double pos, dur, rate;
+        final long atMs;
+        /** What it waits for (the TV's Allow, the pairing code), null when nothing. */
+        final String status;
+
+        private Now(Session s) {
+            tv = s.to.name;
+            status = s.status;
+            receiverId = s.to.id;
+            showing = s.showing;
+            loading = s.awaiting > 0;
+            SharePlan plan = s.plan;
+            kind = plan == null ? null : plan.kind;
+            Uri u = null;
+            List<Uri> uris = s.uris;
+            if (plan != null && !plan.things.isEmpty()) {
+                int i = plan.kind == SharePlan.Kind.PHOTOS ? Math.max(0, Math.min(s.index, plan.things.size() - 1)) : 0;
+                SharePlan.Thing t = plan.things.get(i);
+                if (!t.isLink() && t.index < uris.size()) u = uris.get(t.index);
+            }
+            up = u;
+            turnedOnTv = s.turnedOnTv;
+            paused = s.paused;
+            playing = "playing".equals(s.mediaState);
+            pos = s.pos;
+            dur = s.dur;
+            rate = s.rate;
+            atMs = s.posAt;
+        }
+
+        /** Where a video is now, moved on by the time since the TV said. */
+        double position() {
+            if (!playing) return pos;
+            double p = pos + rate * (android.os.SystemClock.elapsedRealtime() - atMs) / 1000.0;
+            return dur > 0 ? Math.min(dur, p) : p;
+        }
+    }
+
+    /** The show going on, or null. */
+    static Now now() {
+        Session s = current;
+        return s == null || s.ended ? null : new Now(s);
+    }
+
     static void start(Context context, Luch.Receiver to, List<Uri> uris, String text) {
+        start(context, to, uris, text, null);
+    }
+
+    /** As above; {@code from}: the share's intent, whose gallery extras (if any) go along. */
+    static void start(Context context, Luch.Receiver to, List<Uri> uris, String text, Intent from) {
         Intent i = new Intent(context, CastService.class).putExtra("id", to.id).putExtra("name", to.name)
                 .putExtra("addr", to.address).putExtra("port", to.port).putExtra("tls", to.tlsPort)
                 .putExtra(Intent.EXTRA_TEXT, text);
+        if (from != null && from.getStringArrayExtra(EXTRA_TYPES) != null) {
+            i.putExtra(EXTRA_INDEX, from.getIntExtra(EXTRA_INDEX, 0)).putExtra(EXTRA_PAUSED, from.getBooleanExtra(EXTRA_PAUSED, false))
+                    .putExtra(EXTRA_TYPES, from.getStringArrayExtra(EXTRA_TYPES)).putExtra(EXTRA_NAMES, from.getStringArrayExtra(EXTRA_NAMES));
+        }
         if (!uris.isEmpty()) {
             ClipData clip = ClipData.newRawUri("shared", uris.get(0));
             for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
@@ -68,10 +155,66 @@ public class CastService extends Service {
         Compat.startForegroundService(context, i);
     }
 
-    /** The share screen gave up waiting (Cancel). */
+    /** The share screen gave up waiting (Cancel), or the gallery's Stop. */
     static void cancel() {
         Session s = current;
         if (s != null) s.stop();
+    }
+
+    /**
+     * The gallery's share: {@code uris} with their types and names, the one at {@code index} up first ({@code
+     * paused}: a video waits for Play), for ShareActivity, which picks the TV as for any share.
+     */
+    static Intent share(Context c, List<Uri> uris, List<SharePlan.Shared> shared, int index, boolean paused) {
+        String[] types = new String[shared.size()], names = new String[shared.size()];
+        for (int i = 0; i < types.length; i++) {
+            types[i] = shared.get(i).mime;
+            names[i] = shared.get(i).name;
+        }
+        ClipData clip = ClipData.newRawUri("gallery", uris.get(0));
+        for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
+        Intent i = new Intent(c, ShareActivity.class).setAction(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris))
+                .putExtra(EXTRA_INDEX, index).putExtra(EXTRA_PAUSED, paused)
+                .putExtra(EXTRA_TYPES, types).putExtra(EXTRA_NAMES, names)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.setClipData(clip);
+        return i;
+    }
+
+    /** What was shared, from the gallery's extras when it says (and for every file), else asked of each file's app. */
+    static List<SharePlan.Shared> describe(Context c, List<Uri> uris, Intent intent) {
+        String[] types = intent == null ? null : intent.getStringArrayExtra(EXTRA_TYPES);
+        String[] names = intent == null ? null : intent.getStringArrayExtra(EXTRA_NAMES);
+        if (types == null || names == null || types.length != uris.size() || names.length != uris.size()) {
+            return describe(c, uris);
+        }
+        List<SharePlan.Shared> out = new ArrayList<>();
+        for (int i = 0; i < types.length; i++) out.add(new SharePlan.Shared(types[i], names[i]));
+        return out;
+    }
+
+    /**
+     * The gallery's next thing on the show going on (any TV it is on, connecting or showing): the TV is given it over
+     * the same connection, so nothing is asked again. False when nothing is being shown: ShareActivity starts a show.
+     */
+    static boolean replace(List<Uri> uris, List<SharePlan.Shared> shared, int index, boolean paused) {
+        Session s = current;
+        if (s == null || s.ended) return false;
+        s.replace(new ArrayList<>(uris), new ArrayList<>(shared), index, paused);
+        return true;
+    }
+
+    /** The gallery turned to photo {@code index} of the list on the TV. */
+    static void turn(int index) {
+        Session s = current;
+        if (s != null) s.turn(index);
+    }
+
+    /** The gallery's video buttons: "play", "pause", "toggle", "seek" to {@code value} s, "skip" by {@code value} s. */
+    static void media(String what, double value) {
+        Session s = current;
+        if (s != null) s.media(what, value);
     }
 
     @Override
@@ -97,6 +240,11 @@ public class CastService extends Service {
         }
         if (s != null) s.stop();
         Session next = new Session(this, to, uris, intent.getStringExtra(Intent.EXTRA_TEXT));
+        if (intent.getStringArrayExtra(EXTRA_TYPES) != null) {
+            next.shared = describe(this, uris, intent);
+            next.startIndex = intent.getIntExtra(EXTRA_INDEX, 0);
+            next.startPaused = intent.getBooleanExtra(EXTRA_PAUSED, false);
+        }
         current = next;
         next.notifyState();
         new Thread(next::run, "luch-cast").start();
@@ -215,20 +363,42 @@ public class CastService extends Service {
     private static final class Session implements Link.Ui {
         private final CastService service;
         private final Luch.Receiver to;
-        private final List<Uri> uris;
+        private volatile List<Uri> uris;
         private final String text;
         private final Handler main = new Handler(Looper.getMainLooper());
         private volatile Link link;
         private ShareServer server;
         private volatile boolean ended, showing;
-        private SharePlan plan;
-        private JSONObject shown;
+        private volatile SharePlan plan;
+        private JSONObject shown, welcome;
         /** The photo or page up now, and how many there are (0: not counted). */
         private volatile int index, count;
         private volatile boolean paused;
         private volatile String status;
         /** An older receiver turns photos only by a new list, and stops the old one on this connection meanwhile. */
         private boolean oldPhotos, replacing;
+        /** The gallery's: each file's type and name (null: asked of its app), the photo up first, a video paused. */
+        List<SharePlan.Shared> shared;
+        int startIndex;
+        boolean startPaused;
+        /**
+         * The gallery's next things sent on this connection and not answered yet: until the answer, a stop "replaced"
+         * on it is the receiver ending the last thing to show the next.
+         */
+        private volatile int awaiting;
+        /** What the gallery asked for before the first thing was on the TV: sent once it is. */
+        private Runnable queued;
+        /** Each file's link on the share server: a file sent again in the next list keeps it. */
+        private final java.util.Map<String, String> served = new java.util.HashMap<>();
+        /** The photo_index turns this phone sent: the receiver says each back once it turned. */
+        private final java.util.ArrayDeque<Integer> turnsSent = new java.util.ArrayDeque<>();
+        private volatile boolean turnedOnTv;
+        /** A video's state from its last media_state. */
+        private volatile String mediaState = "";
+        private volatile double pos, dur, rate = 1;
+        private volatile long posAt;
+        /** One thread sends the gallery's turns, in order. */
+        private final java.util.concurrent.ExecutorService sends = java.util.concurrent.Executors.newSingleThreadExecutor();
 
         Session(CastService service, Luch.Receiver to, List<Uri> uris, String text) {
             this.service = service;
@@ -240,7 +410,7 @@ public class CastService extends Service {
 
         void run() {
             try {
-                plan = SharePlan.of(describe(service, uris), text);
+                plan = SharePlan.of(shared != null ? shared : describe(service, uris), text).at(startIndex, startPaused);
                 if (plan.needsType()) plan = plan.refine(typeOf(plan.things.get(0).url));
                 if (plan.kind == SharePlan.Kind.NOTHING || plan.kind == SharePlan.Kind.MIRROR) {
                     fail(problem(plan.problem), false);
@@ -249,7 +419,9 @@ public class CastService extends Service {
                 link = Link.open(service, to);
                 if (ended) return;
                 String mode = plan.mode();
-                JSONObject welcome = link.hello(mode == null ? Link.helloFrom(service) : Link.helloFrom(service, mode),
+                // the gallery may go from photos to a video on this connection: it says it wants both
+                welcome = link.hello(mode == null ? Link.helloFrom(service)
+                        : shared != null ? Link.helloFrom(service, "photo", "media") : Link.helloFrom(service, mode),
                         to.id, Link.pins(service), this);
                 SharePlan.Problem p = plan.check(welcome);
                 if (p != SharePlan.Problem.NONE) {
@@ -257,10 +429,21 @@ public class CastService extends Service {
                     return;
                 }
                 shown = plan.message(links());
+                index = plan.index;
+                synchronized (turnsSent) {
+                    turnsSent.add(index);   // the receiver says which photo is up once it shows it
+                }
+                paused = plan.paused;
                 JSONObject ready = link.request(shown, plan.readyType(), this);
                 showing = true;
                 count = plan.kind == SharePlan.Kind.PHOTOS ? plan.things.size() : ready.optInt("pages", 0);
                 status = null;
+                Runnable next;
+                synchronized (this) {
+                    next = queued;
+                    queued = null;
+                }
+                if (next != null) later(next);
                 if (plan.skipped > 0) say(service.getResources().getQuantityString(R.plurals.cast_skipped, plan.skipped, plan.skipped));
                 post(null, false);
                 if (plan.kind == SharePlan.Kind.YOUTUBE) {
@@ -295,9 +478,17 @@ public class CastService extends Service {
                     continue;
                 }
                 if (server == null) server = new ShareServer(link.localAddress(), link.peerAddress());
+                String key = t.isLink() ? null : uris.get(t.index).toString();
+                String was = key == null ? null : served.get(key);
+                if (was != null) {
+                    out.add(was);
+                    continue;
+                }
                 ShareServer.Source src = t.isLink() ? relay(t.url) : file(service, uris.get(t.index));
-                out.add(server.share(src, t.mime.isEmpty() ? "application/octet-stream" : t.mime, t.name,
-                        link.localAddress().getHostAddress()));
+                String at = server.share(src, t.mime.isEmpty() ? "application/octet-stream" : t.mime, t.name,
+                        link.localAddress().getHostAddress());
+                if (key != null) served.put(key, at);
+                out.add(at);
             }
             return out;
         }
@@ -312,8 +503,26 @@ public class CastService extends Service {
                     break;
                 }
                 switch (m.optString("t")) {
-                    case "photo_index":
-                        index = m.optInt("index");
+                    case "photo_index": {
+                        int at = m.optInt("index");
+                        boolean echo;
+                        synchronized (turnsSent) {
+                            // a turn this phone sent, said back: older ones it passed over are gone too
+                            echo = turnsSent.contains(at);
+                            if (echo) while (!turnsSent.isEmpty() && turnsSent.poll() != at) { }
+                            else turnsSent.clear();
+                        }
+                        if (!echo) {
+                            index = at;
+                            turnedOnTv = true;
+                        }
+                        notifyState();
+                        break;
+                    }
+                    case "photo_ready":
+                    case "media_ready":
+                    case "doc_ready":
+                        if (awaiting > 0) awaiting--;
                         notifyState();
                         break;
                     case "doc_page":
@@ -323,22 +532,35 @@ public class CastService extends Service {
                     case "media_state": {
                         String st = m.optString("state");
                         paused = "paused".equals(st);
+                        mediaState = st;
+                        pos = m.optDouble("pos", pos);
+                        double d = m.optDouble("dur", 0);
+                        dur = Double.isNaN(d) ? 0 : d;
+                        rate = m.optDouble("rate", 1);
+                        posAt = android.os.SystemClock.elapsedRealtime();
                         notifyState();
                         break;
                     }
                     case "stop":
-                        if (replacing && "replaced".equals(m.optString("reason"))) {
-                            replacing = false;   // the old list, ended by the new one
+                        if ((replacing || awaiting > 0) && "replaced".equals(m.optString("reason"))) {
+                            replacing = false;   // the old list (or video), ended by the next one
                             break;
                         }
                         end();
                         return;
-                    case "error":
-                        if ("unknown".equals(m.optString("code")) && "photo_index".equals(m.optString("for"))) {
+                    case "error": {
+                        String code = m.optString("code"), what = m.optString("for");
+                        if ("unknown".equals(code) && "photo_index".equals(what)) {
                             oldPhotos = true;
                             turnPhotos();
+                        } else if (awaiting > 0 && ("photo".equals(what) || "media".equals(what) || what.isEmpty())) {
+                            // the gallery's next thing did not show; what was on the TV before has ended for it
+                            awaiting--;
+                            say(service.getString(R.string.cast_failed, m.optString("detail", code)));
+                            notifyState();
                         }
                         break;
+                    }
                     default:
                         break;
                 }
@@ -359,6 +581,10 @@ public class CastService extends Service {
                         int to = Math.max(0, Math.min(count - 1, index + step));
                         if (to == index) return;
                         index = to;
+                        turnedOnTv = true;   // for the gallery, as if turned on the TV: it follows
+                        synchronized (turnsSent) {
+                            turnsSent.add(to);
+                        }
                         turnPhotos();
                     } else if (plan.kind == SharePlan.Kind.DOC && step != 0) {
                         int to = Math.max(0, count > 0 ? Math.min(count - 1, index + step) : index + step);
@@ -371,6 +597,107 @@ public class CastService extends Service {
                     Log.i(TAG, "cast button: " + e);
                 }
             }, "luch-cast-button").start();
+        }
+
+        /** On the sending thread, unless the show has ended meanwhile. */
+        private void later(Runnable r) {
+            try {
+                sends.execute(r);
+            } catch (java.util.concurrent.RejectedExecutionException ended) {
+                // the show is over
+            }
+        }
+
+        /** The gallery's next thing, sent on this connection from the sending thread (queued until the first is up). */
+        void replace(List<Uri> nextUris, List<SharePlan.Shared> nextShared, int at, boolean pause) {
+            Runnable r = () -> {
+                try {
+                    send(nextUris, nextShared, at, pause);
+                } catch (IOException | JSONException e) {
+                    Log.i(TAG, "gallery: " + e);
+                }
+            };
+            synchronized (this) {
+                if (!showing) {
+                    queued = r;   // only the last one asked for
+                    return;
+                }
+            }
+            later(r);
+        }
+
+        private void send(List<Uri> nextUris, List<SharePlan.Shared> nextShared, int at, boolean pause)
+                throws IOException, JSONException {
+            if (ended || link == null) return;
+            SharePlan next = SharePlan.of(nextShared, null).at(at, pause);
+            if (next.kind != SharePlan.Kind.PHOTOS && next.kind != SharePlan.Kind.MEDIA) return;
+            SharePlan.Problem p = next.check(welcome);
+            if (p != SharePlan.Problem.NONE) {
+                say(problem(p));
+                return;
+            }
+            JSONObject msg;
+            synchronized (this) {
+                uris = nextUris;
+                plan = next;
+                msg = next.message(links());
+                shown = msg;
+                index = next.index;
+                count = next.kind == SharePlan.Kind.PHOTOS ? next.things.size() : 0;
+                paused = next.paused;
+                mediaState = "";
+                pos = 0;
+                dur = 0;
+                posAt = android.os.SystemClock.elapsedRealtime();
+                turnedOnTv = false;
+                awaiting++;
+            }
+            synchronized (turnsSent) {
+                turnsSent.clear();
+                if (next.kind == SharePlan.Kind.PHOTOS) turnsSent.add(next.index);
+            }
+            notifyState();
+            link.send(msg);
+        }
+
+        void turn(int to) {
+            later(() -> {
+                try {
+                    if (link == null || !showing || ended || plan.kind != SharePlan.Kind.PHOTOS) return;
+                    if (to < 0 || to >= count || to == index) return;
+                    index = to;
+                    turnedOnTv = false;
+                    synchronized (turnsSent) {
+                        turnsSent.add(to);
+                    }
+                    turnPhotos();
+                    notifyState();
+                } catch (IOException | JSONException e) {
+                    Log.i(TAG, "gallery turn: " + e);
+                }
+            });
+        }
+
+        void media(String what, double value) {
+            later(() -> {
+                try {
+                    if (link == null || !showing || ended || plan.kind != SharePlan.Kind.MEDIA) return;
+                    JSONObject c = new JSONObject().put("t", "media_cmd").put("do", what);
+                    if ("seek".equals(what)) {
+                        c.put("pos", value);
+                        pos = value;
+                        posAt = android.os.SystemClock.elapsedRealtime();
+                    } else if ("skip".equals(what)) {
+                        c.put("by", value);
+                    } else if ("toggle".equals(what) || "play".equals(what) || "pause".equals(what)) {
+                        paused = "toggle".equals(what) ? !paused : "pause".equals(what);
+                    }
+                    link.send(c);
+                    notifyState();
+                } catch (IOException | JSONException e) {
+                    Log.i(TAG, "gallery media: " + e);
+                }
+            });
         }
 
         private void turnPhotos() throws IOException, JSONException {
@@ -408,6 +735,7 @@ public class CastService extends Service {
         void notifyState() {
             main.post(() -> {
                 if (current != this) return;
+                for (Watcher w : WATCHERS) w.changed();
                 Notification n = notification();
                 if (Build.VERSION.SDK_INT >= 34) {
                     service.startForeground(NOTIFICATION, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -513,9 +841,11 @@ public class CastService extends Service {
             Link l = link;
             if (l != null) l.close();
             if (server != null) server.close();
+            sends.shutdown();
             main.post(() -> {
                 if (current != this) return;
                 current = null;
+                for (Watcher w : WATCHERS) w.changed();
                 service.stopForeground(true);
                 service.stopSelf();
             });

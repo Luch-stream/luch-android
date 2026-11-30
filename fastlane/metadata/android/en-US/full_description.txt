@@ -6,5 +6,6 @@
 <li>Works when the computer is on a VPN: everything goes over the interface the TV was found on</li>
 <li>Tiny: a few megabytes of memory when idle, no Google services, no network access beyond your local network</li>
 <li>On-screen statistics (press OK), Back ends the session</li>
+<li>On an Android phone the same app is a sender: its screen, “Show on TV” in the share sheet, and a gallery whose photos and videos go to the TV as the original files, turned from the phone</li>
 </ul>
 <p>The protocol is open: see PROTOCOL.md in the source repository.</p>

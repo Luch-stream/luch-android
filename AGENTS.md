@@ -57,6 +57,14 @@ sides together.
     HTTP with Range, to that receiver only), `CastService` (the show, its notification: photos and pages turned,
     pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder). `Link`, `SharePlan`,
     `ShareServer`, `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit` and `Sender.chooseCodec` have JVM tests.
+  - The phone's gallery (Send → Photos and videos): `GalleryActivity` (grid, albums, `SwipePager` full screen, what
+    is on the TV), `GalleryStore` (MediaStore with the photo and video permission in the github and fdroid builds;
+    only the system photo picker in the play build, which declares no such permission: `src/play`), `Thumbs` (the
+    phone's own thumbnails, never sent). It feeds the share machinery: the first tap goes through `ShareActivity`
+    (`CastService.share`), the next ones over the same connection (`CastService.replace`, `turn`, `media`), and
+    `CastService.Now` with its watchers says what is up. `GalleryList` (order, albums) and `GalleryShow` (the photos
+    around the one tapped, at most `PhotoSession.MAX_ITEMS`; a video alone) are plain Java with JVM tests;
+    `GalleryCastTest` runs a show against this device's own receiver over loopback.
 - `android/app/src/androidTest/`: on-device tests; `MirrorStartTest` plays the sender over localhost.
 - `tools/testsend.py`: a test sender (ffmpeg's test pattern) for checking a receiver by hand.
 
