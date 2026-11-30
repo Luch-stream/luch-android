@@ -59,7 +59,11 @@ public class PhotoActivity extends Activity {
     static void turnTo(MirrorSession.Control control, int index) {
         PhotoSession s = PhotoSession.current;
         PhotoActivity a = instance;
-        if (s == null || s.control != control || a == null || index < 0 || index >= s.items.size()) return;
+        if (s == null || s.control != control || index < 0 || index >= s.items.size()) return;
+        if (a == null) {
+            s.index = index;   // the screen is still coming up (Android 5 holds it for a while): it opens on this one
+            return;
+        }
         a.runOnUiThread(() -> a.show(index));
     }
 
