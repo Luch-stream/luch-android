@@ -131,7 +131,13 @@ public class GalleryCastTest {
         assertTrue("the TV's echo of the phone's turn is not taken for its own", !CastService.now().turnedOnTv);
 
         // the TV's remote turns back: the phone hears it from the TV
-        SystemClock.sleep(1000);   // the photo screen up, to take the key
+        // the photo screen up to take the key: Android 7 and older hold a start from the background for up to 5 s after
+        // Home, which the test before this one pressed
+        long until = SystemClock.uptimeMillis() + 10_000;
+        while (!shellOut("dumpsys activity activities").matches("(?s).*mResumedActivity[^\\n]*PhotoActivity.*")
+                && SystemClock.uptimeMillis() < until) {
+            SystemClock.sleep(200);
+        }
         shell("input keyevent KEYCODE_DPAD_LEFT");
         waitFor("the TV's own turn", 5_000, () -> CastService.now() != null && CastService.now().turnedOnTv
                 && photos.get(2).equals(CastService.now().up));
@@ -167,6 +173,21 @@ public class GalleryCastTest {
         assertNull(MediaCast.current);
     }
 
+    /** A swipe while the TV is still being reached: the TV turns there once it shows the list, not stays on the first. */
+    @Test
+    public void aTurnBeforeTheShowIsUpIsMadeOnceItIs() throws Exception {
+        CastService.start(context, me(), photos, null, CastService.share(context, photos, photoTypes, 0, false));
+        long until = SystemClock.uptimeMillis() + 5_000;
+        while (CastService.now() == null && SystemClock.uptimeMillis() < until) Thread.yield();   // at once: the TLS
+        assertNotNull(CastService.now());                                                          // handshake is short
+        org.junit.Assume.assumeTrue("the show came up before the swipe: nothing to queue", !CastService.now().showing);
+        CastService.turn(3);
+        waitFor("the photos on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        waitFor("the TV turned to the fourth", 10_000, () -> PhotoSession.current != null && PhotoSession.current.index == 3);
+        assertEquals(photos.get(3), CastService.now().up);
+    }
+
     /**
      * The next thing fails on the TV after the TV has ended what was there to make room for it (photos, then a video
      * it cannot play): the show ends, on the TV and on the phone, rather than staying on with nothing shown.
@@ -189,6 +210,17 @@ public class GalleryCastTest {
         waitFor("photos again", 20_000, () -> PhotoSession.current != null && CastService.now() != null
                 && CastService.now().showing);
         assertEquals(photos.get(1), CastService.now().up);
+    }
+
+    private String shellOut(String cmd) throws Exception {
+        ParcelFileDescriptor pfd = instrumentation.getUiAutomation().executeShellCommand(cmd);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        try (InputStream in = new FileInputStream(pfd.getFileDescriptor())) {
+            byte[] buf = new byte[8192];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        pfd.close();
+        return out.toString("UTF-8");
     }
 
     private void shell(String cmd) throws Exception {

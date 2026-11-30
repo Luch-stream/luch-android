@@ -108,6 +108,21 @@ final class GalleryList {
         return -1;
     }
 
+    /** Whether two lists hold the same files in the same order (a list read again, unchanged). */
+    static boolean sameFiles(List<Item> a, List<Item> b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!a.get(i).uri.equals(b.get(i).uri)) return false;
+        return true;
+    }
+
+    /** The links picked before and not now: their kept grants are given back (Android keeps only so many). */
+    static List<String> dropped(List<String> before, List<String> now) {
+        List<String> out = new ArrayList<>();
+        for (String u : before) if (!u.isEmpty() && !now.contains(u) && !out.contains(u)) out.add(u);
+        return out;
+    }
+
     /** A video's length on its thumbnail: "0:07", "12:30", "1:02:03". */
     static String duration(long ms) {
         long s = Math.max(0, ms) / 1000;

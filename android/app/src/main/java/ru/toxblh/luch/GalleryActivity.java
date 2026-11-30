@@ -192,11 +192,22 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
     }
 
     private void setItems(List<GalleryList.Item> next) {
+        if (GalleryList.sameFiles(items, next)) return;   // read again, unchanged: what is shown keeps its places
+        // a send waiting for the pages to rest counted in the old list
+        if (pendingSend != null) main.removeCallbacks(pendingSend);
+        pendingSend = null;
+        String open = pagerLayer.getVisibility() == View.VISIBLE && pager.position() < items.size()
+                ? items.get(pager.position()).uri : null;
         items = next;
         cells.notifyDataSetChanged();
-        if (pagerLayer.getVisibility() == View.VISIBLE) {
-            if (items.isEmpty()) closePager();
-            else pager.refresh();
+        if (open != null) {
+            if (items.isEmpty()) {
+                closePager();
+            } else {
+                int p = GalleryList.find(items, open);   // the same file, where it is now
+                pager.show(p >= 0 ? p : Math.min(pager.position(), items.size() - 1), false);
+                chrome();
+            }
         }
     }
 
@@ -236,11 +247,6 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
             none.setGravity(Gravity.CENTER);
             none.setPadding(Ui.dp(this, 24), Ui.dp(this, 48), Ui.dp(this, 24), 0);
             body.addView(none);
-            // files the library does not list (another app's, a cloud's) can still be picked
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 52));
-            lp.gravity = Gravity.CENTER_HORIZONTAL;
-            lp.topMargin = Ui.dp(this, 20);
-            body.addView(Ui.button(this, getString(R.string.gallery_pick), false, v -> pick()), lp);
             return;
         }
         if (grid.getParent() != null) ((ViewGroup) grid.getParent()).removeView(grid);
@@ -563,19 +569,20 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
      * screen, which picks the TV, pairs, and wakes it as for any share.
      */
     private void cast(int position, boolean paused) {
-        send(GalleryShow.at(items, position), paused);
+        send(items, GalleryShow.at(items, position), paused);
     }
 
-    private void send(GalleryShow.Step step, boolean paused) {
+    /** Sends {@code step}, whose positions are in {@code list}. */
+    private void send(List<GalleryList.Item> list, GalleryShow.Step step, boolean paused) {
         List<Uri> uris = new ArrayList<>();
         List<SharePlan.Shared> shared = new ArrayList<>();
         for (int p : step.positions) {
-            GalleryList.Item it = items.get(p);
+            GalleryList.Item it = list.get(p);
             uris.add(Uri.parse(it.uri));
             shared.add(new SharePlan.Shared(it.mime, it.name));
         }
         shown = step;
-        shownList = items;
+        shownList = list;
         ownTurnAt = SystemClock.uptimeMillis();
         if (CastService.replace(uris, shared, step.index, paused)) return;
         startActivity(CastService.share(this, uris, shared, step.index, paused));
@@ -595,9 +602,10 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
         } else if (t.send != null) {
             // a video paged onto waits for Play on the TV; a photo out of the TV's list comes with a new list
             GalleryShow.Step step = t.send;
+            List<GalleryList.Item> list = items;   // the step's positions are in this one (setItems drops it)
             pendingSend = () -> {
                 pendingSend = null;
-                if (CastService.now() != null) send(step, step.video);
+                if (items == list && CastService.now() != null) send(list, step, step.video);
             };
             main.postDelayed(pendingSend, SEND_AFTER_MS);
         }

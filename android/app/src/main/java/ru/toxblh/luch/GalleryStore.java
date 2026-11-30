@@ -54,19 +54,23 @@ final class GalleryStore {
         return new String[]{"android.permission.READ_EXTERNAL_STORAGE"};
     }
 
-    /** What may be read: everything, only what the person selected (Android 14's "Select photos"), or nothing. */
+    /** What may be read: everything, only some (Android 14's "Select photos", or one of photos and videos), or nothing. */
     static Access access(Context c) {
         if (!library()) return Access.NONE;
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (granted(c, "android.permission.READ_MEDIA_IMAGES") || granted(c, "android.permission.READ_MEDIA_VIDEO")) {
-                return Access.ALL;
-            }
-            if (Build.VERSION.SDK_INT >= 34 && granted(c, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")) {
-                return Access.SELECTED;
-            }
-            return Access.NONE;
-        }
-        return granted(c, "android.permission.READ_EXTERNAL_STORAGE") ? Access.ALL : Access.NONE;
+        return accessOf(Build.VERSION.SDK_INT, granted(c, "android.permission.READ_MEDIA_IMAGES"),
+                granted(c, "android.permission.READ_MEDIA_VIDEO"),
+                Build.VERSION.SDK_INT >= 34 && granted(c, "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"),
+                Build.VERSION.SDK_INT < 33 && granted(c, "android.permission.READ_EXTERNAL_STORAGE"));
+    }
+
+    /**
+     * The access the grants give on Android {@code sdk}: from 13 photos and videos are two permissions, and with only
+     * one of them the other kind is missing, so that is "some" too (the banner's Change asks for both again).
+     */
+    static Access accessOf(int sdk, boolean images, boolean video, boolean selected, boolean storage) {
+        if (sdk < 33) return storage ? Access.ALL : Access.NONE;
+        if (images && video) return Access.ALL;
+        return images || video || selected ? Access.SELECTED : Access.NONE;
     }
 
     /** Context.checkSelfPermission is Android 6; before it the install granted them, which this also says. */
@@ -169,7 +173,16 @@ final class GalleryStore {
             }
             keep.add(u.toString());
         }
-        // the newest pick replaces the last one, as the person chose these to show now
+        // the newest pick replaces the last one, as the person chose these to show now; the grants of the files
+        // picked before and not now are given back: Android keeps only so many per app
+        String before = prefs(c).getString(PICKED, "");
+        for (String u : GalleryList.dropped(java.util.Arrays.asList(before.split("\n")), keep)) {
+            try {
+                cr.releasePersistableUriPermission(Uri.parse(u), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (SecurityException | IllegalArgumentException e) {
+                // a grant for that time only, nothing kept
+            }
+        }
         prefs(c).edit().putString(PICKED, android.text.TextUtils.join("\n", keep)).apply();
     }
 

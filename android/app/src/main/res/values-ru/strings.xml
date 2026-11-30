@@ -247,7 +247,7 @@
     <string name="gallery_open_settings">Разрешить в настройках</string>
     <string name="gallery_pick">Выбрать фото и видео</string>
     <string name="gallery_pick_short">Выбрать</string>
-    <string name="gallery_selected">Здесь только выбранные вами фото и видео.</string>
+    <string name="gallery_selected">Luch видит только часть фото и видео на телефоне.</string>
     <string name="gallery_change">Изменить</string>
     <string name="gallery_empty">На телефоне пока нет фото и видео</string>
     <string name="gallery_loading">Открываю на телевизоре…</string>

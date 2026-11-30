@@ -66,6 +66,23 @@ public class GalleryListTest {
     }
 
     @Test
+    public void aListReadAgainUnchangedIsTheSame() {
+        List<GalleryList.Item> a = Arrays.asList(item(1, "image/jpeg", 1, ""), item(2, "image/jpeg", 1, ""));
+        List<GalleryList.Item> again = Arrays.asList(item(1, "image/jpeg", 1, ""), item(2, "image/jpeg", 1, ""));
+        assertTrue(GalleryList.sameFiles(a, again));
+        assertFalse(GalleryList.sameFiles(a, Arrays.asList(item(2, "image/jpeg", 1, ""), item(1, "image/jpeg", 1, ""))));
+        assertFalse(GalleryList.sameFiles(a, Arrays.asList(item(1, "image/jpeg", 1, ""))));
+    }
+
+    @Test
+    public void theGrantsOfFilesNoLongerPickedAreGivenBack() {
+        assertEquals(Arrays.asList("content://p/1", "content://p/3"), GalleryList.dropped(
+                Arrays.asList("content://p/1", "content://p/2", "content://p/3", "content://p/1", ""),
+                Arrays.asList("content://p/2", "content://p/4")));
+        assertTrue(GalleryList.dropped(Arrays.asList(""), Arrays.asList("content://p/1")).isEmpty());
+    }
+
+    @Test
     public void durations() {
         assertEquals("0:07", GalleryList.duration(7_400));
         assertEquals("12:30", GalleryList.duration(750_000));

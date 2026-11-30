@@ -388,6 +388,8 @@ public class CastService extends Service {
         private volatile int awaiting;
         /** What the gallery asked for before the first thing was on the TV: sent once it is. */
         private Runnable queued;
+        /** A turn of the gallery's before the first thing was on the TV (-1: none): made once it is, after {@code queued}. */
+        private int queuedTurn = -1;
         /** Each file's link on the share server: a file sent again in the next list keeps it. */
         private final java.util.Map<String, String> served = new java.util.HashMap<>();
         /** The photo_index turns this phone sent: the receiver says each back once it turned. */
@@ -435,15 +437,20 @@ public class CastService extends Service {
                 }
                 paused = plan.paused;
                 JSONObject ready = link.request(shown, plan.readyType(), this);
-                showing = true;
                 count = plan.kind == SharePlan.Kind.PHOTOS ? plan.things.size() : ready.optInt("pages", 0);
                 status = null;
                 Runnable next;
+                int turnTo;
+                // what the gallery asked for meanwhile goes out in the order it was asked: the next list, then a turn
                 synchronized (this) {
+                    showing = true;
                     next = queued;
                     queued = null;
+                    turnTo = queuedTurn;
+                    queuedTurn = -1;
+                    if (next != null) later(next);
+                    if (turnTo >= 0) turn(turnTo);
                 }
-                if (next != null) later(next);
                 if (plan.skipped > 0) say(service.getResources().getQuantityString(R.plurals.cast_skipped, plan.skipped, plan.skipped));
                 post(null, false);
                 if (plan.kind == SharePlan.Kind.YOUTUBE) {
@@ -629,6 +636,7 @@ public class CastService extends Service {
             synchronized (this) {
                 if (!showing) {
                     queued = r;   // only the last one asked for
+                    queuedTurn = -1;   // a turn before it was within the list it replaces
                     return;
                 }
             }
@@ -670,6 +678,12 @@ public class CastService extends Service {
         }
 
         void turn(int to) {
+            synchronized (this) {
+                if (!showing) {
+                    queuedTurn = to;   // swiped while connecting: the TV turns there once it shows the list
+                    return;
+                }
+            }
             later(() -> {
                 try {
                     if (link == null || !showing || ended || plan.kind != SharePlan.Kind.PHOTOS) return;

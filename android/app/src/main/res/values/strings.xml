@@ -247,7 +247,7 @@
     <string name="gallery_open_settings">Allow in settings</string>
     <string name="gallery_pick">Choose photos and videos</string>
     <string name="gallery_pick_short">Choose</string>
-    <string name="gallery_selected">Only the photos and videos you selected are here.</string>
+    <string name="gallery_selected">Luch sees only some of the photos and videos on this phone.</string>
     <string name="gallery_change">Change</string>
     <string name="gallery_empty">No photos or videos on this phone yet</string>
     <string name="gallery_loading">Opening on the TV…</string>
