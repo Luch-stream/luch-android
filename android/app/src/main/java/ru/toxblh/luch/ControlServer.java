@@ -142,7 +142,15 @@ final class ControlServer {
             } catch (IOException ignored) {
             }
         }
-        for (Socket s : open) closeQuietly(s);
+        // Not on the caller's thread: closing a TLS socket sends its close_notify, network work that Android does not
+        // allow on the main thread, where the service's onDestroy calls this (NetworkOnMainThreadException).
+        java.util.List<Socket> left = new java.util.ArrayList<>(open);
+        if (left.isEmpty()) return;
+        Thread t = new Thread(() -> {
+            for (Socket s : left) closeQuietly(s);
+        }, "luch-close");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void acceptLoop(ServerSocket server, boolean secure) {
