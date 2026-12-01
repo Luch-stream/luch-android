@@ -113,4 +113,16 @@ public class AutoReportsTest {
         assertFalse("repeats within the hour wait", AutoReports.due(r, now + AutoReports.REPEAT_MS - 1));
         assertTrue("and go after it", AutoReports.due(r, now + AutoReports.REPEAT_MS));
     }
+
+    /** R8's short class names have no capital: the exception was dropped and only "sender failed" reached GlitchTip. */
+    @Test
+    public void anObfuscatedExceptionKeepsItsType() throws Exception {
+        JSONArray v = AutoReports.exceptions("y0.q1: timeout\n\tat y0.n2.i(SourceFile:15)\n\tat y0.i2.run(SourceFile:335)\n");
+        assertEquals(1, v.length());
+        assertEquals("q1", v.getJSONObject(0).getString("type"));
+        assertEquals("timeout", v.getJSONObject(0).getString("value"));
+        assertEquals(2, v.getJSONObject(0).getJSONObject("stacktrace").getJSONArray("frames").length());
+        JSONArray plain = AutoReports.exceptions("java.net.SocketTimeoutException: failed to connect\n\tat java.net.Socket.connect(Socket.java:646)\n");
+        assertEquals("SocketTimeoutException", plain.getJSONObject(0).getString("type"));
+    }
 }

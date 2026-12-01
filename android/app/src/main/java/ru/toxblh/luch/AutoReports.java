@@ -177,8 +177,10 @@ final class AutoReports {
         return e;
     }
 
-    private static final Pattern HEAD = Pattern.compile("^(?:Caused by: )?([\\w$.]+(?:Exception|Error|Throwable|"
-            + "[A-Z][\\w$]*))(?::\\s?(.*))?$");
+    // A class name: dotted (also R8's short ones like "y0.q1", which have no capital to go by), or a bare one ending
+    // in Exception, Error or Throwable.
+    private static final Pattern HEAD = Pattern.compile("^(?:Caused by: )?((?:[\\w$]+\\.)+[\\w$]+|[\\w$]*(?:Exception|"
+            + "Error|Throwable))(?::\\s?(.*))?$");
     private static final Pattern FRAME = Pattern.compile("^at ([\\w$.<>]+)\\.([\\w$<>-]+)\\(([^)]*)\\)$");
 
     /**
