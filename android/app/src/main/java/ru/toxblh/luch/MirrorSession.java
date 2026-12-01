@@ -138,6 +138,9 @@ final class MirrorSession {
     private final Object surfaceLock = new Object();
     /** The screen came back with a new surface: the decoder is made again for it, from the next IDR. */
     private volatile boolean surfaceSwapped;
+    /** The render loop's decoder failed by itself (why), for the receive thread to make a new one; null otherwise. */
+    private volatile String renderFailed;
+    private volatile MediaCodec renderFailedCodec;
     private int decoderResets;
     private static final int MAX_DECODER_RESETS = 5;
 
@@ -595,6 +598,13 @@ final class MirrorSession {
             surfaceSwapped = false;
             resetDecoder("new surface");
         }
+        String failed = renderFailed;
+        if (failed != null) {
+            renderFailed = null;
+            // Not when feeding it failed first and it is already made again.
+            if (decoder == renderFailedCodec) resetDecoder("decoder failed: " + failed);
+            renderFailedCodec = null;
+        }
         if (seq <= lastDelivered || (curSeq >= 0 && seq < curSeq)) return;   // late or duplicate
         if (seq != curSeq) {
             // A packet of a later frame: the one in flight, if any, will never complete.
@@ -890,9 +900,13 @@ final class MirrorSession {
                 markShown(pts, hold);
             }
         } catch (IllegalStateException e) {
-            if (!ended && codec == decoder) {   // a reset decoder ends quietly
-                Log.w(LuchService.TAG, "render", e);
-                report("render", e);
+            // A reset decoder ends quietly. One that failed by itself (its error state: "Pending dequeue output buffer
+            // request cancelled", a media server that restarted) is made again by the receive thread, as when feeding
+            // it fails; only a decoder that keeps failing ends the session and is reported (resetDecoder).
+            if (!ended && codec == decoder) {
+                Log.i(LuchService.TAG, "render: decoder failed: " + e);
+                renderFailedCodec = codec;
+                renderFailed = String.valueOf(e);
             }
         }
     }
@@ -962,6 +976,8 @@ final class MirrorSession {
         DatagramPacket p = new DatagramPacket(buf, buf.length);
         ByteBuffer h = ByteBuffer.wrap(buf).order(ByteOrder.BIG_ENDIAN);
         MediaCodec dec = null;
+        byte[] head = null;   // the OpusHead, for a decoder made again
+        int audioResets = 0;
         AudioTrack track = null;
         AudioOut out = null;
         long startedAt = SystemClock.uptimeMillis();
@@ -1037,6 +1053,7 @@ final class MirrorSession {
                 System.arraycopy(buf, HEADER, data, 0, len);
                 if ((flags & FLAG_CONFIG) != 0) {
                     if (dec == null) {
+                        head = data;
                         dec = opusDecoder(data);
                         out = new AudioOut(audioTrack(), audioRate, audioChannels);
                         if (sync != null) out.senderClock = sync::synced;
@@ -1119,44 +1136,56 @@ final class MirrorSession {
                     continue;
                 }
                 if (scheduled && !sync.synced()) continue;   // its time cannot be known yet
-                int in = dec.dequeueInputBuffer(5_000);
-                if (in >= 0) {
-                    ByteBuffer b = dec.getInputBuffer(in);
-                    b.clear();
-                    b.put(data);
-                    dec.queueInputBuffer(in, 0, len, seq * audioFrameMs * 1000L, 0);
-                }
-                int outIndex;
-                while ((outIndex = dec.dequeueOutputBuffer(info, 0)) >= 0) {
-                    ByteBuffer o = dec.getOutputBuffer(outIndex);
-                    long now = System.nanoTime();
-                    long[] meta = playout != null ? pending.poll() : null;
-                    if (info.size > 0 && o != null && playout != null && meta != null) {
-                        // Scheduled: the chunk waits in the playout until its time.
-                        short[] chunk = new short[info.size / 2];
-                        o.position(info.offset);
-                        o.order(ByteOrder.nativeOrder()).asShortBuffer().get(chunk);
-                        playout.push(meta[0], meta[1], meta[2], chunk);
-                        lastDecodeNs = now - meta[3];
-                        out.poll(now);
-                        synchronized (audioMs) {
-                            audioMs.add((lastDecodeNs + out.hearNs(now) - now) / 1e6);
-                        }
-                    } else if (info.size > 0 && o != null && playout == null) {
-                        if (pcm.length < info.size) pcm = new byte[info.size];
-                        o.position(info.offset);
-                        o.get(pcm, 0, info.size);
-                        // The track holds about two frames; when it is full the rest is dropped rather than queued,
-                        // so audio never drifts behind the picture.
-                        out.poll(now);
-                        long hear = out.hearNs(now);
-                        if (out.write(pcm, 0, info.size) > 0) {
+                try {
+                    int in = dec.dequeueInputBuffer(5_000);
+                    if (in >= 0) {
+                        ByteBuffer b = dec.getInputBuffer(in);
+                        b.clear();
+                        b.put(data);
+                        dec.queueInputBuffer(in, 0, len, seq * audioFrameMs * 1000L, 0);
+                    }
+                    int outIndex;
+                    while ((outIndex = dec.dequeueOutputBuffer(info, 0)) >= 0) {
+                        ByteBuffer o = dec.getOutputBuffer(outIndex);
+                        long now = System.nanoTime();
+                        long[] meta = playout != null ? pending.poll() : null;
+                        if (info.size > 0 && o != null && playout != null && meta != null) {
+                            // Scheduled: the chunk waits in the playout until its time.
+                            short[] chunk = new short[info.size / 2];
+                            o.position(info.offset);
+                            o.order(ByteOrder.nativeOrder()).asShortBuffer().get(chunk);
+                            playout.push(meta[0], meta[1], meta[2], chunk);
+                            lastDecodeNs = now - meta[3];
+                            out.poll(now);
                             synchronized (audioMs) {
-                                audioMs.add((hear - arrived) / 1e6);
+                                audioMs.add((lastDecodeNs + out.hearNs(now) - now) / 1e6);
+                            }
+                        } else if (info.size > 0 && o != null && playout == null) {
+                            if (pcm.length < info.size) pcm = new byte[info.size];
+                            o.position(info.offset);
+                            o.get(pcm, 0, info.size);
+                            // The track holds about two frames; when it is full the rest is dropped rather than queued,
+                            // so audio never drifts behind the picture.
+                            out.poll(now);
+                            long hear = out.hearNs(now);
+                            if (out.write(pcm, 0, info.size) > 0) {
+                                synchronized (audioMs) {
+                                    audioMs.add((hear - arrived) / 1e6);
+                                }
                             }
                         }
+                        dec.releaseOutputBuffer(outIndex, false);
                     }
-                    dec.releaseOutputBuffer(outIndex, false);
+                } catch (IllegalStateException failed) {
+                    // The decoder went into its error state (a media server that restarted, a hardware fault): a new
+                    // one from the same OpusHead, a few times per session, rather than silence for the rest of it.
+                    if (ended || head == null || ++audioResets > MAX_DECODER_RESETS) throw failed;
+                    Log.i(LuchService.TAG, "audio decoder reset: " + failed);
+                    try {
+                        dec.release();
+                    } catch (RuntimeException ignored) {
+                    }
+                    dec = opusDecoder(head);
                 }
             }
         } catch (IOException | RuntimeException e) {
