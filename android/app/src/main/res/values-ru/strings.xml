@@ -6,10 +6,6 @@
     <string name="offer_text">Нажмите, чтобы открыть</string>
     <string name="offer_someone">отправитель</string>
     <string name="toast_connected">Луч: подключился %s</string>
-    <string name="status_name">Имя: %s</string>
-    <string name="status_address">Адрес: %1$s, порт %2$d</string>
-    <string name="status_connected">Подключены</string>
-    <string name="status_nearby">Рядом в сети</string>
     <string name="status_announced">В сети как «%s»</string>
     <string name="status_announce_failed">Не удалось объявить себя в сети (ошибка %d)</string>
     <string name="status_port_busy">Порт управления занят</string>
@@ -22,8 +18,6 @@
     <string name="state_off">Выключен</string>
     <string name="action_stop">Остановить показ</string>
     <string name="action_open">Открыть на весь экран</string>
-    <string name="action_turn_on">Включить приём</string>
-    <string name="action_turn_off">Выключить приём</string>
     <string name="flow_from">Откуда</string>
     <string name="flow_to">Куда</string>
     <string name="this_phone">Этот телефон</string>
@@ -38,7 +32,6 @@
     <string name="stat_shown">Показано</string>
     <string name="stat_lost">Потеряно</string>
     <string name="stat_decoder">Декодер</string>
-    <string name="visible_as">Виден в сети под именем\n%s</string>
     <string name="port_n">порт %d</string>
     <string name="nearby_none">Отправителей пока не видно</string>
     <string name="waiting">ожидает</string>
@@ -46,7 +39,6 @@
     <string name="hint_choose_tv">Чтобы показать экран сюда, выберите этот телевизор в Луче на отправителе.</string>
     <string name="setting_background">Принимать в фоне</string>
     <string name="setting_offer">Уведомления о показе</string>
-    <string name="settings_soon">Настройки: в ожидании</string>
     <string name="sleep_service_label">Luch: выключение с компьютера</string>
     <string name="sleep_service_description">Позволяет компьютеру с Luch переводить это устройство в режим ожидания, как кнопка питания на пульте. Больше Luch этот доступ ни для чего не использует: экран и то, что вы вводите, он не читает.</string>
     <string name="sleep_ask_title">Выключать этот телевизор с компьютера?</string>
@@ -75,7 +67,6 @@
     <string name="codec_auto">Авто</string>
     <string name="sound_label">Передавать звук устройства</string>
     <string name="watch_device_label">Следить за нагревом и батареей ТВ</string>
-    <string name="soon">в ожидании</string>
     <string name="state_sending">Идёт показ</string>
     <string name="action_stop_send">Остановить показ</string>
     <string name="stat_sent">Отправлено</string>
@@ -89,7 +80,6 @@
     <string name="connecting">Подключаюсь…</string>
     <string name="sender_channel">Показ этого экрана</string>
     <string name="sender_notification">Луч: показ на %s</string>
-    <string name="send_failed">Не удалось начать: %s</string>
     <string name="fit_fit">Вписать</string>
     <string name="fit_fill">Заполнить</string>
     <string name="fit_stretch">Растянуть</string>

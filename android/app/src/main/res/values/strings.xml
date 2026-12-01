@@ -7,10 +7,6 @@
     <string name="offer_text">Tap to open it</string>
     <string name="offer_someone">a sender</string>
     <string name="toast_connected">Luch: %s connected</string>
-    <string name="status_name">Name: %s</string>
-    <string name="status_address">Address: %1$s, port %2$d</string>
-    <string name="status_connected">Connected senders</string>
-    <string name="status_nearby">Senders nearby</string>
     <string name="status_announced">On the network as “%s”</string>
     <string name="status_announce_failed">Could not announce on the network (error %d)</string>
     <string name="status_port_busy">The control port is busy</string>
@@ -23,8 +19,6 @@
     <string name="state_off">Off</string>
     <string name="action_stop">Stop</string>
     <string name="action_open">Open full screen</string>
-    <string name="action_turn_on">Turn the receiver on</string>
-    <string name="action_turn_off">Turn the receiver off</string>
     <string name="flow_from">From</string>
     <string name="flow_to">To</string>
     <string name="this_phone">This phone</string>
@@ -39,7 +33,6 @@
     <string name="stat_shown">Shown</string>
     <string name="stat_lost">Lost</string>
     <string name="stat_decoder">Decoder</string>
-    <string name="visible_as">Visible on the network as\n%s</string>
     <string name="port_n">port %d</string>
     <string name="nearby_none">No senders found yet</string>
     <string name="waiting">waiting</string>
@@ -47,7 +40,6 @@
     <string name="hint_choose_tv">To show a screen here, pick this TV in Luch on the sender.</string>
     <string name="setting_background">Receive in the background</string>
     <string name="setting_offer">Incoming show alerts</string>
-    <string name="settings_soon">Settings: coming soon</string>
     <string name="settings">Settings</string>
     <string name="sleep_service_label">Luch: turning off from a computer</string>
     <string name="sleep_service_description">Lets a computer with Luch put this device to sleep, like the power key on the remote. Luch uses this access for nothing else: it does not read the screen or what you type.</string>
@@ -76,7 +68,6 @@
     <string name="codec_auto">Auto</string>
     <string name="sound_label">Send this device\'s sound</string>
     <string name="watch_device_label">Watch the TV\'s heat and battery</string>
-    <string name="soon">coming soon</string>
     <string name="state_sending">Showing</string>
     <string name="action_stop_send">Stop showing</string>
     <string name="stat_sent">Sent</string>
@@ -90,7 +81,6 @@
     <string name="connecting">Connecting\u2026</string>
     <string name="sender_channel">Showing this screen</string>
     <string name="sender_notification">Luch: showing on %s</string>
-    <string name="send_failed">Could not start: %s</string>
     <string name="fit_fit">Fit</string>
     <string name="fit_fill">Fill</string>
     <string name="fit_stretch">Stretch</string>

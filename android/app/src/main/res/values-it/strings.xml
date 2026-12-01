@@ -6,10 +6,6 @@
     <string name="offer_text">Tocca per aprirlo</string>
     <string name="offer_someone">un mittente</string>
     <string name="toast_connected">Luch: %s connesso</string>
-    <string name="status_name">Nome: %s</string>
-    <string name="status_address">Indirizzo: %1$s, porta %2$d</string>
-    <string name="status_connected">Mittenti connessi</string>
-    <string name="status_nearby">Mittenti vicini</string>
     <string name="status_announced">In rete come “%s”</string>
     <string name="status_announce_failed">Impossibile annunciarsi in rete (errore %d)</string>
     <string name="status_port_busy">La porta di controllo è occupata</string>
@@ -22,8 +18,6 @@
     <string name="state_off">Spento</string>
     <string name="action_stop">Ferma</string>
     <string name="action_open">Apri a schermo intero</string>
-    <string name="action_turn_on">Attiva il ricevitore</string>
-    <string name="action_turn_off">Disattiva il ricevitore</string>
     <string name="flow_from">Da</string>
     <string name="flow_to">A</string>
     <string name="this_phone">Questo telefono</string>
@@ -38,8 +32,6 @@
     <string name="stat_shown">Visualizzati</string>
     <string name="stat_lost">Persi</string>
     <string name="stat_decoder">Decoder</string>
-    <string name="visible_as">Visibile in rete come
-%s</string>
     <string name="port_n">porta %d</string>
     <string name="nearby_none">Nessun mittente trovato per ora</string>
     <string name="waiting">in attesa</string>
@@ -47,7 +39,6 @@
     <string name="hint_choose_tv">Per mostrare uno schermo qui, scegli questa TV in Luch sul mittente.</string>
     <string name="setting_background">Ricevi in background</string>
     <string name="setting_offer">Avvisi di condivisione in arrivo</string>
-    <string name="settings_soon">Impostazioni: in arrivo</string>
     <string name="settings">Impostazioni</string>
     <string name="sleep_service_label">Luch: spegnimento da un computer</string>
     <string name="sleep_service_description">Permette a un computer con Luch di mettere in standby questo dispositivo, come il tasto di accensione del telecomando. Luch non usa questo accesso per altro: non legge lo schermo né ciò che digiti.</string>
@@ -78,7 +69,6 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="codec_auto">Auto</string>
     <string name="sound_label">Invia l\'audio di questo dispositivo</string>
     <string name="watch_device_label">Controlla temperatura e batteria della TV</string>
-    <string name="soon">in arrivo</string>
     <string name="state_sending">In trasmissione</string>
     <string name="action_stop_send">Interrompi la trasmissione</string>
     <string name="stat_sent">Inviati</string>
@@ -92,7 +82,6 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="connecting">Connessione\u2026</string>
     <string name="sender_channel">Condivisione di questo schermo</string>
     <string name="sender_notification">Luch: in trasmissione su %s</string>
-    <string name="send_failed">Impossibile avviare: %s</string>
     <string name="fit_fit">Adatta</string>
     <string name="fit_fill">Riempi</string>
     <string name="fit_stretch">Allunga</string>
@@ -244,6 +233,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="version_label">Versione</string>
     <plurals name="cast_skipped">
         <item quantity="one">%d file escluso: la TV mostra un solo tipo alla volta</item>
+        <item quantity="many">%d file esclusi: la TV mostra un solo tipo alla volta</item>
         <item quantity="other">%d file esclusi: la TV mostra un solo tipo alla volta</item>
     </plurals>
 </resources>
