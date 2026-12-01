@@ -29,9 +29,52 @@ final class LowLatencyDecoder {
             "vendor.hisi-ext-low-latency-video-dec.video-scene-for-low-latency-req",  // HiSilicon
     };
 
+    /**
+     * The decoder for this stream: each candidate in turn ({@link #candidates}), the first that configures. One that
+     * cannot take the size (a portrait 1200×1920 on a decoder that goes to 1088 high) or is secure-only fails in
+     * configure(), and the next is tried; Android's own software decoder last, a picture rather than none.
+     */
     static MediaCodec create(String mime, int width, int height, int fps, Surface surface, boolean operatingRate) {
-        String name = hardwareDecoder(mime);
-        if (name == null) return null;
+        for (String name : candidates(mime, width, height)) {
+            MediaCodec c = create(name, mime, width, height, fps, surface, operatingRate);
+            if (c != null) return c;
+        }
+        return null;
+    }
+
+    /**
+     * Decoders for {@code mime}, best first: hardware ones that say they take {@code width}×{@code height}, then the
+     * other hardware ones, then software; never one that needs a secure (DRM) surface.
+     */
+    static List<String> candidates(String mime, int width, int height) {
+        List<String> sized = new ArrayList<>(), unsized = new ArrayList<>(), software = new ArrayList<>();
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (info.isEncoder()) continue;
+            String type = null;
+            for (String t : info.getSupportedTypes()) if (t.equalsIgnoreCase(mime)) type = t;
+            if (type == null) continue;
+            MediaCodecInfo.CodecCapabilities caps;
+            try {
+                caps = info.getCapabilitiesForType(type);
+            } catch (RuntimeException e) {
+                continue;
+            }
+            if (caps.isFeatureRequired(MediaCodecInfo.CodecCapabilities.FEATURE_SecurePlayback)) continue;
+            boolean sw = Build.VERSION.SDK_INT >= 29 ? !info.isHardwareAccelerated() || info.isSoftwareOnly()
+                    : softwareName(info.getName());
+            MediaCodecInfo.VideoCapabilities v = caps.getVideoCapabilities();
+            boolean fits = v == null || v.isSizeSupported(width, height);
+            (sw ? software : fits ? sized : unsized).add(info.getName());
+        }
+        List<String> out = new ArrayList<>(sized);
+        out.addAll(unsized);
+        out.addAll(software);
+        return out;
+    }
+
+    private static MediaCodec create(String name, String mime, int width, int height, int fps, Surface surface,
+            boolean operatingRate) {
+        if (surface != null && !surface.isValid()) return null;   // the screen went away meanwhile
         MediaCodec codec;
         try {
             codec = MediaCodec.createByCodecName(name);
