@@ -642,7 +642,7 @@ public class StatusActivity extends Activity {
         Luch.Receiver r = pending;
         pending = null;
         if (result == RESULT_OK && data != null) {
-            SenderService.start(this, result, data, r.id, codecPref());
+            SenderService.start(this, result, data, r, codecPref());
         }
     }
 

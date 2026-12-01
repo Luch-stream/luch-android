@@ -42,7 +42,13 @@ public class LuchService extends Service {
     private boolean resolving;
 
     static void start(Context context) {
-        Compat.startForegroundService(context, new Intent(context, LuchService.class));
+        try {
+            Compat.startForegroundService(context, new Intent(context, LuchService.class));
+        } catch (IllegalStateException notNow) {
+            // Android 12+: not from the background (ForegroundServiceStartNotAllowedException is one); the next boot,
+            // the app's screen or the tile start it.
+            Log.i(TAG, "receiver not started now: " + notNow.getMessage());
+        }
     }
 
     @Override
@@ -51,6 +57,7 @@ public class LuchService extends Service {
         // Battery, charging and thermal: cached from system callbacks, reported only on change.
         DeviceState.attach(this);
         goForeground();
+        if (refused) return;
         nsd = Compat.service(this, NsdManager.class);
         server = new ControlServer(this);
         int port = server.start();
@@ -129,12 +136,23 @@ public class LuchService extends Service {
                 .setContentText(getString(R.string.notification_text))
                 .setOngoing(true)
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(1, n);
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(1, n);
+            }
+        } catch (IllegalStateException notNow) {
+            // Android 12+ refuses a foreground service started from the background, as when the system brings a sticky
+            // service back after it ended the process: the receiver waits for the next boot, the app or the tile.
+            Log.i(TAG, "receiver not in the foreground now: " + notNow.getMessage());
+            refused = true;
+            stopSelf();
         }
     }
+
+    /** The foreground was refused: onCreate stops there, onDestroy has nothing to undo. */
+    private boolean refused;
 
     /** Tries left for a free service name: the name as is, then "name (2)", "name (3)". */
     private int nameTry;

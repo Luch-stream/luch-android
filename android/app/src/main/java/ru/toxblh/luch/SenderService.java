@@ -19,9 +19,12 @@ public class SenderService extends Service {
     private static final String CHANNEL = "sender";
     private static final String ACTION_STOP = "ru.toxblh.luch.STOP_SENDING";
 
-    static void start(Context context, int resultCode, Intent projectionData, String receiverId, String codec) {
+    static void start(Context context, int resultCode, Intent projectionData, Luch.Receiver to, String codec) {
+        // The receiver itself goes along, not only its id: mDNS may lose it while the capture question is up.
         Intent i = new Intent(context, SenderService.class).putExtra("code", resultCode).putExtra("data", projectionData)
-                .putExtra("rx", receiverId).putExtra("codec", codec)
+                .putExtra("rx", to.id).putExtra("rx_name", to.name).putExtra("rx_model", to.model)
+                .putExtra("rx_address", to.address).putExtra("rx_port", to.port).putExtra("rx_codecs", to.codecs)
+                .putExtra("rx_tls", to.tlsPort).putExtra("codec", codec)
                 .putExtra("audio", context.getSharedPreferences("luch", Context.MODE_PRIVATE).getBoolean("send_audio", true));
         Compat.startForegroundService(context, i);
     }
@@ -33,15 +36,14 @@ public class SenderService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        Luch.Receiver to = null;
-        for (Luch.Receiver r : Luch.receivers()) {
-            if (r.id.equals(intent.getStringExtra("rx"))) to = r;
-        }
+        Luch.Receiver to = receiver(intent);
+        // First of all: started with startForegroundService, it must be in the foreground within seconds even when it
+        // stops at once, or Android ends the app (ForegroundServiceDidNotStartInTimeException).
+        goForeground(to != null ? to.name : getString(R.string.app_name));
         if (to == null) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        goForeground(to.name);
         MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         MediaProjection p = m.getMediaProjection(intent.getIntExtra("code", 0), intent.getParcelableExtra("data"));
         if (p == null) {
@@ -51,6 +53,17 @@ public class SenderService extends Service {
         Sender.begin(this, to, intent.getStringExtra("codec"), p, intent.getBooleanExtra("audio", false));
         Luch.notifyListeners();
         return START_NOT_STICKY;
+    }
+
+    /** The receiver from the intent: the list's entry when it is still there, else the one the intent carries. */
+    private static Luch.Receiver receiver(Intent intent) {
+        String id = intent.getStringExtra("rx");
+        if (id == null) return null;
+        for (Luch.Receiver r : Luch.receivers()) if (r.id.equals(id)) return r;
+        String address = intent.getStringExtra("rx_address");
+        if (address == null) return null;
+        return new Luch.Receiver(id, intent.getStringExtra("rx_name"), intent.getStringExtra("rx_model"), address,
+                intent.getIntExtra("rx_port", Luch.PORT), intent.getStringExtra("rx_codecs"), intent.getIntExtra("rx_tls", 0));
     }
 
     private void goForeground(String to) {

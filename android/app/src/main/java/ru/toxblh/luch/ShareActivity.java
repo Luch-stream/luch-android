@@ -205,7 +205,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (request == REQUEST_CAPTURE && pending != null && result == RESULT_OK && data != null) {
-            SenderService.start(this, result, data, pending.id,
+            SenderService.start(this, result, data, pending,
                     getSharedPreferences("luch", MODE_PRIVATE).getString("sender_codec", "auto"));
             mirrored = true;
             if (view != null) openHere();
