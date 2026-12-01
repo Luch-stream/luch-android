@@ -134,6 +134,9 @@
     <string name="setting_paired">Забыть запомненные компьютеры (%d)</string>
     <string name="forget_title">Забыть запомненные компьютеры (%d)?</string>
     <string name="forget_message">Чтобы снова показывать здесь, каждому понадобится код с этого экрана.</string>
+    <string name="update_other_key">Вышел Луч %s, но эта копия подписана другим ключом и обновиться сама не может: удалите её и установите новую версию со страницы релизов.</string>
+    <string name="pair_toast_code">%1$s хочет подключиться. Код: %2$s (введите его там)</string>
+    <string name="pair_toast_ask">%s просит подключиться: откройте Луч на этом ТВ, чтобы ответить</string>
     <string name="forget_yes">Забыть</string>
     <string name="blocked_row">%1$s: не пускается ещё %2$d мин после отказов</string>
     <string name="unblock">Разблокировать</string>

@@ -1462,6 +1462,12 @@ public class StatusActivity extends Activity {
         b.setEnabled(!Updater.installing);
         content.addView(b, pill(12));
     }
+        if (Updater.otherKey(this, r)) {
+            // Not a button that can only fail again: what to do instead.
+            content.addView(Ui.text(this, getString(R.string.update_other_key, r.version), 15, Ui.MUTED, false),
+                    Ui.below(this, 12));
+            return;
+        }
 
     /** Sent to Android's "install unknown apps" page by the update button. */
     private boolean updateAfterAllow;

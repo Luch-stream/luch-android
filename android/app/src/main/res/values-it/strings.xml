@@ -136,6 +136,9 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="setting_paired">Dimentica i computer ricordati (%d)</string>
     <string name="forget_title">Dimenticare i computer ricordati qui (%d)?</string>
     <string name="forget_message">Per mostrare di nuovo qualcosa qui, ognuno dovrà usare il codice di questo schermo.</string>
+    <string name="update_other_key">È uscito Luch %s, ma questa copia è firmata con un\'altra chiave e non può aggiornarsi da sola: disinstallala e installa la nuova versione dalla pagina delle release.</string>
+    <string name="pair_toast_code">%1$s vuole connettersi. Codice: %2$s (digitalo lì)</string>
+    <string name="pair_toast_ask">%s chiede di connettersi: apri Luch su questa TV per rispondere</string>
     <string name="forget_yes">Dimentica</string>
     <string name="blocked_row">%1$s: non può entrare per %2$d min dopo i rifiuti</string>
     <string name="unblock">Sblocca</string>

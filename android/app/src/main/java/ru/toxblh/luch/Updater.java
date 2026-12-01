@@ -285,6 +285,14 @@ final class Updater {
      * Whether this copy can update itself at all: the github build, and not a release signed with the debug key
      * (Android installs no release over it). The status screen shows the update rows only then.
      */
+    static final String OTHER_KEY = "update_other_key", OTHER_KEY_MESSAGE = "the release APK is signed with another key";
+
+    /** Whether release {@code r} was found signed with a key other than this copy's: it cannot install over it. */
+    static boolean otherKey(Context context, Release r) {
+        return r != null && r.version.equals(context.getSharedPreferences("luch", Context.MODE_PRIVATE)
+                .getString(OTHER_KEY, ""));
+    }
+
     static boolean offered(Context context) {
         return enabled() && (BuildConfig.DEBUG || !debugSigned(context));
     }
@@ -313,7 +321,7 @@ final class Updater {
                 available = r;
                 Luch.notifyListeners();
                 if (r != null) Log.i(LuchService.TAG, "update available: " + r.version);
-                if (mayInstall && r != null && quiet(app) && idle(app)) start(app, r, false);
+                if (mayInstall && r != null && !otherKey(app, r) && quiet(app) && idle(app)) start(app, r, false);
             } catch (IOException e) {
                 Log.i(LuchService.TAG, "update check: " + e.getMessage());
             }
@@ -381,8 +389,13 @@ final class Updater {
                 update(app, r, byUser);
             } catch (IOException e) {
                 Log.w(LuchService.TAG, "update " + r.version + " failed: " + e.getMessage());
-                // A wrong digest or key is worth knowing about; a network hiccup is not.
-                if (String.valueOf(e.getMessage()).contains("digest") || String.valueOf(e.getMessage()).contains("key")) {
+                if (e.getMessage() != null && e.getMessage().contains(OTHER_KEY_MESSAGE)) {
+                    // This copy was signed elsewhere (a fork's build, a build of one's own): Android installs nothing
+                    // over it, whatever is tried. Not a fault to report; remembered, so the release is not fetched
+                    // again, and the status screen says how to move to it (LUCH-1L).
+                    app.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putString(OTHER_KEY, r.version).apply();
+                } else if (String.valueOf(e.getMessage()).contains("digest")) {
+                    // A download that is not the release published: worth knowing about; a network hiccup is not.
                     Reports.error(app, "update " + r.version + ": " + e.getMessage(), null, null);
                 }
                 markReopen(app, false);
@@ -397,7 +410,7 @@ final class Updater {
         File apk = download(context, r);
         if (!sameSigner(context, apk)) {
             apk.delete();
-            throw new IOException("the release APK is signed with another key");
+            throw new IOException(OTHER_KEY_MESSAGE);
         }
         install(context, apk, byUser);
     }
