@@ -62,7 +62,9 @@ sides together.
 
 ## Build and test
 
-- JDK 17 or 21 (Android Studio's `jbr` works). Gradle 8.9 does not run on newer JDKs.
+- Any JDK runs `./gradlew`: Gradle itself, javac and the tests run on JDK 17 (`gradle/gradle-daemon-jvm.properties`,
+  the `java.toolchain` in `app/build.gradle`). A JDK 17 on the machine is used (CI and F-Droid have one); without one
+  Gradle downloads Temurin 17 once into `~/.gradle/jdks`. `./gradlew updateDaemonJvm --jvm-version 17` renews the links.
 - Three builds (product flavors): `github` updates itself from GitHub releases, `fdroid` and `play` never do
   (`BuildConfig.SELF_UPDATE`; the install permissions are only in `src/github`). See [docs/updates.md](docs/updates.md).
 - `cd android && ./gradlew assembleFdroidRelease`: unsigned, as F-Droid builds it; `assembleGithubRelease

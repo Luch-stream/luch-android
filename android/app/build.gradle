@@ -110,6 +110,16 @@ android {
     }
 }
 
+// javac, jlink (the JDK image of android.jar) and the JVM tests run on JDK 17 whatever JDK runs Gradle: a newer
+// default JDK (27 from Homebrew) fails in JdkImageTransform, and the same javac everywhere keeps the F-Droid build
+// reproducible. A JDK 17 on the machine is used as it is (F-Droid's build server has one); settings.gradle lets
+// Gradle download one otherwise.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
 dependencies {
     // The media player (PROTOCOL.md 4b): HLS with fMP4 and separate audio, DASH, Smooth Streaming and the rest that
     // Android's MediaPlayer cannot play. 1.8 is the last Media3 that still runs on Android 5.0 (minSdk 21).

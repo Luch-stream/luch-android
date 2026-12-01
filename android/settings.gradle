@@ -5,6 +5,11 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+// The Java toolchain the app compiles with (app/build.gradle): a JDK 17 found on the machine, or, when there is none,
+// one Gradle downloads once (foojay.io) into ~/.gradle/jdks.
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '0.10.0'
+}
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
