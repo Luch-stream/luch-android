@@ -135,6 +135,11 @@ final class Gate {
         return Verdict.PROMPT;
     }
 
+    /** Whether a prompt is up now ("busy" then means another sender is being asked about, not too many lately). */
+    synchronized boolean prompting() {
+        return prompting;
+    }
+
     /** The prompt that {@link #check} allowed is gone (answered, closed or timed out). */
     synchronized void promptEnded() {
         prompting = false;
@@ -196,10 +201,12 @@ final class Gate {
     }
 
     /**
-     * The person at the TV lets {@code b} ask again: its refusals are forgotten, for its address and its key and for
-     * whatever else was refused last from that address or with that key.
+     * The person at the TV lets {@code b} ask again, now: its refusals are forgotten, for its address and its key and
+     * for whatever else was refused last from that address or with that key, and the count of recent prompts starts
+     * over (else its next request may only hear "busy" for minutes after the refusals that led here).
      */
     synchronized void unblock(Blocked b) {
+        prompts.clear();
         strikes.keySet().removeAll(keys(b.fp, b.address));
         for (Iterator<Strikes> i = strikes.values().iterator(); i.hasNext(); ) {
             Strikes s = i.next();

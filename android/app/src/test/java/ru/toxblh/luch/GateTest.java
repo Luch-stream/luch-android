@@ -146,6 +146,22 @@ public class GateTest {
         assertEquals(Gate.Verdict.PROMPT, ask("cc", "192.168.1.20"));
     }
 
+    /** The refusals that led to a ban also filled the prompt budget: Unblock lets the next request be asked now. */
+    @Test
+    public void anUnblockedSenderIsAskedAtOnceDespiteRecentPrompts() {
+        for (int i = 0; i < Gate.STRIKES; i++) {
+            assertEquals(Gate.Verdict.PROMPT, ask(null, "192.168.1.40"));
+            gate.strike(null, "192.168.1.40", "Old laptop");
+        }
+        for (int i = Gate.STRIKES; i < Gate.PROMPTS; i++) assertEquals(Gate.Verdict.PROMPT, ask("k" + i, "192.168.1." + i));
+        assertEquals("the budget is spent", Gate.Verdict.BUSY, ask("other", "192.168.1.99"));
+        assertEquals(Gate.Verdict.BANNED, ask(null, "192.168.1.40"));
+        gate.unblock(gate.blocked().get(0));
+        assertFalse(gate.prompting());
+        assertEquals(Gate.Verdict.PROMPT, gate.check(null, "192.168.1.40"));
+        assertTrue(gate.prompting());
+    }
+
     @Test
     public void anOlderSendersBanIsListedByAddress() {
         for (int i = 0; i < Gate.STRIKES; i++) gate.strike(null, "192.168.1.40", "Old laptop");

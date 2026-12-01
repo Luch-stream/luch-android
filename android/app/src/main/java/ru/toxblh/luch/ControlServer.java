@@ -781,12 +781,14 @@ final class ControlServer {
         Gate.Verdict v = g.check(null, address);
         if (v != Gate.Verdict.PROMPT) {
             long wait = g.retryMs(null, address);
+            boolean other = g.prompting();
             Log.i(LuchService.TAG, "older sender " + name + " " + address + " not asked: " + v);
             WRITER.execute(() -> {
                 try {
                     send(out, new JSONObject().put("t", "error").put("code", "not_allowed")
                             .put("detail", v == Gate.Verdict.BANNED ? bannedDetail(wait)
-                                    : "the TV is asking about someone else; try again in " + (wait + 999) / 1000 + " s"));
+                                    : (other ? "the TV is asking about someone else" : "too many requests lately")
+                                            + "; try again in " + (wait + 999) / 1000 + " s"));
                 } catch (IOException | JSONException ignored) {
                 }
                 closeQuietly(s);
