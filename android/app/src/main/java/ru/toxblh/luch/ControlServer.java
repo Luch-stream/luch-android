@@ -36,8 +36,6 @@ final class ControlServer {
     static final int TLS_PORT = 47802;
     /** How long the TV asks "allow?", and how long the person has to type the code on the sender. */
     static final long ASK_MS = 60_000, CODE_MS = 120_000;
-    /** When a sender last said anything on its control connection (a pong counts): a still screen sends no picture, but the sender is there. */
-    static volatile long heardAt;
     /** What anyone may send before being let in. */
     private static final java.util.List<String> FREE = java.util.Arrays.asList("hello", "ping", "pong", "bye", "error");
     /** Who is asked about a "direct" request on the TV (PROTOCOL.md 4m). */
@@ -219,14 +217,8 @@ final class ControlServer {
             s.setSoTimeout(PING_MS);
             BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
             OutputStream out = s.getOutputStream();
-            // Callers may be on the main thread (the screen closing): the write goes to a thread of its own.
-            control = msg -> WRITER.execute(() -> {
-                try {
-                    send(out, msg);
-                } catch (IOException ignored) {
-                    // the connection is going; its reader ends the session
-                }
-            });
+            Conn conn = new Conn(out);
+            control = conn;
             long lastHeard = System.currentTimeMillis();
             int pings = 0;
             while (running) {
@@ -240,7 +232,7 @@ final class ControlServer {
                 }
                 if (line == null) break;
                 lastHeard = System.currentTimeMillis();
-                heardAt = android.os.SystemClock.uptimeMillis();
+                conn.heard();
                 if (line.isEmpty()) continue;
                 JSONObject msg;
                 try {
@@ -1175,6 +1167,37 @@ final class ControlServer {
         try {
             c.send(new JSONObject().put("t", "stop").put("by", "receiver").put("reason", "replaced"));
         } catch (JSONException ignored) {
+        }
+    }
+
+    /** One connection's way back to its sender, and when that sender last said anything on it. */
+    private static final class Conn implements MirrorSession.Control {
+        private final OutputStream out;
+        private volatile long heardAt = android.os.SystemClock.uptimeMillis();
+
+        Conn(OutputStream out) {
+            this.out = out;
+        }
+
+        /** Callers may be on the main thread (the screen closing): the write goes to a thread of its own. */
+        @Override
+        public void send(JSONObject msg) {
+            WRITER.execute(() -> {
+                try {
+                    ControlServer.send(out, msg);
+                } catch (IOException ignored) {
+                    // the connection is going; its reader ends the session
+                }
+            });
+        }
+
+        @Override
+        public long heardAt() {
+            return heardAt;
+        }
+
+        void heard() {
+            heardAt = android.os.SystemClock.uptimeMillis();
         }
     }
 

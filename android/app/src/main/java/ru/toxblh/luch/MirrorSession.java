@@ -51,6 +51,14 @@ import ru.toxblh.luch.sync.Wire;
 final class MirrorSession {
     interface Control {
         void send(JSONObject msg);
+
+        /**
+         * When the sender last said anything on this connection (SystemClock.uptimeMillis(), a pong counts), 0 when
+         * that is not known: a still screen sends no picture, but its sender is still there.
+         */
+        default long heardAt() {
+            return 0;
+        }
     }
 
     /** The sender's app name from its hello; a phone running Luch is shown without its own black bars by default. */
@@ -61,8 +69,8 @@ final class MirrorSession {
     private static final int KIND_VIDEO = 1, KIND_AUDIO = 2;
     private static final int FLAG_IDR = 1, FLAG_CONFIG = 2, FLAG_PARITY = 4;
     private static final int MAX_SHARDS = 4096;
-    /** No packet at all for this long ends the session (the sender is gone). */
-    private static final long SILENCE_MS = 15_000;
+    /** No packet for this long, and nothing on the session's control connection either, ends the session (senderGone). */
+    static final long SILENCE_MS = 15_000;
     /** A quiet video this long: a key frame is asked for now and then (a still screen may give one), the last picture stays. */
     private static final long STILL_MS = 3_000;
     private long stillAskedAt;
@@ -396,6 +404,14 @@ final class MirrorSession {
     /** Ways the receiver ends a session itself, sent as the {@code reason} of its stop. */
     static final String BY_BACK = "back", SCREEN_CLOSED = "screen_closed";
 
+    /**
+     * Whether the session's sender is gone: no packet for SILENCE_MS and nothing on its own control connection either.
+     * A still screen sends no picture for a long time; another sender's talk says nothing about this one.
+     */
+    static boolean senderGone(long now, long lastPacket, Control control) {
+        return now - lastPacket > SILENCE_MS && now - control.heardAt() > SILENCE_MS;
+    }
+
     /** The person (Back) or the system (Home, another app, the screen going off) closed the picture. */
     void stopByReceiver(String reason) {
         end(reason);
@@ -531,8 +547,7 @@ final class MirrorSession {
                     videoSocket.receive(p);
                 } catch (SocketTimeoutException quiet) {
                     long now = SystemClock.uptimeMillis();
-                    // a still screen sends no picture for a long time; the sender is gone only when its control connection is silent too
-                    if (now - lastPacket > SILENCE_MS && now - ControlServer.heardAt > SILENCE_MS) throw new IOException("no video");
+                    if (senderGone(now, lastPacket, control)) throw new IOException("no video");
                     if (now - lastPacket > STILL_MS && now - stillAskedAt > STILL_MS) {
                         stillAskedAt = now;
                         askKeyframe();
