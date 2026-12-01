@@ -195,6 +195,8 @@ final class ControlServer {
         // This connection paired just now: its code on the TV was the person's yes to a "direct" request too.
         boolean freshPair = false;
         java.util.concurrent.atomic.AtomicReference<DirectAsk> askingDirect = new java.util.concurrent.atomic.AtomicReference<>();
+        // The TV's question whether this connection's show may take the screen from another computer's, while it is up.
+        java.util.concurrent.atomic.AtomicReference<TakeoverAsk> askingTakeover = new java.util.concurrent.atomic.AtomicReference<>();
         MirrorSession.Control control = null;
         // Let in: paired (TLS), or allowed on the TV for this connection (plain). Set from the prompt's thread.
         java.util.concurrent.atomic.AtomicBoolean allowed = new java.util.concurrent.atomic.AtomicBoolean();
@@ -365,7 +367,7 @@ final class ControlServer {
                         final boolean sec = secure;
                         final String app = peerApp, name = peerName;
                         final boolean input = peerInput;
-                        takeScreen(out, control, name, "start", msg,
+                        takeScreen(out, control, askingTakeover, name, "start", msg,
                                 m -> startSession(sock, out, c, sec, app, input, name, m));
                         break;
                     }
@@ -375,7 +377,7 @@ final class ControlServer {
                             break;
                         }
                         final MirrorSession.Control c = control;
-                        takeScreen(out, control, peerName, "photo", msg, m -> showPhotos(out, c, address, m));
+                        takeScreen(out, control, askingTakeover, peerName, "photo", msg, m -> showPhotos(out, c, address, m));
                         break;
                     }
                     case "media": {
@@ -385,7 +387,7 @@ final class ControlServer {
                         }
                         final MirrorSession.Control c = control;
                         final String name = peerName;
-                        takeScreen(out, control, peerName, "media", msg, m -> playMedia(out, c, address, name, m));
+                        takeScreen(out, control, askingTakeover, peerName, "media", msg, m -> playMedia(out, c, address, name, m));
                         break;
                     }
                     case "media_cmd":
@@ -429,7 +431,7 @@ final class ControlServer {
                             break;
                         }
                         final MirrorSession.Control c = control;
-                        takeScreen(out, control, peerName, "doc", msg, m -> showDoc(out, c, address, m));
+                        takeScreen(out, control, askingTakeover, peerName, "doc", msg, m -> showDoc(out, c, address, m));
                         break;
                     }
                     case "doc_page":
@@ -527,6 +529,10 @@ final class ControlServer {
                         }
                         String fpHex = Pairing.hex(fp);
                         String no = DIRECT_ASKS.take(fpHex, address);
+                        if (no == null && !gate(context).takeCard()) {
+                            DIRECT_ASKS.answered(fpHex, address, false);   // the card is another question's
+                            no = "busy";
+                        }
                         if (no != null) {
                             send(out, Direct.error(no, "busy".equals(no) ? "the TV is asking about another one"
                                     : "refused on the TV a moment ago"));
@@ -548,12 +554,14 @@ final class ControlServer {
             Log.i(LuchService.TAG, "connection " + address + " ended: " + e);
         } finally {
             PairPrompt left = asking.getAndSet(null);
-            if (left != null) {
-                left.dismiss();   // the sender left while the TV was asking about it
+            if (left != null) {   // the sender left while the TV was asking about it
                 gate(context).promptEnded();
+                left.dismiss();
             }
             DirectAsk unanswered = askingDirect.getAndSet(null);
             if (unanswered != null) unanswered.end(false, null);   // the sender left while the TV was asking
+            TakeoverAsk takeover = askingTakeover.getAndSet(null);
+            if (takeover != null) takeover.end();   // the same: its card goes, nobody is told
             if (overGroup != null) overGroup.left();
             open.remove(s);
             closeQuietly(s);
@@ -827,8 +835,8 @@ final class ControlServer {
                 main.removeCallbacks(timeout);
                 PairPrompt p = asking.getAndSet(null);
                 if (p == null) return;
+                g.promptEnded();   // first: whoever sees the card gone may ask at once
                 p.dismiss();
-                g.promptEnded();
             }
 
             private void refuseOld(String why) {
@@ -900,9 +908,10 @@ final class ControlServer {
             if (!ended.compareAndSet(false, true)) return false;
             main.removeCallbacks(this);
             holder.compareAndSet(this, null);
+            gate(context).promptEnded();   // first: whoever sees the card gone may ask at once
+            DIRECT_ASKS.answered(fp, address, deny);
             PairPrompt p = prompt;
             if (p != null) p.dismiss();
-            DIRECT_ASKS.answered(fp, address, deny);
             if (denied != null) reply.send(Direct.error("denied", denied));
             return true;
         }
@@ -1108,7 +1117,8 @@ final class ControlServer {
      * on (the old one ends: the same person wants something else shown). Another computer's show is on: the TV asks
      * whether to let this one take over; Deny, Back or no answer is "busy", as before.
      */
-    private void takeScreen(OutputStream out, MirrorSession.Control control, String name, String what, JSONObject msg,
+    private void takeScreen(OutputStream out, MirrorSession.Control control,
+            java.util.concurrent.atomic.AtomicReference<TakeoverAsk> asking, String name, String what, JSONObject msg,
             Show show) throws IOException, JSONException {
         MirrorSession.Control shown = onScreen();
         if (shown == null || sameSender(shown, control)) {
@@ -1118,45 +1128,91 @@ final class ControlServer {
             show.run(msg);
             return;
         }
-        java.util.concurrent.atomic.AtomicReference<PairPrompt> card = new java.util.concurrent.atomic.AtomicReference<>();
-        Runnable timeout = () -> {
-            PairPrompt p = card.get();
-            if (p != null) p.pressBack();
-        };
-        card.set(PairPrompt.ask(context, name, context.getString(R.string.takeover_ask, name), new PairPrompt.Answer() {
-            @Override
-            public void allow() {
-                main.removeCallbacks(timeout);
-                new Thread(() -> {
-                    try {
-                        clearScreen();
-                        show.run(msg);
-                    } catch (IOException | JSONException ignored) {
-                        // the connection went while the TV was asking
-                    }
-                }, "luch-takeover").start();
-            }
+        if (asking.get() != null || !gate(context).takeCard()) {
+            // One question on the TV at a time (PROTOCOL.md 3a, 4): a pairing or another question has the card.
+            send(out, new JSONObject().put("t", "error").put("code", "busy").put("for", what)
+                    .put("detail", "the TV is asking something else; try again in a moment"));
+            return;
+        }
+        TakeoverAsk ask = new TakeoverAsk(out, what, msg, show, asking);
+        asking.set(ask);
+        ask.show(name);
+    }
 
-            @Override
-            public void deny() {
-                busy();
-            }
+    /**
+     * One "may this computer's show take the screen?" question: Allow, Deny, Back, no answer in ASK_MS or its sender
+     * leaving, answered once; it holds the TV's one card (Gate) until then.
+     */
+    private final class TakeoverAsk implements PairPrompt.Answer, Runnable {
+        private final OutputStream out;
+        private final String what;
+        private final JSONObject msg;
+        private final Show show;
+        private final java.util.concurrent.atomic.AtomicReference<TakeoverAsk> holder;
+        private final java.util.concurrent.atomic.AtomicBoolean ended = new java.util.concurrent.atomic.AtomicBoolean();
+        private volatile PairPrompt prompt;
 
-            @Override
-            public void close() {
-                busy();
-            }
+        TakeoverAsk(OutputStream out, String what, JSONObject msg, Show show,
+                java.util.concurrent.atomic.AtomicReference<TakeoverAsk> holder) {
+            this.out = out;
+            this.what = what;
+            this.msg = msg;
+            this.show = show;
+            this.holder = holder;
+        }
 
-            private void busy() {
-                main.removeCallbacks(timeout);
+        void show(String name) {
+            prompt = PairPrompt.ask(context, name, context.getString(R.string.takeover_ask, name), this);
+            main.postDelayed(this, ASK_MS);
+        }
+
+        @Override
+        public void allow() {
+            if (!end()) return;
+            new Thread(() -> {
                 try {
-                    send(out, new JSONObject().put("t", "error").put("code", "busy").put("for", what)
-                            .put("detail", "refused on the TV"));
+                    clearScreen();
+                    show.run(msg);
                 } catch (IOException | JSONException ignored) {
+                    // the connection went while the TV was asking
                 }
+            }, "luch-takeover").start();
+        }
+
+        @Override
+        public void deny() {
+            if (end()) busy("refused on the TV");
+        }
+
+        @Override
+        public void close() {
+            if (end()) busy("refused on the TV");
+        }
+
+        /** Nobody answered. */
+        @Override
+        public void run() {
+            if (end()) busy("nobody answered on the TV");
+        }
+
+        /** Takes the card down and gives it back; false when it had ended already. */
+        boolean end() {
+            if (!ended.compareAndSet(false, true)) return false;
+            main.removeCallbacks(this);
+            holder.compareAndSet(this, null);
+            gate(context).promptEnded();   // first: whoever sees the card gone may ask at once
+            PairPrompt p = prompt;
+            if (p != null) p.dismiss();
+            return true;
+        }
+
+        private void busy(String why) {
+            try {
+                send(out, new JSONObject().put("t", "error").put("code", "busy").put("for", what).put("detail", why));
+            } catch (IOException | JSONException ignored) {
+                // the sender is gone
             }
-        }));
-        main.postDelayed(timeout, ASK_MS);   // no answer: busy, and the card goes
+        }
     }
 
     /** Ends what is on the screen to make room; a show of another connection is told it was replaced. */

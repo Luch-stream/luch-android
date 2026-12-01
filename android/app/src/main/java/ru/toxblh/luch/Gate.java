@@ -140,6 +140,17 @@ final class Gate {
         return prompting;
     }
 
+    /**
+     * Another question for the TV's one card (a show taking the screen, a "direct" request): true when it may be shown
+     * now, and {@link #promptEnded} must follow; false while another prompt or question is up. Not counted against
+     * PROMPTS: only senders already let in ask these.
+     */
+    synchronized boolean takeCard() {
+        if (prompting) return false;
+        prompting = true;
+        return true;
+    }
+
     /** The prompt that {@link #check} allowed is gone (answered, closed or timed out). */
     synchronized void promptEnded() {
         prompting = false;

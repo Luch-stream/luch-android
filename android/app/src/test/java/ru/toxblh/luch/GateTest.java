@@ -82,6 +82,23 @@ public class GateTest {
                 ask("aa", "192.168.1.20"));
     }
 
+    /** A takeover or "direct" question and a pairing prompt share the TV's one card. */
+    @Test
+    public void otherQuestionsShareTheOneCard() {
+        assertTrue(gate.takeCard());
+        assertFalse("a second question waits", gate.takeCard());
+        assertEquals("so does a pairing", Gate.Verdict.BUSY, gate.check("aa", "192.168.1.20"));
+        gate.promptEnded();
+        assertEquals(Gate.Verdict.PROMPT, gate.check("aa", "192.168.1.20"));
+        assertFalse("a pairing prompt holds the card too", gate.takeCard());
+        gate.promptEnded();
+        for (int i = 0; i < Gate.PROMPTS + 1; i++) {
+            assertTrue("not counted against the prompt budget", gate.takeCard());
+            gate.promptEnded();
+        }
+        assertEquals(Gate.Verdict.PROMPT, ask("aa", "192.168.1.20"));
+    }
+
     @Test
     public void threeRefusalsBanForAnHour() {
         for (int i = 0; i < 2; i++) {

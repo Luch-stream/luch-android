@@ -337,7 +337,9 @@ one and mirrors on another). That computer wants something else shown, so the ol
 another of its connections gets `{"t":"stop","by":"receiver","reason":"replaced"}`. The same connection's same kind
 (another quality of a video, the screen switched within a session) replaces itself as before. From another computer
 the TV asks its person (the card of section 3a, with its own question); Allow ends what is shown, with that stop to
-its sender, and lets the new one in; Deny, Back or no answer is `{"t":"error","code":"busy","for":"<t>"}`.
+its sender, and lets the new one in; Deny, Back or no answer is `{"t":"error","code":"busy","for":"<t>"}`. The TV asks
+one thing at a time: while a pairing (3a) or another question is up the request is `busy` at once, with nothing shown,
+and a question goes away when its sender disconnects.
 
 ## 4a. Photos
 
@@ -787,8 +789,9 @@ receiver → {"t":"direct","ssid":"DIRECT-xy-Luch-abcd","pass":"<8..63 chars>","
 
    `denied`: Deny or Back on the TV, or the same sender (key or Bluetooth device) was denied in the last 10 minutes.
    `no_p2p`: no Wi-Fi Direct, Android before 10, Wi-Fi off, the group could not be made, or the permission is missing
-   (the detail says which). `not_allowed`: not over TLS. `busy`: the TV is asking about another sender's request, or
-   Wi-Fi Direct is busy with something else. `timeout`: nobody answered in 60 s, or the group did not come up in 20 s.
+   (the detail says which). `not_allowed`: not over TLS. `busy`: the TV is asking about another sender's request
+   or anything else (a pairing, a takeover), or Wi-Fi Direct is busy with something else. `timeout`: nobody answered
+   in 60 s, or the group did not come up in 20 s.
    The welcome lists `"direct"` in `modes` only when the receiver can make a group; a request also works over TLS on
    the LAN. An older receiver answers `unknown` (section 3).
 5. **The group.** Made on demand with a fresh random name (`DIRECT-xy-Luch-abcd`) and passphrase (16 letters and

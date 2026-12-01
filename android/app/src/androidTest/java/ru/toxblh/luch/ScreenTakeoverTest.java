@@ -4,6 +4,7 @@ package ru.toxblh.luch;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.app.Instrumentation;
@@ -123,6 +124,45 @@ public class ScreenTakeoverTest {
         until(caster, "media_ready", 10_000);
         assertEquals("replaced", until(mirroring, "stop", 5_000).optString("reason"));
         assertNotNull(MediaCast.current);
+    }
+
+    /**
+     * One question on the TV at a time: a second computer asking while the first one's question is up is told busy at
+     * once and the card stays the first one's; the question goes when its sender leaves, and the card is free again.
+     */
+    @Test
+    public void oneQuestionAtATimeAndItGoesWithItsSender() throws Exception {
+        caster = TestSender.connect(10_000);
+        caster.id = "another-laptop";
+        caster.name = "Bedroom laptop";
+        caster.hello("media");
+        caster.send(media());
+        waitFor(() -> PairPrompt.current != null, 5_000, "the TV did not ask");
+        PairPrompt first = PairPrompt.current;
+
+        TestSender third = TestSender.connect(10_000);
+        try {
+            third.id = "third-laptop";
+            third.name = "Kitchen laptop";
+            third.hello("media");
+            third.send(media());
+            JSONObject busy = until(third, "error", 5_000);
+            assertEquals("busy", busy.optString("code"));
+            assertTrue(first == PairPrompt.current);
+
+            caster.close();
+            caster = null;
+            waitFor(() -> PairPrompt.current == null, 5_000, "the question stayed after its sender left");
+
+            third.send(media());
+            waitFor(() -> PairPrompt.current != null && PairPrompt.current.asking(), 5_000, "the card was not free");
+            assertEquals("Kitchen laptop", PairPrompt.current.name());
+            PairPrompt.current.pressDeny();
+            assertEquals("busy", until(third, "error", 5_000).optString("code"));
+        } finally {
+            third.close();
+        }
+        assertNotNull("the mirroring goes on", MirrorSession.current);
     }
 
     interface Check {
