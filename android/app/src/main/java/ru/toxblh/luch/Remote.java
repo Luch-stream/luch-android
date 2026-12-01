@@ -85,7 +85,7 @@ final class Remote {
     /** {"level","muted"}, or null when apps may not set the volume here. */
     static JSONObject volume(Context c) {
         AudioManager am = (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
-        if (am == null || (android.os.Build.VERSION.SDK_INT >= 21 && am.isVolumeFixed())) return null;
+        if (am == null || am.isVolumeFixed()) return null;
         int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
         boolean muted = android.os.Build.VERSION.SDK_INT >= 23 && am.isStreamMute(AudioManager.STREAM_MUSIC);
         try {

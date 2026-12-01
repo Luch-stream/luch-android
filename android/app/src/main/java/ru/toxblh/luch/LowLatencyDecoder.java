@@ -82,7 +82,9 @@ final class LowLatencyDecoder {
             Log.w(LuchService.TAG, "create " + name, e);
             return null;
         }
-        boolean qualcomm = name.toLowerCase().contains("qcom") || name.toLowerCase().contains("qti");
+        // Locale.ROOT: in Turkish "QTI" would lower to "qtı" and a Qualcomm decoder would go unrecognised.
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        boolean qualcomm = lower.contains("qcom") || lower.contains("qti");
 
         // The full list, in the order they are given up: vendor keys first, then the generic ones.
         List<String> keys = new ArrayList<>();

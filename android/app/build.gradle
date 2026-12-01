@@ -98,6 +98,13 @@ android {
         }
     }
 
+    // The language is chosen in the app (Lang), not only by the system: an app bundle must keep every language.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+
     // F-Droid reproducible builds: no build-time stamps or dependency metadata blobs in the APK.
     dependenciesInfo {
         includeInApk = false
