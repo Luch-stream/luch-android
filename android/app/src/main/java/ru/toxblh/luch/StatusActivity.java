@@ -213,6 +213,7 @@ public class StatusActivity extends Activity {
             return;
         }
         if (!tvMode) header();
+        pairCard();
         boolean sending = Sender.active();
         if (live != null) tab = 0;
         else if (sending) tab = 1;
@@ -280,6 +281,39 @@ public class StatusActivity extends Activity {
             });
         }
         syncBack();
+    }
+
+    /**
+     * A sender the device does not know yet is asking to pair: the same card as over other apps, on the app's own screen
+     * (where a TV without the "display over other apps" permission has nowhere else to show the code).
+     */
+    private void pairCard() {
+        PairPrompt p = PairPrompt.current;
+        if (p == null || getIntent().getBooleanExtra("demo", false)) return;
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, getString(R.string.pair_title, p.name()), tvMode ? 22 : 18, Ui.TEXT, true));
+        card.addView(Ui.text(this, p.bodyText(), tvMode ? 18 : 15, Ui.MUTED, false), Ui.below(this, 6));
+        String code = p.codeSpaced();
+        if (code != null) {
+            TextView digits = Ui.text(this, code, tvMode ? 56 : 40, Ui.AMBER, true);
+            digits.setLetterSpacing(0.15f);
+            card.addView(digits, Ui.below(this, 8));
+        }
+        LinearLayout buttons = new LinearLayout(this);
+        Button deny = Ui.button(this, getString(R.string.pair_deny), false, v -> p.pressDeny());
+        if (p.asking()) {
+            Button allow = Ui.button(this, getString(R.string.pair_allow), true, v -> p.pressAllow());
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(48), 1);
+            bp.rightMargin = dp(8);
+            buttons.addView(allow, bp);
+            card.addView(buttons, Ui.below(this, 14));
+            buttons.addView(deny, new LinearLayout.LayoutParams(0, dp(48), 1));
+            allow.post(allow::requestFocus);
+        } else {
+            buttons.addView(deny, new LinearLayout.LayoutParams(0, dp(48), 1));
+            card.addView(buttons, Ui.below(this, 14));
+        }
+        root.addView(card, Ui.below(this, 12));
     }
 
     // ---- the two modes: receive and send ---------------------------------------------------------------------

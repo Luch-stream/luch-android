@@ -81,6 +81,7 @@ final class PairPrompt {
         PairPrompt p = new PairPrompt(context, name, unencrypted, code, answer);
         onMain(p::attach);
         current = p;
+        Luch.notifyListeners();
         return p;
     }
 
@@ -90,6 +91,7 @@ final class PairPrompt {
         p.question = question;
         onMain(p::attach);
         current = p;
+        Luch.notifyListeners();
         return p;
     }
 
@@ -98,15 +100,33 @@ final class PairPrompt {
         code = c;
         answered = false;
         onMain(this::render);
+        Luch.notifyListeners();
     }
 
     void dismiss() {
         if (current == this) current = null;
         onMain(this::detach);
+        Luch.notifyListeners();
     }
 
     String code() {
         return code;
+    }
+
+    /** The sentence the card (or the app's own screen) shows above the buttons and the code. */
+    String bodyText() {
+        return question != null ? question : context.getString(unencrypted ? R.string.pair_unencrypted
+                : code == null ? R.string.pair_ask : R.string.pair_type_code, name);
+    }
+
+    /** The code as "123 456", or null while it still asks "allow?". */
+    String codeSpaced() {
+        return code == null ? null : code.substring(0, 3) + " " + code.substring(3);
+    }
+
+    /** Whether the answer is already given (the app's own screen then stops showing the buttons). */
+    boolean answered() {
+        return answered;
     }
 
     /** Whether it is waiting for allow / deny rather than showing a code. */
@@ -205,10 +225,9 @@ final class PairPrompt {
             return;
         }
         boolean asking = code == null;
-        body.setText(question != null ? question : context.getString(unencrypted ? R.string.pair_unencrypted
-                : asking ? R.string.pair_ask : R.string.pair_type_code, name));
+        body.setText(bodyText());
         digits.setVisibility(asking ? View.GONE : View.VISIBLE);
-        if (!asking) digits.setText(code.substring(0, 3) + " " + code.substring(3));
+        if (!asking) digits.setText(codeSpaced());
         allowButton.setVisibility(asking ? View.VISIBLE : View.GONE);
         // An older sender gets in on "allow" alone: there the safe button is the one under the cursor.
         (asking && !unencrypted ? allowButton : denyButton).requestFocus();
@@ -270,6 +289,16 @@ final class PairPrompt {
                 .setContentTitle(context.getString(R.string.pair_title, name))
                 .setContentText(text)
                 .setDeleteIntent(answerIntent("close", 3));
+        // Without "display over other apps" a TV shows no notification on top of anything: bring the app's own screen up
+        // instead (full-screen intent, or straight away where Android lets a background app do it); it shows the same card.
+        Intent open = new Intent(context, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        b.setFullScreenIntent(PendingIntent.getActivity(context, 9, open, PendingIntent.FLAG_IMMUTABLE
+                | PendingIntent.FLAG_UPDATE_CURRENT), true);
+        try {
+            context.startActivity(open);
+        } catch (RuntimeException ignored) {   // a background app may not start it; the notification is still there
+        }
         if (asking) b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_allow),
                 answerIntent("allow", 1)).build());
         b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_deny),
