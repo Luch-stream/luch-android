@@ -124,6 +124,24 @@ public class PairingFlowTest {
         assertNull("no prompt for a paired sender", PairPrompt.current);
     }
 
+    /** A paired sender that lost its pin says "pair":true: it is shown the code again, not let in unpinned. */
+    @Test
+    public void aPairedSenderWithoutItsPinPairsAgain() throws Exception {
+        TestSender a = sender(A, "Linux Laptop");
+        pair(a);
+        a.close();
+
+        TestSender again = sender(A, "Linux Laptop");
+        JSONObject first = again.helloOnly(true, "mirror");
+        assertEquals("pair: " + first, "pair", first.getString("t"));
+        assertEquals("code", first.getString("step"));
+        assertEquals("paired", again.typeCode(prompt().code()).getString("t"));
+        assertEquals("welcome", again.next(5_000).getString("t"));
+        noPrompt();
+        assertEquals(1, gate.paired().size());
+        assertEquals("welcome", sender(A, "Linux Laptop").helloOnly("mirror").getString("t"));
+    }
+
     /** The receiver pins keys, not ids: another key that says it is the paired sender is a stranger. */
     @Test
     public void anotherKeyWithAPairedIdIsAStranger() throws Exception {

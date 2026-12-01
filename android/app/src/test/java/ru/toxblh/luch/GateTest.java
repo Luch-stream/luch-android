@@ -54,6 +54,34 @@ public class GateTest {
         assertEquals(Gate.Verdict.PROMPT, ask("bb", "192.168.1.30"));
     }
 
+    /** "pair":true in the hello (the sender lost its pin): a paired key is asked about again and pairs anew. */
+    @Test
+    public void aPairedSenderThatAsksToPairAgainIsAskedAbout() {
+        gate.pair("aa", "laptop", "Linux Laptop");
+        assertEquals(Gate.Verdict.PROMPT, gate.check("aa", "192.168.1.20", true));
+        assertEquals("one question at a time, as for a stranger", Gate.Verdict.BUSY,
+                gate.check("aa", "192.168.1.20", true));
+        gate.promptEnded();
+        assertTrue("its pairing stays until the code is right", gate.isPaired("aa"));
+        assertEquals(Gate.Verdict.PAIRED, ask("aa", "192.168.1.20"));
+
+        now += 1_000;
+        gate.pair("aa", "laptop", "Linux Laptop (new)");
+        assertEquals("replaced, not added", 1, gate.paired().size());
+        assertEquals("Linux Laptop (new)", gate.paired().get(0).name);
+        assertEquals(now, gate.paired().get(0).pairedAt);
+        assertEquals(Gate.Verdict.PAIRED, ask("aa", "192.168.1.20"));
+    }
+
+    @Test
+    public void pairingAgainHasTheLimitsOfAStranger() {
+        gate.pair("aa", "laptop", "Linux Laptop");
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        assertEquals(Gate.Verdict.BANNED, gate.check("aa", "192.168.1.20", true));
+        assertEquals("a plain connection of the paired key still goes in", Gate.Verdict.PAIRED,
+                ask("aa", "192.168.1.20"));
+    }
+
     @Test
     public void threeRefusalsBanForAnHour() {
         for (int i = 0; i < 2; i++) {

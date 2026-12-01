@@ -223,7 +223,8 @@ code) count against the key and against the address: after 3 within an hour, bot
 its name and address, with Unblock: that forgets the refusals of that address and key, and the next request is asked
 about as usual. One prompt at a time, and at most 5 in 10 minutes from all senders together (`busy`). At most 20
 senders are paired; the least recently used one goes. A sender pairing again under its `id` with a new key replaces
-its old key.
+its old key. A paired sender whose hello says `"pair":true` (it has lost its pin) is asked about and shown a code like
+a new one, under the same limits; its pairing stays until the right code renews it.
 
 **Home and guest.** At home (the default) pairings stay. In guest mode they last one TV session: they are
 forgotten when the TV goes to standby, and 24 hours after pairing in any case, so the next visit asks for the code

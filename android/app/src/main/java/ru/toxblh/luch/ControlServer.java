@@ -267,8 +267,10 @@ final class ControlServer {
                         peerApp = msg.optString("app");
                         peerInput = wants(msg, "input");
                         onlyReport = onlyReport(msg);
-                        boolean known = secure && gate(context).isPaired(Pairing.hex(fp));
-                        if (secure && !admit(s, in, out, fp, peerId, peerName, address)) return;
+                        // "pair": the sender has no pin for this TV (PROTOCOL.md 3a): it pairs again even if known.
+                        boolean pairAgain = msg.optBoolean("pair");
+                        boolean known = secure && !pairAgain && gate(context).isPaired(Pairing.hex(fp));
+                        if (secure && !admit(s, in, out, fp, peerId, peerName, address, pairAgain)) return;
                         freshPair = secure && !known;
                         JSONObject w = welcome(secure);
                         if (token != null) w.put("token", token);
@@ -598,10 +600,10 @@ final class ControlServer {
      * (and told why); the connection is then closed by the caller.
      */
     private boolean admit(Socket s, BufferedReader in, OutputStream out, byte[] fpBytes, String id, String name,
-            String address) throws IOException, JSONException {
+            String address, boolean pairAgain) throws IOException, JSONException {
         Gate g = gate(context);
         String fp = Pairing.hex(fpBytes);
-        Gate.Verdict v = g.check(fp, address);
+        Gate.Verdict v = g.check(fp, address, pairAgain);
         if (v == Gate.Verdict.PAIRED) return true;
         if (v != Gate.Verdict.PROMPT) {
             Log.i(LuchService.TAG, "pairing from " + address + " not asked: " + v);

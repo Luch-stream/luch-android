@@ -155,7 +155,7 @@ final class Link implements Closeable {
                     pairedNow = true;
                     break;
                 case "pair_refused":
-                    throw new Refused(m.optString("reason"), null, m.optInt("retry_s"));
+                    throw new Refused(m.optString("reason"), m.optString("detail", null), m.optInt("retry_s"));
                 case "error":
                     throw new Failure(m.optString("code"), m.optString("detail"));
                 default:

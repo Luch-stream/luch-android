@@ -109,9 +109,18 @@ final class Gate {
 
     /** What to do with a sender whose certificate has fingerprint {@code fp} (null: an older sender without TLS). */
     synchronized Verdict check(String fp, String address) {
+        return check(fp, address, false);
+    }
+
+    /**
+     * {@link #check(String, String)}; {@code pairAgain}: the sender's hello said {@code "pair":true} (it has no pin for
+     * this receiver, PROTOCOL.md 3a), so even a paired one is asked about and pairs again, under the same limits as a
+     * stranger. Its pairing stays meanwhile: {@link #pair} replaces it on the right code.
+     */
+    synchronized Verdict check(String fp, String address, boolean pairAgain) {
         long now = clock.now();
         expire(now);
-        Sender s = fp == null ? null : paired.get(fp);
+        Sender s = fp == null || pairAgain ? null : paired.get(fp);
         if (s != null) {
             s.usedAt = now;
             save();

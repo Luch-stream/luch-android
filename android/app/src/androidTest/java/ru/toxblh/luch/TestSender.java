@@ -200,10 +200,17 @@ final class TestSender {
 
     /** Says hello; returns the first answer (welcome, or pair / pair_refused for a sender that is not paired). */
     JSONObject helloOnly(String... want) throws Exception {
+        return helloOnly(false, want);
+    }
+
+    /** {@link #helloOnly(String...)}; {@code pair}: "pair":true, as a sender with no pin for this TV says it. */
+    JSONObject helloOnly(boolean pair, String... want) throws Exception {
         org.json.JSONArray w = new org.json.JSONArray();
         for (String x : want) w.put(x);
-        send(new JSONObject().put("t", "hello").put("v", ownFp == null ? 0 : 1).put("id", id).put("name", name)
-                .put("app", "test").put("want", w));
+        JSONObject hello = new JSONObject().put("t", "hello").put("v", ownFp == null ? 0 : 1).put("id", id)
+                .put("name", name).put("app", "test").put("want", w);
+        if (pair) hello.put("pair", true);
+        send(hello);
         return next(5_000);
     }
 
