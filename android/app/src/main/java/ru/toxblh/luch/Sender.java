@@ -34,6 +34,16 @@ import java.nio.ByteBuffer;
  * PROTOCOL.md section 4 describes. One session at a time; {@link #active()} also tells the receiving side to say "busy".
  */
 final class Sender {
+    /**
+     * Outcomes the person is told of and the code has nothing to fix: the receiver or its person said no (Refused, an
+     * error answer), or the network did not get there (the TV off, another network, a firewall). Not error reports.
+     */
+    static boolean expectedFailure(Throwable e) {
+        return e instanceof Link.Refused || e instanceof Link.Failure || e instanceof java.net.SocketTimeoutException
+                || e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException
+                || e instanceof java.net.UnknownHostException || e instanceof java.net.PortUnreachableException;
+    }
+
     private static final String TAG = LuchService.TAG;
     static final int SHARD = 1376, HEADER = 24;
     private static final int MAX_LONG_SIDE = 1920, FPS = 60;
@@ -356,9 +366,19 @@ final class Sender {
             try {
                 talk();
             } catch (Exception e) {
-                Log.w(TAG, "sender failed", e);
-                Reports.error(context, "sender failed", e, null);
+                if (ended) {
+                    // Ended meanwhile (Stop, the projection's end): the encoder and socket released under this
+                    // thread throw, which is the end itself, not a failure (LUCH-11, LUCH-21, LUCH-1U, LUCH-1O).
+                    Log.i(TAG, "sender: after the end: " + e);
+                    return;
+                }
                 error = String.valueOf(e.getMessage());
+                if (expectedFailure(e)) {
+                    Log.i(TAG, "sender: " + e);   // the person is told; nothing in the code to fix
+                } else {
+                    Log.w(TAG, "sender failed", e);
+                    Reports.error(context, "sender failed", e, null);
+                }
                 end("failed");
             }
         }
