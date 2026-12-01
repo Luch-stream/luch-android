@@ -37,6 +37,19 @@ final class Luch {
             this.name = name;
             this.address = address;
         }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof Peer)) return false;
+            Peer p = (Peer) o;
+            return java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
+                    && java.util.Objects.equals(address, p.address);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(id, name, address);
+        }
     }
 
     /** A receiver announced nearby: where this device can show its screen. */
@@ -62,6 +75,20 @@ final class Luch {
             this.port = port;
             this.codecs = codecs;
             this.tlsPort = tlsPort;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof Receiver)) return false;
+            Receiver r = (Receiver) o;
+            return port == r.port && tlsPort == r.tlsPort && java.util.Objects.equals(id, r.id)
+                    && java.util.Objects.equals(name, r.name) && java.util.Objects.equals(model, r.model)
+                    && java.util.Objects.equals(address, r.address) && java.util.Objects.equals(codecs, r.codecs);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(id, name, model, address, port, codecs, tlsPort);
         }
     }
 
@@ -185,9 +212,11 @@ final class Luch {
         return null;
     }
 
+    // The lists below tell the listeners only of a change: mDNS repeats its announcements, and every redraw of the
+    // status screen takes the remote's focus from where it was.
+
     static synchronized void connected(Peer peer) {
-        CONNECTED.put(peer.id, peer);
-        notifyListeners();
+        if (!peer.equals(CONNECTED.put(peer.id, peer))) notifyListeners();
     }
 
     static synchronized void disconnected(String id) {
@@ -196,8 +225,7 @@ final class Luch {
 
     /** Keyed by the mDNS service name, the only thing a "service lost" event carries. */
     static synchronized void nearby(String serviceName, Peer peer) {
-        NEARBY.put(serviceName, peer);
-        notifyListeners();
+        if (!peer.equals(NEARBY.put(serviceName, peer))) notifyListeners();
     }
 
     static synchronized void gone(String serviceName) {
@@ -206,8 +234,7 @@ final class Luch {
 
     /** Keyed by the mDNS service name. */
     static synchronized void receiver(String serviceName, Receiver r) {
-        RECEIVERS.put(serviceName, r);
-        notifyListeners();
+        if (!r.equals(RECEIVERS.put(serviceName, r))) notifyListeners();
     }
 
     static synchronized void receiverGone(String serviceName) {
