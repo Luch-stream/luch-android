@@ -1109,9 +1109,15 @@ final class ControlServer {
             show.run(msg);
             return;
         }
-        PairPrompt.ask(context, name, context.getString(R.string.takeover_ask, name), new PairPrompt.Answer() {
+        java.util.concurrent.atomic.AtomicReference<PairPrompt> card = new java.util.concurrent.atomic.AtomicReference<>();
+        Runnable timeout = () -> {
+            PairPrompt p = card.get();
+            if (p != null) p.pressBack();
+        };
+        card.set(PairPrompt.ask(context, name, context.getString(R.string.takeover_ask, name), new PairPrompt.Answer() {
             @Override
             public void allow() {
+                main.removeCallbacks(timeout);
                 new Thread(() -> {
                     try {
                         clearScreen();
@@ -1133,13 +1139,15 @@ final class ControlServer {
             }
 
             private void busy() {
+                main.removeCallbacks(timeout);
                 try {
                     send(out, new JSONObject().put("t", "error").put("code", "busy").put("for", what)
                             .put("detail", "refused on the TV"));
                 } catch (IOException | JSONException ignored) {
                 }
             }
-        });
+        }));
+        main.postDelayed(timeout, ASK_MS);   // no answer: busy, and the card goes
     }
 
     /** Ends what is on the screen to make room; a show of another connection is told it was replaced. */

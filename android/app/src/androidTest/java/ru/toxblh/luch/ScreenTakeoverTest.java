@@ -119,6 +119,7 @@ public class ScreenTakeoverTest {
         caster.send(media());
         waitFor(() -> PairPrompt.current != null && PairPrompt.current.asking(), 5_000, "the TV did not ask again");
         PairPrompt.current.pressAllow();
+        assertNull("the question goes once answered", PairPrompt.current);
         until(caster, "media_ready", 10_000);
         assertEquals("replaced", until(mirroring, "stop", 5_000).optString("reason"));
         assertNotNull(MediaCast.current);

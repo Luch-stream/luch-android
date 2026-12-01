@@ -156,6 +156,12 @@ final class PairPrompt {
     void pressAllow() {
         if (answered || code != null) return;
         answered = true;
+        if (unencrypted) {
+            // No code follows (an older sender, a question): the card has done its work.
+            dismiss();
+            answer.allow();
+            return;
+        }
         answer.allow();
         // The buttons go at once, wherever they are, until the code comes.
         onMain(this::render);
