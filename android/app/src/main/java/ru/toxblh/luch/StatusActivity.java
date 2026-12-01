@@ -61,6 +61,8 @@ public class StatusActivity extends Activity {
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
     private final Luch.Listener listener = () -> runOnUiThread(this::render);
+    /** The pairing card's button to focus after this redraw, or null. */
+    private Button pairFocus;
 
     /** On a TV the text is a fifth larger: it is read from the sofa. */
     @Override
@@ -204,12 +206,16 @@ public class StatusActivity extends Activity {
 
         for (android.animation.Animator a : pulses) a.cancel();
         pulses.clear();
+        // The screen is made anew on every change: the remote's focus goes back where it was, not to the top.
+        int[] focusAt = pathTo(getCurrentFocus());
+        pairFocus = null;
         root.removeAllViews();
         content = root;
         if (settingsOpen && !tvMode) {
             pairCard();   // a request is answered here too, not hidden behind the settings
             settingsPage(enabled);
             updateButton(demo);
+            restoreFocus(focusAt);
             syncBack();
             return;
         }
@@ -275,22 +281,62 @@ public class StatusActivity extends Activity {
         }
         if (!(tvMode && tab != 1 && live == null)) updateButton(demo);
         rings(root);
-        if (tvMode) {
-            // After layout (before it the request is lost) and only if the redraw left nothing focused.
-            nav.post(() -> {
-                if (getCurrentFocus() == null) nav.getChildAt(tab).requestFocus();
-            });
-        }
+        restoreFocus(focusAt);
         syncBack();
     }
 
     /**
-     * A sender the device does not know yet is asking to pair: the same card as over other apps, on the app's own screen
-     * (where a TV without the "display over other apps" permission has nowhere else to show the code).
+     * After layout (before it the request is lost): the focus where it was before the redraw ({@link #pathTo}), or on
+     * a pairing request's card when one came, else on a TV the tab.
+     */
+    private void restoreFocus(int[] focusAt) {
+        Button ask = pairFocus;
+        root.post(() -> {
+            View again = ask != null ? ask : viewAt(focusAt);
+            if (again != null && again.isFocusable() && again.isShown()) again.requestFocus();
+            // The request's card is the first thing on the screen: all of it in view, its name and code too.
+            if (ask != null && root.getParent() != null && root.getParent().getParent() instanceof ScrollView) {
+                ((ScrollView) root.getParent().getParent()).scrollTo(0, 0);
+            }
+            if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
+        });
+    }
+
+    /** Where {@code v} is under {@link #root}, as child indices; null when it is not there. */
+    private int[] pathTo(View v) {
+        List<Integer> path = new ArrayList<>();
+        while (v != null && v != root) {
+            if (!(v.getParent() instanceof ViewGroup)) return null;
+            ViewGroup parent = (ViewGroup) v.getParent();
+            path.add(0, parent.indexOfChild(v));
+            v = parent;
+        }
+        if (v == null) return null;
+        int[] out = new int[path.size()];
+        for (int i = 0; i < out.length; i++) out[i] = path.get(i);
+        return out;
+    }
+
+    /** The view at {@code path} under {@link #root} (see {@link #pathTo}), or null. */
+    private View viewAt(int[] path) {
+        if (path == null) return null;
+        View v = root;
+        for (int i : path) {
+            if (!(v instanceof ViewGroup) || i >= ((ViewGroup) v).getChildCount()) return null;
+            v = ((ViewGroup) v).getChildAt(i);
+        }
+        return v;
+    }
+
+    /**
+     * A sender the device does not know yet is asking to pair: the same card as over other apps, on the app's own screen,
+     * when that card cannot be drawn (a TV without the "display over other apps" permission has nowhere else to show
+     * the code).
      */
     private void pairCard() {
         PairPrompt p = PairPrompt.current;
-        if (p == null || getIntent().getBooleanExtra("demo", false)) return;
+        // One card: the one over other apps when it is drawn (it is on top of this screen too), else this one.
+        if (p == null || p.overApps() || getIntent().getBooleanExtra("demo", false)) return;
         LinearLayout card = Ui.card(this);
         card.addView(Ui.text(this, getString(R.string.pair_title, p.name()), tvMode ? 22 : 18, Ui.TEXT, true));
         card.addView(Ui.text(this, p.bodyText(), tvMode ? 18 : 15, Ui.MUTED, false), Ui.below(this, 6));
@@ -316,10 +362,7 @@ public class StatusActivity extends Activity {
             if (focus == null) focus = deny;
         }
         if (buttons.getChildCount() > 0) card.addView(buttons, Ui.below(this, 14));
-        if (focus != null) {
-            Button first = focus;
-            first.post(first::requestFocus);
-        }
+        pairFocus = focus;
         root.addView(card, Ui.below(this, 12));
     }
 
@@ -1190,12 +1233,24 @@ public class StatusActivity extends Activity {
             String who = b.name.isEmpty() ? String.valueOf(b.address) : b.address == null ? b.name
                     : b.name + " (" + b.address + ")";
             int min = (int) Math.max(1, (b.leftMs + 59_999) / 60_000);
-            rows.add(valueRow(getString(R.string.blocked_row, who, min), getString(R.string.unblock), v -> {
+            // The action in amber, as "Set up" of the sleep row: the whole row takes the focus and OK.
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(20), dp(14), dp(20), dp(14));
+            row.addView(Ui.text(this, getString(R.string.blocked_row, who, min), 17, Ui.TEXT, false),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView action = Ui.text(this, getString(R.string.unblock), 15, Ui.AMBER, true);
+            action.setPadding(dp(12), 0, 0, 0);
+            row.addView(action);
+            row.setFocusable(true);
+            row.setClickable(true);
+            row.setOnClickListener(v -> {
                 gate.unblock(b);
                 Toast.makeText(this, getString(R.string.toast_unblocked, b.name.isEmpty() ? who : b.name),
                         Toast.LENGTH_SHORT).show();
                 render();
-            }));
+            });
+            rows.add(row);
         }
         return rows;
     }

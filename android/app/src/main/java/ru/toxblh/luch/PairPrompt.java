@@ -151,6 +151,14 @@ final class PairPrompt {
         return name;
     }
 
+    /**
+     * Whether the card is drawn over other apps (and so over the app's own screen too): then that screen shows no
+     * second card. Main thread.
+     */
+    boolean overApps() {
+        return root != null;
+    }
+
     // ---- what the buttons do; tests press them too ----
 
     void pressAllow() {
