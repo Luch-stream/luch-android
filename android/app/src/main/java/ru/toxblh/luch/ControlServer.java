@@ -678,7 +678,9 @@ final class ControlServer {
             if (!right) {
                 g.strike(fp, address, name);
                 Luch.notifyListeners();
-                // retry_s only when this refusal banned it (the prompt is still up: retryMs would say "busy").
+                // The question is over before the sender hears it: one that tries again at once is asked, not "busy".
+                endPrompt.run();
+                // retry_s only when this refusal banned it.
                 refuse(out, "wrong_code", g.banMs(fp, address));
                 return false;
             }
@@ -691,8 +693,8 @@ final class ControlServer {
             if (!answers.isEmpty()) return false;   // denied or closed on the TV: already told
             throw e;
         } finally {
+            endPrompt.run();   // first: whoever sees the card gone may ask at once
             if (prompt != null) prompt.dismiss();
-            endPrompt.run();
             if (!s.isClosed()) s.setSoTimeout(PING_MS);
         }
     }
