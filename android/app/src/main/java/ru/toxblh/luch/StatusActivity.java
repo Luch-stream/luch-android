@@ -1047,6 +1047,10 @@ public class StatusActivity extends Activity {
                     .getButton(android.content.DialogInterface.BUTTON_NEGATIVE).requestFocus());
             card.addView(forget);
         }
+        for (View row : blockedRows(gate)) {
+            card.addView(divider());
+            card.addView(row);
+        }
         if (SleepService.supported()) {
             View line = new View(this);
             line.setBackgroundColor(Ui.DIVIDER);
@@ -1137,6 +1141,7 @@ public class StatusActivity extends Activity {
         security.add(switchRow(getString(R.string.setting_guest), gate.guest(), (b, on) -> gate.setGuest(on)));
         int paired = gate.paired().size();
         if (paired > 0) security.add(forgetRow(gate, paired));
+        security.addAll(blockedRows(gate));
         if (SleepService.supported()) security.add(sleepRow());
         group(getString(R.string.group_security), security.toArray(new View[0]));
 
@@ -1171,6 +1176,27 @@ public class StatusActivity extends Activity {
                 .show()
                 .getButton(android.content.DialogInterface.BUTTON_NEGATIVE).requestFocus());
         return forget;
+    }
+
+    /**
+     * A sender not let in for an hour after refusals (Deny, wrong codes; PROTOCOL.md 3a), with Unblock: the person at
+     * the TV lets it ask again sooner. Nothing in the demo.
+     */
+    private List<View> blockedRows(Gate gate) {
+        List<View> rows = new ArrayList<>();
+        if (getIntent().getBooleanExtra("demo", false)) return rows;
+        for (Gate.Blocked b : gate.blocked()) {
+            String who = b.name.isEmpty() ? String.valueOf(b.address) : b.address == null ? b.name
+                    : b.name + " (" + b.address + ")";
+            int min = (int) Math.max(1, (b.leftMs + 59_999) / 60_000);
+            rows.add(valueRow(getString(R.string.blocked_row, who, min), getString(R.string.unblock), v -> {
+                gate.unblock(b);
+                Toast.makeText(this, getString(R.string.toast_unblocked, b.name.isEmpty() ? who : b.name),
+                        Toast.LENGTH_SHORT).show();
+                render();
+            }));
+        }
+        return rows;
     }
 
     private View divider() {

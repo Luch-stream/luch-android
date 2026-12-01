@@ -145,6 +145,9 @@
     <string name="forget_title">Забыть запомненные компьютеры (%d)?</string>
     <string name="forget_message">Чтобы снова показывать здесь, каждому понадобится код с этого экрана.</string>
     <string name="forget_yes">Забыть</string>
+    <string name="blocked_row">%1$s: не пускается ещё %2$d мин после отказов</string>
+    <string name="unblock">Разблокировать</string>
+    <string name="toast_unblocked">%s снова может попросить подключиться</string>
     <string name="action_say_address">Сказать адрес звуком</string>
     <string name="sender_looking">Компьютер рядом ищет телевизор: этот теперь виден ему по Bluetooth.</string>
     <string name="status_no_address">Сетевого адреса пока нет</string>
@@ -210,7 +213,7 @@
     <string name="cast_denied">Отказано на «%s»</string>
     <string name="cast_no_answer">На «%s» никто не ответил</string>
     <string name="cast_wrong_code">Неверный код. Поделитесь ещё раз, будет новый.</string>
-    <string name="cast_banned">«%1$s» не принимает этот телефон ещё %2$d мин после отказов</string>
+    <string name="cast_banned">«%1$s» не принимает этот телефон ещё %2$d мин после отказов, если там не разблокировать его в настройках Луча</string>
     <string name="cast_asking">«%s» сейчас спрашивает о другом устройстве; попробуйте чуть позже</string>
     <string name="cast_other_device">Это не тот «%s», с которым сопряжён телефон, или его сбросили. Забудьте сопряжение, чтобы сопрячь заново.</string>
     <string name="cast_mismatch">Проверка кода не прошла: в сети что-то стоит между телефоном и телевизором</string>

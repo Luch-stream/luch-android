@@ -147,6 +147,9 @@
     <string name="forget_title">Forget the computers remembered here (%d)?</string>
     <string name="forget_message">To show things here again, each one will need the code from this screen.</string>
     <string name="forget_yes">Forget</string>
+    <string name="blocked_row">%1$s: not let in for %2$d min after refusals</string>
+    <string name="unblock">Unblock</string>
+    <string name="toast_unblocked">%s may ask to connect again</string>
     <string name="action_say_address">Say the address by sound</string>
     <string name="sender_looking">A computer nearby is looking for a TV: this one now shows itself to it over Bluetooth.</string>
     <string name="status_no_address">No network address yet</string>
@@ -212,7 +215,7 @@
     <string name="cast_denied">Refused on “%s”</string>
     <string name="cast_no_answer">Nobody answered on “%s”</string>
     <string name="cast_wrong_code">Wrong code. Share again for a new one.</string>
-    <string name="cast_banned">“%1$s” does not take this phone for %2$d min after refusals</string>
+    <string name="cast_banned">“%1$s” does not take this phone for %2$d min after refusals, unless it is unblocked there in Luch’s settings</string>
     <string name="cast_asking">“%s” is asking about another device; try again in a moment</string>
     <string name="cast_other_device">This is not the “%s” this phone paired with, or it was reset. Forget the pairing to pair again.</string>
     <string name="cast_mismatch">The code check failed: something on the network is between this phone and the TV</string>

@@ -58,11 +58,11 @@ public class GateTest {
     public void threeRefusalsBanForAnHour() {
         for (int i = 0; i < 2; i++) {
             assertEquals(Gate.Verdict.PROMPT, ask("aa", "192.168.1.20"));
-            gate.strike("aa", "192.168.1.20");
+            gate.strike("aa", "192.168.1.20", "Linux Laptop");
             now += 60_000;
         }
         assertEquals(Gate.Verdict.PROMPT, ask("aa", "192.168.1.20"));
-        gate.strike("aa", "192.168.1.20");
+        gate.strike("aa", "192.168.1.20", "Linux Laptop");
         assertEquals(Gate.Verdict.BANNED, ask("aa", "192.168.1.20"));
         assertEquals(Gate.BAN_MS, gate.retryMs("aa", "192.168.1.20"));
         now += Gate.BAN_MS - 1;
@@ -74,18 +74,73 @@ public class GateTest {
     /** A sender picks its own key and id: a new key from the same address is still banned, and so is the old key. */
     @Test
     public void aBanHoldsForTheAddressAndForTheKey() {
-        for (int i = 0; i < Gate.STRIKES; i++) gate.strike("aa", "192.168.1.20");
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike("aa", "192.168.1.20", "Linux Laptop");
         assertEquals(Gate.Verdict.BANNED, ask("fresh-key", "192.168.1.20"));
         assertEquals(Gate.Verdict.BANNED, ask("aa", "192.168.1.77"));
         assertEquals(Gate.Verdict.PROMPT, ask("other", "192.168.1.30"));
     }
 
+    /** A ban is listed once for the screen, with who and how long, and the person at the TV may lift it. */
+    @Test
+    public void theTvListsABanAndUnblocksIt() {
+        assertTrue(gate.blocked().isEmpty());
+        for (int i = 0; i < Gate.STRIKES - 1; i++) gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        assertTrue("refusals short of a ban list nothing", gate.blocked().isEmpty());
+        gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        now += 60_000;
+        java.util.List<Gate.Blocked> blocked = gate.blocked();
+        assertEquals("the key and the address are one entry", 1, blocked.size());
+        Gate.Blocked b = blocked.get(0);
+        assertEquals("Linux Laptop", b.name);
+        assertEquals("192.168.1.20", b.address);
+        assertEquals(Gate.BAN_MS - 60_000, b.leftMs);
+        assertEquals(Gate.BAN_MS - 60_000, gate.banMs("aa", "192.168.1.20"));
+
+        gate.unblock(b);
+        assertTrue(gate.blocked().isEmpty());
+        assertEquals(0, gate.banMs("aa", "192.168.1.20"));
+        assertEquals("asked about again", Gate.Verdict.PROMPT, ask("aa", "192.168.1.20"));
+        assertEquals("the key from elsewhere too", Gate.Verdict.PROMPT, ask("aa", "192.168.1.77"));
+        gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        assertEquals("its count starts over", Gate.Verdict.PROMPT, ask("aa", "192.168.1.20"));
+    }
+
+    /** New keys from one address (a sender picks its own) are one entry, and Unblock lifts the bans of them all. */
+    @Test
+    public void unblockingAnAddressLiftsTheKeysRefusedThere() {
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike("bb", "192.168.1.20", "Other name");
+        assertEquals(1, gate.blocked().size());
+        assertEquals("the last name refused there", "Other name", gate.blocked().get(0).name);
+        gate.unblock(gate.blocked().get(0));
+        assertEquals(Gate.Verdict.PROMPT, ask("aa", "192.168.1.30"));
+        assertEquals(Gate.Verdict.PROMPT, ask("bb", "192.168.1.31"));
+        assertEquals(Gate.Verdict.PROMPT, ask("cc", "192.168.1.20"));
+    }
+
+    @Test
+    public void anOlderSendersBanIsListedByAddress() {
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike(null, "192.168.1.40", "Old laptop");
+        Gate.Blocked b = gate.blocked().get(0);
+        assertEquals("192.168.1.40", b.address);
+        assertEquals(null, b.fp);
+        gate.unblock(b);
+        assertEquals(Gate.Verdict.PROMPT, ask(null, "192.168.1.40"));
+    }
+
+    @Test
+    public void anEndedBanIsNotListed() {
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        now += Gate.BAN_MS;
+        assertTrue(gate.blocked().isEmpty());
+    }
+
     @Test
     public void refusalsSpreadOverMoreThanAnHourDoNotAddUp() {
-        gate.strike("aa", "192.168.1.20");
-        gate.strike("aa", "192.168.1.20");
+        gate.strike("aa", "192.168.1.20", "Linux Laptop");
+        gate.strike("aa", "192.168.1.20", "Linux Laptop");
         now += Gate.BAN_MS;
-        gate.strike("aa", "192.168.1.20");
+        gate.strike("aa", "192.168.1.20", "Linux Laptop");
         assertEquals(Gate.Verdict.PROMPT, ask("aa", "192.168.1.20"));
     }
 
@@ -179,7 +234,7 @@ public class GateTest {
     public void olderSendersWithoutAKeyAreJudgedByAddress() {
         for (int i = 0; i < Gate.STRIKES; i++) {
             assertEquals(Gate.Verdict.PROMPT, ask(null, "192.168.1.40"));
-            gate.strike(null, "192.168.1.40");
+            gate.strike(null, "192.168.1.40", "Linux Laptop");
         }
         assertEquals(Gate.Verdict.BANNED, ask(null, "192.168.1.40"));
         assertEquals(Gate.Verdict.PROMPT, ask(null, "192.168.1.41"));

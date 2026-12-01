@@ -16,8 +16,9 @@ import java.util.Map;
 /**
  * Who may use this receiver (PROTOCOL.md, section 3a): the paired senders, known by their certificate, and what an
  * unknown one gets instead: a prompt on the TV, or nothing while it is banned or prompts are coming too often. A
- * sender chooses its own id and key, so refusals count against its key and against its address both. Plain logic with
- * an injectable clock and store: the JVM tests drive it through days in milliseconds.
+ * sender chooses its own id and key, so refusals count against its key and against its address both; the person at the
+ * TV may lift a ban ({@link #blocked}, {@link #unblock}). Plain logic with an injectable clock and store: the JVM tests
+ * drive it through days in milliseconds.
  */
 final class Gate {
     interface Clock {
@@ -69,10 +70,27 @@ final class Gate {
         }
     }
 
-    /** Refusals counted for one key or address. */
+    /** Refusals counted for one key or address, and who was refused last. */
     private static final class Strikes {
         int count;
         long since, bannedUntil;
+        String fp, address, name;
+    }
+
+    /** A sender not asked about until {@code until} after refusals: what the status screen lists to unblock. */
+    static final class Blocked {
+        /** The name it gave (may be empty), its address, its key (null: an older sender). */
+        final String name, address, fp;
+        /** When the ban ends, and how long that was from when the list was made (ms). */
+        final long until, leftMs;
+
+        Blocked(String name, String address, String fp, long until, long leftMs) {
+            this.name = name == null ? "" : name;
+            this.address = address;
+            this.fp = fp;
+            this.until = until;
+            this.leftMs = leftMs;
+        }
     }
 
     private final Clock clock;
@@ -123,8 +141,13 @@ final class Gate {
         return 0;
     }
 
+    /** How long the ban on this key or address still holds, in ms (0: not banned). */
+    synchronized long banMs(String fp, String address) {
+        return Math.max(0, banLeft(fp, address, clock.now()));
+    }
+
     /** The person said no, or the code was wrong: counts against the key and the address. */
-    synchronized void strike(String fp, String address) {
+    synchronized void strike(String fp, String address, String name) {
         long now = clock.now();
         for (String key : keys(fp, address)) {
             Strikes s = strikes.get(key);
@@ -133,11 +156,45 @@ final class Gate {
                 s.since = now;
                 strikes.put(key, s);
             }
+            s.fp = fp;
+            s.address = address;
+            s.name = name;
             if (++s.count >= STRIKES) {
                 s.bannedUntil = now + BAN_MS;
                 s.count = 0;
                 s.since = now;
             }
+        }
+    }
+
+    /**
+     * The senders banned now, one per address (a ban holds for the key and the address both), the longest ban first.
+     */
+    synchronized List<Blocked> blocked() {
+        long now = clock.now();
+        Map<String, Blocked> byWho = new HashMap<>();
+        for (Strikes s : strikes.values()) {
+            if (s.bannedUntil <= now) continue;
+            String who = s.address != null ? s.address : s.fp;
+            Blocked had = byWho.get(who);
+            if (had == null || had.until < s.bannedUntil) {
+                byWho.put(who, new Blocked(s.name, s.address, s.fp, s.bannedUntil, s.bannedUntil - now));
+            }
+        }
+        List<Blocked> out = new ArrayList<>(byWho.values());
+        Collections.sort(out, (a, b) -> Long.compare(b.until, a.until));
+        return out;
+    }
+
+    /**
+     * The person at the TV lets {@code b} ask again: its refusals are forgotten, for its address and its key and for
+     * whatever else was refused last from that address or with that key.
+     */
+    synchronized void unblock(Blocked b) {
+        strikes.keySet().removeAll(keys(b.fp, b.address));
+        for (Iterator<Strikes> i = strikes.values().iterator(); i.hasNext(); ) {
+            Strikes s = i.next();
+            if ((b.address != null && b.address.equals(s.address)) || (b.fp != null && b.fp.equals(s.fp))) i.remove();
         }
     }
 

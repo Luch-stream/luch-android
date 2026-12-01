@@ -168,12 +168,36 @@ public class PairingFlowTest {
         JSONObject banned = a.helloOnly();
         assertEquals("banned", banned.getString("reason"));
         assertEquals(3600, banned.getInt("retry_s"));
+        assertTrue("it is told the TV can lift it", banned.getString("detail").contains("unblock"));
         assertNull("a banned sender puts nothing on the TV", PairPrompt.current);
 
         // The same address with a fresh key (a sender picks its own) is banned all the same.
         assertEquals("banned", sender(B, "Other name").helloOnly().getString("reason"));
 
         now[0] += Gate.BAN_MS;
+        assertEquals("pair", sender(A, "Linux Laptop").helloOnly().getString("t"));
+        prompt();
+    }
+
+    /** Wrong codes ban a sender; Unblock on the status screen lets it ask again before the hour is out. */
+    @Test
+    public void wrongCodesBanUntilUnblockedOnTheTv() throws Exception {
+        JSONObject refused = null;
+        for (int i = 0; i < Gate.STRIKES; i++) {
+            TestSender a = sender(A, "Linux Laptop");
+            assertEquals("pair", a.helloOnly().getString("t"));
+            String code = prompt().code();
+            String wrong = (code.charAt(0) == '9' ? "0" : String.valueOf((char) (code.charAt(0) + 1))) + code.substring(1);
+            refused = a.typeCode(wrong);
+            assertEquals("wrong_code", refused.getString("reason"));
+            noPrompt();
+        }
+        assertEquals("the third wrong code bans", 3600, refused.getInt("retry_s"));
+        assertTrue(refused.getString("detail").contains("unblock"));
+        assertEquals("banned", sender(A, "Linux Laptop").helloOnly().getString("reason"));
+
+        assertEquals(1, gate.blocked().size());
+        gate.unblock(gate.blocked().get(0));
         assertEquals("pair", sender(A, "Linux Laptop").helloOnly().getString("t"));
         prompt();
     }

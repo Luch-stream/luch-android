@@ -532,13 +532,18 @@ public class CastService extends Service {
                 case "denied": return service.getString(R.string.cast_denied, to.name);
                 case "dismissed":
                 case "timeout": return service.getString(R.string.cast_no_answer, to.name);
-                case "wrong_code": return service.getString(R.string.cast_wrong_code);
-                case "banned": return service.getString(R.string.cast_banned, to.name, Math.max(1, (r.retryS + 59) / 60));
+                // The third wrong code bans: then it says so, retry_s with it.
+                case "wrong_code": return r.retryS > 0 ? banned(r) : service.getString(R.string.cast_wrong_code);
+                case "banned": return banned(r);
                 case "busy": return service.getString(R.string.cast_asking, to.name);
                 case "other_device": return service.getString(R.string.cast_other_device, to.name);
                 case "mismatch": return service.getString(R.string.cast_mismatch);
                 default: return service.getString(R.string.cast_failed, r.getMessage());
             }
+        }
+
+        private String banned(Link.Refused r) {
+            return service.getString(R.string.cast_banned, to.name, Math.max(1, (r.retryS + 59) / 60));
         }
     }
 }

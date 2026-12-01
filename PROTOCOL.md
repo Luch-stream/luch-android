@@ -189,7 +189,7 @@ sender   → {"t":"hello","v":1,...,"pair":true}         "pair": the sender has 
 receiver → {"t":"welcome","v":1,...}                    a paired sender: in, nothing on screen
          or {"t":"pair","step":"allow"}                 asking "allow?" on the TV first (something is playing)
          or {"t":"pair","step":"code","digits":6}       the code is on the TV (at once when idle, or after "allow")
-         or {"t":"pair_refused","reason":R,"retry_s":N} then the connection is closed
+         or {"t":"pair_refused","reason":R,"retry_s":N,"detail":"..."} then the connection is closed
 sender   → {"t":"pair_commit","round":i,"c":"<hex>"}    one round per digit, i = 0..5
 receiver → {"t":"pair_commit","round":i,"c":"<hex>"}
 sender   → {"t":"pair_open","round":i,"n":"<hex nonce>"}
@@ -198,8 +198,10 @@ receiver → {"t":"paired"}, then {"t":"welcome",...}
 ```
 
 `R` is `denied` (Deny on the TV), `dismissed` (Back), `timeout` (nobody answered in 60 s, or no code typed in
-2 min), `wrong_code`, `banned` (`retry_s` until it is asked about again) or `busy` (another prompt is up or too many
-came lately; `retry_s`).
+2 min), `wrong_code` (with `retry_s` only when this refusal banned the sender), `banned` (`retry_s` until it is asked
+about again) or `busy` (another prompt is up or too many came lately; `retry_s`). `retry_s` and `detail` are optional.
+A ban comes with a `detail` for the person, saying that someone at the TV can lift it sooner (see Limits below);
+a sender shows it as it is, or says the same in its own words.
 
 **The code check.** The TV shows six digits; the person types them on the sender. A commitment is
 `SHA-256("luch-pair-1" | role | round | digit | nonce | sender fp | receiver fp)`: `role` is the byte `S` or `R`,
@@ -217,7 +219,9 @@ a refusal. Without the "display over other apps" permission it is a notification
 
 **Limits.** A sender chooses its own `id` and key, so the receiver trusts neither alone. Refusals (Deny, a wrong
 code) count against the key and against the address: after 3 within an hour, both are not asked about for an hour
-(`banned`). One prompt at a time, and at most 5 in 10 minutes from all senders together (`busy`). At most 20
+(`banned`). The ban is kept in memory only. The TV's status screen (its settings on a phone) lists each banned sender,
+its name and address, with Unblock: that forgets the refusals of that address and key, and the next request is asked
+about as usual. One prompt at a time, and at most 5 in 10 minutes from all senders together (`busy`). At most 20
 senders are paired; the least recently used one goes. A sender pairing again under its `id` with a new key replaces
 its old key.
 
@@ -227,7 +231,8 @@ again. The status screen switches the mode and forgets all pairings.
 
 **Older senders** (the plain port) cannot pair. Each of their connections is asked about with Allow and Deny (the
 card says the sender has no encryption); Allow lets that connection in, nothing is remembered; refusals count
-against the address as above. They get no crash reports and their media is not sealed. A sender that has paired
+against the address as above; while banned, a connection is answered `not_allowed` with the same `detail` as
+`banned` (how long, and that the TV can unblock it) and closed. They get no crash reports and their media is not sealed. A sender that has paired
 with a receiver never falls back to the plain port for it: no TLS where there was TLS is refused as another device
 under that receiver's name.
 

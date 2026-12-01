@@ -148,6 +148,9 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="forget_title">Dimenticare i computer ricordati qui (%d)?</string>
     <string name="forget_message">Per mostrare di nuovo qualcosa qui, ognuno dovrà usare il codice di questo schermo.</string>
     <string name="forget_yes">Dimentica</string>
+    <string name="blocked_row">%1$s: non può entrare per %2$d min dopo i rifiuti</string>
+    <string name="unblock">Sblocca</string>
+    <string name="toast_unblocked">%s può chiedere di nuovo di connettersi</string>
     <string name="action_say_address">Comunica l\'indirizzo con un suono</string>
     <string name="sender_looking">Un computer vicino sta cercando una TV: questa ora si mostra a lui via Bluetooth.</string>
     <string name="status_no_address">Ancora nessun indirizzo di rete</string>
@@ -217,7 +220,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_denied">Rifiutato su “%s”</string>
     <string name="cast_no_answer">Nessuna risposta su “%s”</string>
     <string name="cast_wrong_code">Codice sbagliato. Condividi di nuovo per averne uno nuovo.</string>
-    <string name="cast_banned">“%1$s” non accetta questo telefono per %2$d min dopo i rifiuti</string>
+    <string name="cast_banned">“%1$s” non accetta questo telefono per %2$d min dopo i rifiuti, a meno che non lo si sblocchi lì nelle impostazioni di Luch</string>
     <string name="cast_asking">“%s” sta chiedendo a un altro dispositivo; riprova tra un momento</string>
     <string name="cast_other_device">Non è il “%s” con cui questo telefono è stato associato, oppure è stato ripristinato. Dimentica l\'associazione per associare di nuovo.</string>
     <string name="cast_mismatch">Verifica del codice non riuscita: qualcosa nella rete si interpone tra questo telefono e la TV</string>

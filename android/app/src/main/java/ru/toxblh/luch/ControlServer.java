@@ -627,7 +627,8 @@ final class ControlServer {
 
                 @Override
                 public void deny() {
-                    g.strike(fp, address);
+                    g.strike(fp, address, name);
+                    Luch.notifyListeners();   // the status screen lists a ban to lift
                     stopAsking("denied");
                 }
 
@@ -673,8 +674,10 @@ final class ControlServer {
             }
             if (!answers.isEmpty()) return false;   // denied on the TV meanwhile
             if (!right) {
-                g.strike(fp, address);
-                refuse(out, "wrong_code", g.retryMs(fp, address));
+                g.strike(fp, address, name);
+                Luch.notifyListeners();
+                // retry_s only when this refusal banned it (the prompt is still up: retryMs would say "busy").
+                refuse(out, "wrong_code", g.banMs(fp, address));
                 return false;
             }
             g.pair(fp, id, name);
@@ -747,7 +750,15 @@ final class ControlServer {
                 + (retryMs > 0 ? ", retry in " + retryMs / 1000 + " s" : ""));
         JSONObject m = new JSONObject().put("t", "pair_refused").put("reason", reason);
         if (retryMs > 0) m.put("retry_s", (retryMs + 999) / 1000);
+        // Banned (now, or by this very refusal): the person at the TV can lift it sooner (PROTOCOL.md 3a).
+        if (retryMs > 0 && !reason.equals("busy")) m.put("detail", bannedDetail(retryMs));
         send(out, m);
+    }
+
+    /** What a banned sender is told: how long, and that the TV can lift it. */
+    static String bannedDetail(long retryMs) {
+        return "refused too often: not asked about for " + (retryMs + 59_999) / 60_000
+                + " min, unless it is unblocked on the TV (Luch's settings, Unblock)";
     }
 
     private static void refuseQuietly(OutputStream out, String reason) {
@@ -772,8 +783,7 @@ final class ControlServer {
             WRITER.execute(() -> {
                 try {
                     send(out, new JSONObject().put("t", "error").put("code", "not_allowed")
-                            .put("detail", v == Gate.Verdict.BANNED
-                                    ? "refused on the TV; try again in " + (wait + 59_999) / 60_000 + " min"
+                            .put("detail", v == Gate.Verdict.BANNED ? bannedDetail(wait)
                                     : "the TV is asking about someone else; try again in " + (wait + 999) / 1000 + " s"));
                 } catch (IOException | JSONException ignored) {
                 }
@@ -795,7 +805,8 @@ final class ControlServer {
 
             @Override
             public void deny() {
-                g.strike(null, address);
+                g.strike(null, address, name);
+                Luch.notifyListeners();
                 end();
                 refuseOld("refused on the TV");
             }
