@@ -66,7 +66,7 @@ final class ProblemReport {
         int wide = ViewGroup.LayoutParams.MATCH_PARENT, high = ViewGroup.LayoutParams.WRAP_CONTENT;
         box.addView(what, new LinearLayout.LayoutParams(wide, high));
         box.addView(hide, new LinearLayout.LayoutParams(wide, high));
-        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
                 .setMessage(R.string.report_message)
                 .setView(box)
@@ -120,7 +120,7 @@ final class ProblemReport {
         String message = activity.getString(R.string.report_ready, made.zip.getName(),
                 String.valueOf(Math.max(1, made.zip.length() / 1024)), files,
                 activity.getString(made.hidden ? R.string.report_hidden : R.string.report_kept));
-        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
                 .setMessage(message)
                 .setPositiveButton(R.string.report_send, (d, w) -> upload(activity, dsn, made, what))
@@ -141,7 +141,7 @@ final class ProblemReport {
         box.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         ReportUpload up = new ReportUpload(dsn);
-        AlertDialog progress = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog progress = new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_sending)
                 .setView(box)
                 .setCancelable(false)
@@ -177,7 +177,7 @@ final class ProblemReport {
     private static void sent(Activity activity, ReportUpload.Sent sent) {
         String message = activity.getString(R.string.report_sent, sent.number);
         if (sent.notAttached != null) message += "\n\n" + activity.getString(R.string.report_sent_text_only);
-        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
                 .setMessage(message)
                 .setPositiveButton(R.string.report_copy, (d, w) -> {
@@ -211,7 +211,7 @@ final class ProblemReport {
                 why = activity.getString(R.string.report_why_network, f.detail);
                 break;
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
                 .setMessage(activity.getString(R.string.report_not_sent, why))
                 .setPositiveButton(R.string.report_save, (d, w) ->
@@ -272,7 +272,7 @@ final class ProblemReport {
     private static void tell(Activity activity, String message) {
         activity.runOnUiThread(() -> {
             if (activity.isFinishing()) return;
-            new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new AlertDialog.Builder(activity, Compat.alertTheme())
                     .setTitle(R.string.report_problem)
                     .setMessage(message)
                     .setPositiveButton(android.R.string.ok, null)

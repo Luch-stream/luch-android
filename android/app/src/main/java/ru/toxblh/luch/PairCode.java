@@ -101,7 +101,7 @@ public class PairCode extends Activity {
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(digits);
-        AlertDialog d = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog d = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.pair_code_title, tv))
                 .setMessage(R.string.pair_code_text)
                 .setView(box)

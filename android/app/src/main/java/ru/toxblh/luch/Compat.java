@@ -30,6 +30,17 @@ final class Compat {
     private Compat() {
     }
 
+    /**
+     * The theme of the app's dialogs: the device's dark alert. Its public name came in Android 5.1; on 5.0 that id is
+     * nothing (the dialog came out unthemed, stretched over the top of the screen), and the same theme is reached by
+     * the older constant.
+     */
+    @SuppressWarnings("deprecation")   // THEME_DEVICE_DEFAULT_DARK: the way before Android 5.1
+    static int alertTheme() {
+        return Build.VERSION.SDK_INT >= 22 ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK;
+    }
+
     /** {@code context.getSystemService(Class)} (Android 6) for the services Luch uses. */
     @SuppressWarnings("unchecked")
     static <T> T service(Context context, Class<T> type) {

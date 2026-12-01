@@ -143,7 +143,7 @@ public class StatusActivity extends Activity {
         final Luch.Receiver target = known != null ? known : new Luch.Receiver(host, name, "", host, port, "");
         tab = 1;
         render();
-        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.link_title, target.name))
                 .setMessage(getString(R.string.link_message, host))
                 .setPositiveButton(R.string.show_btn, (d, w) -> startSend(target))
@@ -174,7 +174,7 @@ public class StatusActivity extends Activity {
         android.content.SharedPreferences prefs = getSharedPreferences("luch", MODE_PRIVATE);
         if (prefs.getBoolean("sleep_asked", false) || getIntent().getBooleanExtra("demo", false)) return;
         prefs.edit().putBoolean("sleep_asked", true).apply();
-        new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.sleep_ask_title)
                 .setMessage(R.string.sleep_ask_message)
                 .setPositiveButton(R.string.sleep_ask_open, (d, w) -> SleepService.openSettings(this))
@@ -673,7 +673,7 @@ public class StatusActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setPadding(dp(24), dp(8), dp(24), 0);
         box.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.rename_title)
                 .setMessage(R.string.rename_message)
                 .setView(box)
@@ -1035,7 +1035,7 @@ public class StatusActivity extends Activity {
             forget.setClickable(true);
             // One press of OK on the remote would undo every pairing: asked first, "Cancel" in focus.
             forget.setOnClickListener(v -> new android.app.AlertDialog.Builder(this,
-                    android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    Compat.alertTheme())
                     .setTitle(getString(R.string.forget_title, paired))
                     .setMessage(R.string.forget_message)
                     .setPositiveButton(R.string.forget_yes, (d, w) -> {
@@ -1165,7 +1165,7 @@ public class StatusActivity extends Activity {
         forget.setFocusable(true);
         forget.setClickable(true);
         forget.setOnClickListener(v -> new android.app.AlertDialog.Builder(this,
-                android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                Compat.alertTheme())
                 .setTitle(getString(R.string.forget_title, paired))
                 .setMessage(R.string.forget_message)
                 .setPositiveButton(R.string.forget_yes, (d, w) -> {
@@ -1243,7 +1243,7 @@ public class StatusActivity extends Activity {
                 items[i] = i == 0 ? getString(R.string.language_system) : Lang.NAMES[i];
                 if (Lang.CODES[i].equals(now)) checked = i;
             }
-            new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                     .setTitle(R.string.setting_language)
                     .setSingleChoiceItems(items, checked, (d, which) -> {
                         d.dismiss();

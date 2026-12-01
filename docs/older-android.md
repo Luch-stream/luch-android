@@ -15,6 +15,7 @@ Nobody on the project has such hardware: everything below is checked on emulator
 | Android 7.0 (24) | `AudioTrack.setBufferSizeInFrames` | none: the system's minimum buffer stays | **`audio_lag`**: the sound trails the picture by `audio_latency_ms` (46 ms on the emulator, often 100–150 ms on TVs). The sender chooses: no sound, lagging sound, or `"sync":true` (the receiver holds the picture back by that much) |
 | Android 7.0 (24) | `Display.getHdrCapabilities`, `java.util.function`, `ConcurrentHashMap.newKeySet` | HDR left empty, own interface, `Collections.newSetFromMap` | `hdr_info` |
 | Android 6.0 (23) | `Context.getSystemService(Class)`, `AudioTrack.Builder`, `write(byte[]…, WRITE_NON_BLOCKING)`, `Display.getSupportedModes`, `getActiveNetwork`, `ImageFormat.PRIVATE`, `KEY_PRIORITY` / `KEY_OPERATING_RATE` | `Compat.service` by name, the old `AudioTrack` constructor, `write(ByteBuffer…)`, the current mode only, `Compat.ipv4()`, the decoder bench decodes to memory, no decoder keys at all | `display_modes` |
+| Android 5.1 (22) | `android.R.style.Theme_DeviceDefault_Dialog_Alert` (the dialogs' theme) | `Compat.alertTheme()`: `AlertDialog.THEME_DEVICE_DEFAULT_DARK`, the same theme | none |
 
 Android 6.0 brought MediaCodec's render callback, which says when each picture really reached the display; some 6.0
 and 7.x systems never call it (their emulators among them). Without one, and after 60 frames without one, the

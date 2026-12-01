@@ -105,7 +105,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
             Luch.Receiver r = found.get(i);
             names[i] = r.id.equals(last()) ? getString(R.string.share_last, r.name) : r.name;
         }
-        dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        dialog = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.share_pick)
                 .setItems(names, (d, which) -> go(found.get(which)))
                 .setOnCancelListener(d -> finish())
@@ -139,7 +139,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
     }
 
     private AlertDialog progress(String message) {
-        return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        return new AlertDialog.Builder(this, Compat.alertTheme())
                 .setMessage(message)
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
                     if (pending != null && !mirror) CastService.cancel();
@@ -172,7 +172,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
             finish();   // back to the app it came from
             return;
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setMessage(error)
                 .setPositiveButton(android.R.string.ok, (d, w) -> finish())
                 .setOnCancelListener(d -> finish());
