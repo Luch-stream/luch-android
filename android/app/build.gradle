@@ -12,27 +12,27 @@ def keystore = System.getenv('LUCH_KEYSTORE')
 def debugSign = project.hasProperty('luchDebugSign')
 
 android {
-    namespace 'ru.toxblh.luch'
-    // Media3's libraries are built against API 35; the app still targets 34 and runs from 21.
-    compileSdk 35
+    namespace = 'ru.toxblh.luch'
+    // Play takes updates only for the API level of the last year (36 from August 2026); the app runs from 21.
+    compileSdk = 36
 
     defaultConfig {
-        applicationId 'ru.toxblh.luch'
-        minSdk 21
-        targetSdk 34
+        applicationId = 'ru.toxblh.luch'
+        minSdk = 21
+        targetSdk = 36
         // The code follows the name (0.6 → 600, 1.2.3 → 10203), the same on every CI, so an APK from either
         // release feed can update over the other's. ALS's 0.5 was 51 (its run number): every later code is above it.
         // -PluchVersionCode / -PluchVersionName: only for trying an update on an emulator (docs/updates.md).
         def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.5.1')
         def luchParts = (luchName.tokenize('.') + ['0', '0', '0']).take(3).collect { Integer.parseInt(it) }
-        versionCode Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?:
+        versionCode = Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?:
                 luchParts[0] * 10000 + luchParts[1] * 100 + luchParts[2]))
-        versionName luchName
-        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        versionName = luchName
+        testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
 
     buildFeatures {
-        buildConfig true
+        buildConfig = true
     }
 
     // Where the self-updater looks for a newer release, in order ("|"): ALS first, GitHub as the fallback.
@@ -50,18 +50,18 @@ android {
     // Where the APK is published decides whether it may update itself:
     //  - github: the release APK on GitHub, updates itself from GitHub releases (docs/updates.md);
     //  - fdroid, play: the store updates the app; a self-updater there is against both stores' rules.
-    flavorDimensions 'store'
+    flavorDimensions = ['store']
     productFlavors {
         github {
-            dimension 'store'
+            dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'true'
         }
         fdroid {
-            dimension 'store'
+            dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
         }
         play {
-            dimension 'store'
+            dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
         }
     }
@@ -69,10 +69,10 @@ android {
     signingConfigs {
         if (keystore) {
             release {
-                storeFile file(keystore)
-                storePassword System.getenv('LUCH_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('LUCH_KEY_ALIAS')
-                keyPassword System.getenv('LUCH_KEY_PASSWORD')
+                storeFile = file(keystore)
+                storePassword = System.getenv('LUCH_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('LUCH_KEY_ALIAS')
+                keyPassword = System.getenv('LUCH_KEY_PASSWORD')
             }
         }
     }
@@ -82,31 +82,31 @@ android {
         // was signed with another key; it takes the next free control port and announces itself as usual.
         debug {
             if (project.hasProperty('luchDev')) {
-                applicationIdSuffix '.dev'
-                versionNameSuffix '-dev'
+                applicationIdSuffix = '.dev'
+                versionNameSuffix = '-dev'
             }
         }
         release {
-            minifyEnabled true
-            shrinkResources true
+            minifyEnabled = true
+            shrinkResources = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
             if (keystore) {
-                signingConfig signingConfigs.release
+                signingConfig = signingConfigs.release
             } else if (debugSign) {
-                signingConfig signingConfigs.debug
+                signingConfig = signingConfigs.debug
             }
         }
     }
 
     // F-Droid reproducible builds: no build-time stamps or dependency metadata blobs in the APK.
     dependenciesInfo {
-        includeInApk false
-        includeInBundle false
+        includeInApk = false
+        includeInBundle = false
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 

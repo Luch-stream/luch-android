@@ -562,6 +562,10 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         super.onDestroy();
     }
 
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+
     @Override
     public void onBackPressed() {
         // Back first takes the panel away, as it closes a menu; only on the picture does it stop the session.

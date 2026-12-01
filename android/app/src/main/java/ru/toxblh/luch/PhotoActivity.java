@@ -90,6 +90,9 @@ public class PhotoActivity extends Activity {
         });
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // Android 15+ lays every window out under the system bars: a show takes the whole screen, the bars hidden (a
+        // swipe brings them back for a moment), the camera's side left black.
+        Ui.immersive(this, false);
         // Android 13+ calls no onBackPressed for this app (it opts into the new back handling): the sender must still
         // hear "back".
         if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -135,6 +138,8 @@ public class PhotoActivity extends Activity {
     }
 
     /** Back: tell the sender and leave. */
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override
     public void onBackPressed() {
         if (!backGuard.confirm(this)) return;
@@ -309,5 +314,11 @@ public class PhotoActivity extends Activity {
             bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
         }
         return bmp;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) Ui.immersive(this, false);   // the bars a swipe brought back go again
     }
 }

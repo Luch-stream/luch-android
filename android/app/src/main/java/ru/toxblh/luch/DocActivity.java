@@ -138,6 +138,9 @@ public class DocActivity extends Activity {
         });
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // Android 15+ lays every window out under the system bars: a show takes the whole screen, the bars hidden (a
+        // swipe brings them back for a moment), the camera's side left black.
+        Ui.immersive(this, false);
         swipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
@@ -353,6 +356,10 @@ public class DocActivity extends Activity {
         return super.dispatchTouchEvent(e);
     }
 
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+
     @Override
     public void onBackPressed() {
         back();
@@ -383,5 +390,11 @@ public class DocActivity extends Activity {
         closeQuietly(renderer, fd);
         renderer = null;
         super.onDestroy();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) Ui.immersive(this, false);   // the bars a swipe brought back go again
     }
 }

@@ -64,7 +64,11 @@ final class AudioFeed {
     }
 
     boolean start() {
-        if (!possible(context)) return false;
+        // possible(), spelled out here so that lint sees the checks next to the calls they guard
+        if (Build.VERSION.SDK_INT < 29 || context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
         try {
             AudioPlaybackCaptureConfiguration cfg = new AudioPlaybackCaptureConfiguration.Builder(projection)
                     .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME)

@@ -313,6 +313,10 @@ public class NowPlayingActivity extends Activity {
         return true;
     }
 
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+
     @Override
     public void onBackPressed() {
         back();

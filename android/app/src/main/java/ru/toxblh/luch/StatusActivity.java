@@ -110,6 +110,17 @@ public class StatusActivity extends Activity {
         scroll.addView(outer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(scroll);
+        // Android 15+ lays the window out under the status and navigation bars (and the cutout): the page keeps clear
+        // of them, its background showing through.
+        if (Build.VERSION.SDK_INT >= 35) {
+            scroll.setClipToPadding(false);
+            scroll.setOnApplyWindowInsetsListener((v, in) -> {
+                android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return in;
+            });
+        }
         scroll.post(() -> openLink(getIntent()));
         // A sender's offer to open the screen comes as a notification (Android 13+ asks once).
         if (Build.VERSION.SDK_INT >= 33
@@ -759,6 +770,10 @@ public class StatusActivity extends Activity {
     public void onBackPressed() {
         if (!backStep()) super.onBackPressed();
     }
+
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
 
     /** Android 13+: the callback exists only while there is a step to go back to, so the system keeps its own exit animation otherwise. */
     private void syncBack() {

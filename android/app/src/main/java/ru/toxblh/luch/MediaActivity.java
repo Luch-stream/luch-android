@@ -196,6 +196,9 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         });
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // Android 15+ lays every window out under the system bars: a show takes the whole screen, the bars hidden (a
+        // swipe brings them back for a moment), the camera's side left black.
+        Ui.immersive(this, false);
         shown = this;
 
         MediaCast m = MediaCast.current;
@@ -1002,6 +1005,10 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         return true;
     }
 
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+
     @Override
     public void onBackPressed() {
         back();
@@ -1105,5 +1112,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             float knob = getHeight() / 2f;
             c.drawCircle(Math.max(knob, Math.min(getWidth() - knob, getWidth() * part)), knob, knob, done);
         }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (has) Ui.immersive(this, false);   // the bars a swipe brought back go again
     }
 }
