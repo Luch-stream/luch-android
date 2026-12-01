@@ -164,9 +164,13 @@ public class StatusActivity extends Activity {
                 .show();
     }
 
+    /** Whether this screen is in front now: a pairing request then shows here, not in a toast (PairPrompt). */
+    static volatile boolean inFront;
+
     @Override
     protected void onResume() {
         super.onResume();
+        inFront = true;
         Luch.addListener(listener);
         render();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
@@ -197,6 +201,7 @@ public class StatusActivity extends Activity {
 
     @Override
     protected void onPause() {
+        inFront = false;
         updateAnswer = null;
         Luch.removeListener(listener);
         for (android.animation.Animator a : pulses) a.pause();
@@ -766,14 +771,14 @@ public class StatusActivity extends Activity {
         return false;
     }
 
+    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+
+    @android.annotation.SuppressLint("GestureBackNavigation")
+
     @Override
     public void onBackPressed() {
         if (!backStep()) super.onBackPressed();
     }
-
-    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
-
-    @android.annotation.SuppressLint("GestureBackNavigation")
 
     /** Android 13+: the callback exists only while there is a step to go back to, so the system keeps its own exit animation otherwise. */
     private void syncBack() {
@@ -1457,17 +1462,17 @@ public class StatusActivity extends Activity {
         // Only in the GitHub build, when a newer release is out (Updater).
         Updater.Release r = demo ? null : Updater.available;
         if (r == null) return;
-        Button b = Ui.button(this, Updater.installing ? getString(R.string.update_installing) : getString(R.string.update_to, r.version),
-                false, v -> installUpdate());
-        b.setEnabled(!Updater.installing);
-        content.addView(b, pill(12));
-    }
         if (Updater.otherKey(this, r)) {
             // Not a button that can only fail again: what to do instead.
             content.addView(Ui.text(this, getString(R.string.update_other_key, r.version), 15, Ui.MUTED, false),
                     Ui.below(this, 12));
             return;
         }
+        Button b = Ui.button(this, Updater.installing ? getString(R.string.update_installing) : getString(R.string.update_to, r.version),
+                false, v -> installUpdate());
+        b.setEnabled(!Updater.installing);
+        content.addView(b, pill(12));
+    }
 
     /** Sent to Android's "install unknown apps" page by the update button. */
     private boolean updateAfterAllow;

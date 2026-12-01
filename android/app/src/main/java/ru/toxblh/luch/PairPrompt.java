@@ -335,7 +335,35 @@ final class PairPrompt {
         if (offersDeny()) b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_deny),
                 answerIntent("deny", 2)).build());
         nm.notify(CHANNEL, 0, b.build());
+        toastWhileAsking();
     }
+
+    /**
+     * A TV shows neither the notification nor, from Android 10, the app's screen brought up from the background: the
+     * request said in a toast, which a TV shows over anything, again until it is answered or the app's own screen
+     * (with the card) is in front. Enough to pair: the code is typed on the sender (LUCH-22, LUCH-28).
+     */
+    private void toastWhileAsking() {
+        if (toasting) return;
+        toasting = true;
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                if (current != PairPrompt.this || root != null || answered && code == null) {
+                    toasting = false;
+                    return;
+                }
+                if (!StatusActivity.inFront) {
+                    String text = code == null ? context.getString(R.string.pair_toast_ask, name)
+                            : context.getString(R.string.pair_toast_code, name, codeSpaced());
+                    android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show();
+                }
+                MAIN.postDelayed(this, 3_600);   // a long toast is 3.5 s
+            }
+        });
+    }
+
+    private boolean toasting;
 
     private PendingIntent answerIntent(String what, int request) {
         Intent i = new Intent(ACTION).setPackage(context.getPackageName()).putExtra("answer", what)
