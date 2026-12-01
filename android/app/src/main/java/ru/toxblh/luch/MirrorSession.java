@@ -63,6 +63,9 @@ final class MirrorSession {
     private static final int MAX_SHARDS = 4096;
     /** No packet at all for this long ends the session (the sender is gone). */
     private static final long SILENCE_MS = 15_000;
+    /** A quiet video this long: a key frame is asked for now and then (a still screen may give one), the last picture stays. */
+    private static final long STILL_MS = 3_000;
+    private long stillAskedAt;
     /** An IDR asked for and not seen after this long is asked for again (about RTT + 100 ms). */
     private static final long KEYFRAME_RETRY_MS = 150;
     /** Frames dropped in a row after which an IDR is asked for even with no frame complete yet. */
@@ -527,7 +530,13 @@ final class MirrorSession {
                 try {
                     videoSocket.receive(p);
                 } catch (SocketTimeoutException quiet) {
-                    if (SystemClock.uptimeMillis() - lastPacket > SILENCE_MS) throw new IOException("no video");
+                    long now = SystemClock.uptimeMillis();
+                    // a still screen sends no picture for a long time; the sender is gone only when its control connection is silent too
+                    if (now - lastPacket > SILENCE_MS && now - ControlServer.heardAt > SILENCE_MS) throw new IOException("no video");
+                    if (now - lastPacket > STILL_MS && now - stillAskedAt > STILL_MS) {
+                        stillAskedAt = now;
+                        askKeyframe();
+                    }
                     retryKeyframe();
                     continue;
                 }
