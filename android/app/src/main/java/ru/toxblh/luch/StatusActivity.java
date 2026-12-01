@@ -648,7 +648,15 @@ public class StatusActivity extends Activity {
     private void askCapture() {
         android.media.projection.MediaProjectionManager m =
                 (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(m.createScreenCaptureIntent(), REQUEST_CAPTURE);
+        try {
+            startActivityForResult(m.createScreenCaptureIntent(), REQUEST_CAPTURE);
+        } catch (ActivityNotFoundException | SecurityException none) {
+            // Some TVs leave out Android's screen capture question (its activity in System UI): nothing to show from
+            // here (LUCH-10, a Yandex TV).
+            pending = null;
+            Log.i(LuchService.TAG, "no screen capture here: " + none.getMessage());
+            Toast.makeText(this, R.string.send_no_capture, Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override

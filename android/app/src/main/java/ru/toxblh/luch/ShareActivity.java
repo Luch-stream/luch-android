@@ -198,7 +198,14 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private void askCapture() {
         android.media.projection.MediaProjectionManager m =
                 (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        startActivityForResult(m.createScreenCaptureIntent(), REQUEST_CAPTURE);
+        try {
+            startActivityForResult(m.createScreenCaptureIntent(), REQUEST_CAPTURE);
+        } catch (android.content.ActivityNotFoundException | SecurityException none) {
+            // No screen capture on this device (its System UI leaves the question out).
+            pending = null;
+            android.widget.Toast.makeText(this, R.string.send_no_capture, android.widget.Toast.LENGTH_LONG).show();
+            finish();
+        }
     }
 
     @Override
