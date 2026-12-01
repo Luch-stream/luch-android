@@ -124,14 +124,27 @@ final class PairPrompt {
         return code == null ? null : code.substring(0, 3) + " " + code.substring(3);
     }
 
-    /** Whether the answer is already given (the app's own screen then stops showing the buttons). */
-    boolean answered() {
-        return answered;
-    }
-
     /** Whether it is waiting for allow / deny rather than showing a code. */
     boolean asking() {
         return code == null;
+    }
+
+    /** Whether Allow is offered: the card, the notification and the app's own screen all follow this. */
+    boolean offersAllow() {
+        return asking() && !answered;
+    }
+
+    /** Whether Deny is offered: not between an Allow and the code it brings, which offers Deny again. */
+    boolean offersDeny() {
+        return !answered;
+    }
+
+    /**
+     * Whether Allow takes the focus: an older sender gets in on "allow" alone, and a question lets one computer take
+     * the screen from another, so there the safe button, Deny, is the one under the cursor.
+     */
+    boolean focusesAllow() {
+        return offersAllow() && !unencrypted;
     }
 
     String name() {
@@ -144,6 +157,9 @@ final class PairPrompt {
         if (answered || code != null) return;
         answered = true;
         answer.allow();
+        // The buttons go at once, wherever they are, until the code comes.
+        onMain(this::render);
+        Luch.notifyListeners();
     }
 
     void pressDeny() {
@@ -228,9 +244,10 @@ final class PairPrompt {
         body.setText(bodyText());
         digits.setVisibility(asking ? View.GONE : View.VISIBLE);
         if (!asking) digits.setText(codeSpaced());
-        allowButton.setVisibility(asking ? View.VISIBLE : View.GONE);
-        // An older sender gets in on "allow" alone: there the safe button is the one under the cursor.
-        (asking && !unencrypted ? allowButton : denyButton).requestFocus();
+        allowButton.setVisibility(offersAllow() ? View.VISIBLE : View.GONE);
+        denyButton.setVisibility(offersDeny() ? View.VISIBLE : View.GONE);
+        if (focusesAllow()) allowButton.requestFocus();
+        else if (offersDeny()) denyButton.requestFocus();
     }
 
     private void detach() {
@@ -299,9 +316,9 @@ final class PairPrompt {
             context.startActivity(open);
         } catch (RuntimeException ignored) {   // a background app may not start it; the notification is still there
         }
-        if (asking) b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_allow),
+        if (offersAllow()) b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_allow),
                 answerIntent("allow", 1)).build());
-        b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_deny),
+        if (offersDeny()) b.addAction(new Notification.Action.Builder(0, context.getString(R.string.pair_deny),
                 answerIntent("deny", 2)).build());
         nm.notify(CHANNEL, 0, b.build());
     }

@@ -299,19 +299,25 @@ public class StatusActivity extends Activity {
             digits.setLetterSpacing(0.15f);
             card.addView(digits, Ui.below(this, 8));
         }
+        // The same buttons as the card over other apps (PairPrompt.render): none once answered, Deny with the code.
         LinearLayout buttons = new LinearLayout(this);
-        Button deny = Ui.button(this, getString(R.string.pair_deny), false, v -> p.pressDeny());
-        if (p.asking()) {
+        Button focus = null;
+        if (p.offersAllow()) {
             Button allow = Ui.button(this, getString(R.string.pair_allow), true, v -> p.pressAllow());
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(0, dp(48), 1);
             bp.rightMargin = dp(8);
             buttons.addView(allow, bp);
-            card.addView(buttons, Ui.below(this, 14));
+            if (p.focusesAllow()) focus = allow;
+        }
+        if (p.offersDeny()) {
+            Button deny = Ui.button(this, getString(R.string.pair_deny), false, v -> p.pressDeny());
             buttons.addView(deny, new LinearLayout.LayoutParams(0, dp(48), 1));
-            allow.post(allow::requestFocus);
-        } else {
-            buttons.addView(deny, new LinearLayout.LayoutParams(0, dp(48), 1));
-            card.addView(buttons, Ui.below(this, 14));
+            if (focus == null) focus = deny;
+        }
+        if (buttons.getChildCount() > 0) card.addView(buttons, Ui.below(this, 14));
+        if (focus != null) {
+            Button first = focus;
+            first.post(first::requestFocus);
         }
         root.addView(card, Ui.below(this, 12));
     }
