@@ -63,6 +63,7 @@ public class InputTest {
         JSONArray caps = welcome.getJSONArray("input");
         assertTrue("welcome lists keyboards: " + caps, caps.toString().contains("keyboard"));
         assertTrue(welcome.has("touch_points"));
+        assertTrue("sealed input offered", welcome.optBoolean("input_sealed"));
         waitFor(() -> Bench.cached(context) != null && !Bench.running(), 180_000, "decoder bench did not finish");
     }
 
@@ -156,6 +157,43 @@ public class InputTest {
         assertTrue("two contacts were seen together", two);
         assertEquals("all up at the end", 0, record(got.get(got.size() - 1), 1)[0]);
         assertTrue("the release was repeated", got.size() - indexOfFirstAllUp(got) >= 3);
+    }
+
+    /**
+     * Sealed input (4i, version 1): the welcome offers it, a grant with "sealed":true gets version-1 datagrams whose
+     * records open under the session's media key with nonce 0x83 | 0 | sequence | 0 and the header as AAD.
+     */
+    @Test
+    public void aSealedGrantGetsSealedDatagrams() throws Exception {
+        startSession(MirrorActivity.TOUCH_DIRECT);
+        assertNotNull("a paired session has a media key", sender.mediaKey);
+        tap(960, 540);
+        nextOfType("input_request", 3_000);
+        sender.send(new JSONObject().put("t", "input").put("grant", "once").put("token", TOKEN)
+                .put("accept", new JSONArray().put("touch")).put("area", new JSONArray().put(1920).put(1080))
+                .put("sealed", true));
+        waitFor(() -> MirrorSession.current != null && MirrorSession.current.input.granted(), 3_000, "grant not taken");
+        tap(960, 540);
+        List<byte[]> got = datagrams(700);
+        assertTrue("datagrams: " + got.size(), got.size() >= 2);
+        MediaCrypt open = new MediaCrypt(sender.mediaKey);
+        boolean down = false;
+        for (byte[] p : got) {
+            assertEquals(3, p[0]);
+            assertEquals("version 1: sealed", 1, p[1]);
+            long seq = ByteBuffer.wrap(p).getInt(4) & 0xffffffffL;
+            byte[] aad = java.util.Arrays.copyOf(p, InputWire.HEADER);
+            byte[] body = java.util.Arrays.copyOfRange(p, InputWire.HEADER, p.length);
+            int n = open.open(InputWire.NONCE_KIND, seq, aad, body, 0, body.length);
+            assertTrue("opens under the media key", n > 0);
+            byte[] plain = new byte[InputWire.HEADER + n];
+            System.arraycopy(aad, 0, plain, 0, InputWire.HEADER);
+            System.arraycopy(body, 0, plain, InputWire.HEADER, n);
+            byte[] touch = record(plain, 1);
+            assertNotNull(touch);
+            if (touch[0] == 1) down = true;
+        }
+        assertTrue("the tap was in it", down);
     }
 
     @Test

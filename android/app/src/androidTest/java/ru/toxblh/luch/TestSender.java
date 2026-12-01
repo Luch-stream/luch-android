@@ -45,6 +45,8 @@ final class TestSender {
     byte[] ownFp, receiverFp;
     /** The media key from ready, when the session has one. */
     private MediaCrypt crypt;
+    /** The session's media key from ready, null in a session without sealed media. */
+    volatile byte[] mediaKey;
     String id = "test", name = "Test sender";
 
     /**
@@ -323,7 +325,8 @@ final class TestSender {
         JSONObject ready = next(5_000);
         assertEquals("ready: " + ready, "ready", ready.getString("t"));
         String key = ready.optString("key");
-        crypt = key.isEmpty() ? null : new MediaCrypt(android.util.Base64.decode(key, android.util.Base64.NO_WRAP));
+        mediaKey = key.isEmpty() ? null : android.util.Base64.decode(key, android.util.Base64.NO_WRAP);
+        crypt = mediaKey == null ? null : new MediaCrypt(mediaKey);
         return ready;
     }
 

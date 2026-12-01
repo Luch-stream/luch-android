@@ -989,6 +989,8 @@ final class ControlServer {
                 .put("hw", Caps.collect(context))
                 // What could control the sender from here (4i).
                 .put("input", Caps.input(context))
+                // Input sealed under the media key when the sender's grant asks for it (4i, version 1).
+                .put("input_sealed", true)
                 .put("touch_points", Caps.touchPoints(context))
                 .put("bench", Bench.cached(context) == null ? JSONObject.NULL : Bench.cached(context));
     }

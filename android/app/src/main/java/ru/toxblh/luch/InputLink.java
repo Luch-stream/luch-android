@@ -28,6 +28,8 @@ final class InputLink {
     static final int TAIL = 3;
 
     private final MirrorSession.Control control;
+    /** The session's media key (sealed media), or null: input can only go sealed with one. */
+    private final byte[] key;
     /** The sender said "input" in its hello: without that nothing is asked and the screen keeps its taps. */
     final boolean senderWants;
     final String senderName;
@@ -49,8 +51,9 @@ final class InputLink {
     /** Datagrams sent, for the tests. */
     volatile int sent;
 
-    InputLink(MirrorSession.Control control, boolean senderWants, String senderName) {
+    InputLink(MirrorSession.Control control, boolean senderWants, String senderName, byte[] key) {
         this.control = control;
+        this.key = key;
         this.senderWants = senderWants;
         this.senderName = senderName == null || senderName.isEmpty() ? "?" : senderName;
     }
@@ -131,8 +134,11 @@ final class InputLink {
             denied = false;
             boolean fresh = wire == null;
             long token = InputWire.parseToken(msg.optString("token"));
+            // Sealed (version 1) when the sender asks for it; it asks only in a session with a media key.
+            boolean sealed = msg.optBoolean("sealed") && key != null;
+            if (msg.optBoolean("sealed") && key == null) Log.w(LuchService.TAG, "input: sealed asked for without a key");
             // The same grant again (a kind added) goes on with the same numbers: a new start would look old to the sender.
-            if (fresh || wire.token() != token) wire = new InputWire(token);
+            if (fresh || wire.token() != token || wire.sealed() != sealed) wire = new InputWire(token, sealed ? crypt() : null);
             start();
             if (fresh) MirrorActivity.inputChanged(GRANTED, senderName);
         } else if ("no".equals(grant)) {
@@ -150,6 +156,14 @@ final class InputLink {
                 asked.clear();   // a later use may ask again
             }
             MirrorActivity.inputChanged(OFF, senderName);
+        }
+    }
+
+    private MediaCrypt crypt() {
+        try {
+            return new MediaCrypt(key);   // its own cipher: the media's is used on the receiving thread
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException("AES-GCM", e);
         }
     }
 
@@ -233,7 +247,7 @@ final class InputLink {
         InetAddress to = peer;
         if (s == null || to == null) return;
         byte[] b = w.encode(SystemClock.uptimeMillis());
-        if (b.length == InputWire.HEADER) return;   // nothing used yet: nothing to say
+        if (b == null || b.length == InputWire.HEADER) return;   // nothing used yet: nothing to say
         try {
             s.send(new DatagramPacket(b, b.length, to, peerPort));
             sent++;

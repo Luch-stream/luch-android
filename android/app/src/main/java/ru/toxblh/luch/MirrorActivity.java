@@ -723,7 +723,35 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             if (hover) tool |= InputWire.TOOL_HOVER;
         }
         return new InputWire.Contact(e.getPointerId(i), tool, InputWire.norm(nx(e.getX(i))),
-                InputWire.norm(ny(e.getY(i))), pressure);
+                InputWire.norm(ny(e.getY(i))), pressure, tool == InputWire.TOOL_FINGER ? null : pen(e, i));
+    }
+
+    /**
+     * Record 5 of a stylus or eraser (PROTOCOL.md 4i): its tilt where the device measures it, its height above the
+     * screen while hovering, its buttons. Android has no barrel rotation.
+     */
+    private static InputWire.Pen pen(MotionEvent e, int i) {
+        InputDevice d = e.getDevice();
+        int valid = InputWire.PEN_BUTTONS, tx = 0, ty = 0, distance = 0, buttons = 0;
+        if (d != null && d.getMotionRange(MotionEvent.AXIS_TILT, e.getSource()) != null) {
+            int[] t = InputWire.tilt(e.getAxisValue(MotionEvent.AXIS_TILT, i),
+                    e.getAxisValue(MotionEvent.AXIS_ORIENTATION, i));
+            tx = t[0];
+            ty = t[1];
+            valid |= InputWire.PEN_TILT;
+        }
+        InputDevice.MotionRange r = d == null ? null : d.getMotionRange(MotionEvent.AXIS_DISTANCE, e.getSource());
+        if (r != null && r.getRange() > 0) {
+            distance = InputWire.clamp16(Math.round((e.getAxisValue(MotionEvent.AXIS_DISTANCE, i) - r.getMin())
+                    / r.getRange() * 65535f));
+            valid |= InputWire.PEN_DISTANCE;
+        }
+        if (Build.VERSION.SDK_INT >= 23) {
+            int state = e.getButtonState();
+            if ((state & MotionEvent.BUTTON_STYLUS_PRIMARY) != 0) buttons |= InputWire.PEN_BARREL;
+            if ((state & MotionEvent.BUTTON_STYLUS_SECONDARY) != 0) buttons |= InputWire.PEN_BARREL2;
+        }
+        return new InputWire.Pen(valid, tx, ty, 0, distance, buttons);
     }
 
     /** Touchpad mode: the middle of the fingers drives a {@link Touchpad}. */

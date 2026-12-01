@@ -259,7 +259,7 @@ final class MirrorSession {
         audioSync = a != null && a.optBoolean("sync", false);
         watchDevice = start.optBoolean("watch_device", false);
         senderApp = start.optString("_app"); // put there by the control server from the sender's hello
-        input = new InputLink(control, start.optBoolean("_input"), start.optString("_name"));
+        input = new InputLink(control, start.optBoolean("_input"), start.optString("_name"), key);
         audioOnly = "audio".equals(start.optString("mode"));
         sync = SyncSession.from(start);
         android.hardware.display.DisplayManager dm = Compat.service(context,

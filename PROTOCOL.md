@@ -527,11 +527,11 @@ sender: a tablet showing a laptop's desktop, a TV with a keyboard or a gamepad p
 decides first.
 
 ```
-receiver → welcome … "input":["touch","stylus","keyboard","mouse","gamepad"],"touch_points":10
+receiver → welcome … "input":["touch","stylus","keyboard","mouse","gamepad"],"touch_points":10,"input_sealed":true
 sender   → hello  … "want":[…,"input"]
 receiver → {"t":"input_request","devices":["touch"]}
 sender   → {"t":"input","grant":"once"|"always","token":"<16 hex digits>","accept":["touch","pointer","keyboard","gamepad","pen"],
-            "area":[2560,1440]}
+            "area":[2560,1440],"sealed":true}
            or {"t":"input","grant":"no"}
 sender   → {"t":"input","grant":"off"}            control taken back during the session
 ```
@@ -548,7 +548,7 @@ sender   → {"t":"input","grant":"off"}            control taken back during th
 - **The grant.** `token` goes into every input datagram; `accept` is what the sender can inject now (a sender
   that has no touch screen device turns touches into the pointer itself; `pen` with pressure needs uinput on Linux,
   see luch-linux `docs/input.md`). `area` is the size of the shown area in the sender's logical pixels, for relative
-  motion. A grant ends with the session.
+  motion. `sealed`: the sender takes sealed input (version 1, below). A grant ends with the session.
 - **The remote stays the receiver's.** Keys of the TV remote (D-pad, OK, Back, Home, media keys) keep their meaning
   on the receiver; only full keyboards, mice, gamepads, the touch screen and the stylus go to the sender. Back from
   the system (a phone's gesture or button) still ends the session.
@@ -561,12 +561,12 @@ as in section 4, but the header is the input one:
 | Offset | Size | Field |
 |---|---|---|
 | 0 | u8 | kind: 3 input |
-| 1 | u8 | version: 0 |
+| 1 | u8 | version: 0 in the clear, 1 sealed (below) |
 | 2 | u16 | reserved, 0 |
 | 4 | u32 | packet sequence, +1 per packet; older or repeated ones are dropped (compared with wrap-around) |
 | 8 | u32 | time of the newest change in it, µs on the receiver's clock (low 32 bits) |
 | 12 | u64 | token from the grant (16 hex digits = 8 bytes, big-endian) |
-| 20 | … | records: u8 type, u8 length of what follows, then that many bytes; unknown types are skipped |
+| 20 | … | records: u8 type, u8 length of what follows, then that many bytes; unknown types are skipped. Version 1: the records sealed, then the 16-byte GCM tag |
 
 All numbers are big-endian. Positions are normalized to the picture: `x`, `y` are 0…65535 from the left/top edge
 to the right/bottom edge of the video frame as sent (the receiver's own bars and crop are taken out). The records
@@ -578,6 +578,7 @@ carry **state, not events**, so a lost datagram loses nothing but one in-between
 | 2 | pointer | u8 buttons (bit 0 left, 1 right, 2 middle, 3 back, 4 forward), u8 flags (bit 0 `x`/`y` valid, bit 1 the wheel is smooth: a touchpad), u16 x, u16 y, i32 rel x, i32 rel y (running totals of relative motion since the session began, 1/16 of a logical pixel of `area`), i32 wheel y, i32 wheel x (running totals, 120 per wheel notch, positive = down / right) |
 | 3 | keys | u16 number of the first event, u8 n, n × {u16 code, u8 1 down / 0 up}, then u8 h, h × u16 code held now. Codes are Linux evdev `KEY_*`/`BTN_*` numbers. |
 | 4 | gamepad | u8 index (0…3), u8 flags (bit 0 connected; 0 = unplugged), u32 buttons, i16 left x, left y, right x, right y (−32768…32767, y positive down), u16 left trigger, right trigger (0…65535) |
+| 5 | pen | u8 n, then n × {u8 id, u8 valid, i16 tilt x, i16 tilt y, u16 rotation, u16 distance, u8 buttons}: `id` is the type-1 contact it adds to. `valid` bits: 0 tilt, 1 rotation, 2 distance, 3 buttons. `tilt x`/`tilt y`: the pen's tilt from the screen's normal towards +x (right) / +y (down), hundredths of a degree, −9000…9000 (the convention of Linux `ABS_TILT_X/Y`, Windows `tiltX/tiltY`, W3C PointerEvent `tiltX/tiltY`). `rotation`: the barrel's rotation about its own axis, hundredths of a degree 0…35999 (Apple Pencil Pro roll, Wacom Art Pen). `distance`: height above the screen while hovering, 0 touching … 65535 at the edge of detection. `buttons`: bit 0 barrel button (same as type 1's +0x40), bit 1 second barrel button, bit 2 squeeze (Apple Pencil Pro), bit 3 double-tap (a 100 ms pulse). |
 
 - **Running totals and event numbers** make loss harmless: the sender moves the pointer by the difference to the
   last totals it saw, and applies key events whose number is newer than the last it applied (u16, wrap-around).
@@ -590,12 +591,72 @@ carry **state, not events**, so a lost datagram loses nothing but one in-between
   While anything is held or moving (a contact, a button, a key, a gamepad off centre) the state is sent again every
   50 ms, and three more times after everything is let go. Each datagram carries every record of a device used in
   the session (several gamepad records when several are plugged in).
+- **The pen.** Record 1 keeps the stylus's position, pressure, tool, button and hover flag; record 5 carries the rest
+  for the contacts of type 1 that are a stylus or eraser. Senders that do not know type 5 skip it (unknown types are
+  skipped already).
 - **The sender's watchdog.** No datagram for 500 ms while something is held: everything is let go (the Wi-Fi went,
   the receiver crashed). A datagram from another address or port, with a wrong token or before the grant, is dropped.
-- The token keeps out a blind injection on the LAN; it travels in the clear like the rest of the control channel.
+- The token keeps out a blind injection on the LAN. It reaches the sender over the control channel, which is TLS on
+  the TLS port (section 3a) and in the clear only on the plain port of older senders; a version-0 datagram itself
+  is readable on the LAN, token and keys typed alike. Sealed input (below) closes that.
+
+**Sealed input (version 1).** Input in the clear lets keystrokes typed on the receiver (passwords) cross the LAN
+readable. With sealed media (a `key` in `ready`, section 4) input is sealed too:
+
+- A receiver that can seal input lists `"input_sealed":true` in its welcome. The sender says it takes sealed input in
+  its grant, `"sealed":true`, only when the receiver's welcome lists `input_sealed` and the session has a `key`.
+- A receiver that sees `"sealed":true` sends **version 1** datagrams: the 20-byte header as above (kind 3, version 1,
+  reserved, sequence, time, token), then the records sealed with AES-128-GCM under the session's media `key`, then
+  the 16-byte GCM tag. Nonce (12 bytes): `0x83 | 0 0 0 | input packet sequence (u32, big-endian) | 0 0 0 0`. Media
+  nonces start with the media kind 1…3 (section 4, "Sealed media (v1)"); 0x83 (high bit = receiver → sender, low
+  bits = input) can never equal one under the same key, and the input sequence never repeats within a session.
+  AAD: the 20-byte input header exactly as sent (version byte = 1). A datagram that does not open is dropped (it is
+  not counted for the 500 ms watchdog).
+- A sender that granted `"sealed":true` drops version-0 datagrams in that session (no downgrade) and drops a
+  version-1 datagram whose tag does not verify. A receiver that did not see `"sealed":true` (an older sender) sends
+  version 0 as before. An older receiver ignores the unknown grant field and sends version 0: a sender that wants
+  sealed input would then get nothing usable, hence it asks only a receiver whose welcome lists `input_sealed`.
+
+Known vector (checked with Java's and Node's (OpenSSL) AES-GCM; the Android receiver's `InputSealedTest`):
+
+```
+key      000102030405060708090a0b0c0d0e0f
+header   03 01 0000 00000000 00012345 0123456789abcdef       kind 3, version 1, sequence 0, time 0x12345, token
+records  01 09 01 00 42 8000 4000 c000                        touch: 1 contact, id 0, stylus + button, x, y, pressure
+         05 0c 01 00 0d 0bb8 fc18 0000 0000 01                pen: id 0, valid tilt|distance|buttons, tilt x 30.00°,
+                                                              tilt y −10.00°, rotation 0, distance 0, barrel button
+nonce    83 000000 00000000 00000000
+AAD      the header (20 bytes)
+sealed   eec1a2af2f230475c0202de8e605a11d332331b6da28a45621
+tag      508ed90b0203a282fcd9665ec82e2f92
+datagram 0301000000000000000123450123456789abcdef eec1a2af2f230475c0202de8e605a11d332331b6da28a45621
+         508ed90b0203a282fcd9665ec82e2f92
+```
+
+**The pen on each platform** (record 5):
+
+- Receivers. iPad + Apple Pencil: `force`/`maximumPossibleForce` → type-1 pressure; `altitudeAngle` +
+  `azimuthAngle(in:)` → tilt x/y (tiltX = atan2(cos(az)·cos(alt), sin(alt)), tiltY = atan2(sin(az)·cos(alt),
+  sin(alt)), in degrees × 100; check the sign against the picture's axes); `rollAngle` (iPadOS 17.5+, Pencil Pro) →
+  rotation; hover (UIHoverGestureRecognizer, `zOffset` on iPad Pro M2+/M4) → type-1 hover flag + distance; squeeze
+  and double-tap (UIPencilInteraction) → buttons bits 2/3. Coalesced and predicted touches: send the newest real
+  sample each datagram, but use coalesced samples so no stroke detail is lost between datagrams (send at the display
+  rate, 120 Hz on ProMotion, or every change). Android: MotionEvent `AXIS_TILT` + `AXIS_ORIENTATION` → tilt x/y;
+  `AXIS_DISTANCE` → distance; `BUTTON_STYLUS_PRIMARY`/`SECONDARY` → buttons. Mac receiver: a Wacom-style tablet's
+  NSEvent tilt/rotation if one is used in the window.
+- Senders. Linux luchd (uinput pen device): `ABS_PRESSURE`, `ABS_TILT_X`/`ABS_TILT_Y` (with resolution so −90…90°),
+  `ABS_DISTANCE`, `ABS_WHEEL` or `ABS_Z` for rotation (whichever libinput maps to tablet tool rotation; libinput uses
+  `ABS_Z` for rotation on the Wacom Art Pen: check), `BTN_TOOL_PEN`/`BTN_TOOL_RUBBER`, `BTN_TOUCH`,
+  `BTN_STYLUS`/`BTN_STYLUS2`; a proper `INPUT_PROP_DIRECT` tablet so GNOME/KDE treat it as a pen (libinput tablet
+  tool), mapped to the shown monitor/window area; pressure over the full 16-bit range, not 4095. Mac sender: CGEvent
+  tablet pointer/proximity events (kCGTabletEvent… pressure, tiltX/Y −1…1, rotation) so Krita, Affinity and
+  Photoshop see a real pen. Windows sender: `InjectSyntheticPointerInput` with `PT_PEN` (pressure 0…1024,
+  tiltX/tiltY −90…90, rotation 0…359, `PEN_FLAG_BARREL`/`ERASER`, hover via `POINTER_FLAG_INRANGE` without
+  `INCONTACT`).
 
 **On the receiver** (Android): *direct* mode puts a touch where it is seen (real multitouch, the stylus with its
-pressure); *touchpad* mode moves the pointer by finger motion (`rel`), a tap clicks, a two-finger tap right-clicks, two
+pressure, and record 5 from `AXIS_TILT` + `AXIS_ORIENTATION` as tilt x/y, `AXIS_DISTANCE` scaled to its range as
+distance, `BUTTON_STYLUS_PRIMARY`/`SECONDARY` as buttons; Android has no barrel rotation); *touchpad* mode moves the pointer by finger motion (`rel`), a tap clicks, a two-finger tap right-clicks, two
 fingers scroll (`wheel`, smooth), a tap and then a drag holds the left button. A mouse is captured (Android 8+) and
 sends relative motion, so only the sender's cursor (in the picture) is seen; before Android 8 its position goes as
 `x`/`y`. A three-finger tap opens the receiver's own panel, where the mode is chosen.
