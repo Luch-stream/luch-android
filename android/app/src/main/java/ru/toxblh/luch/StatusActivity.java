@@ -207,6 +207,7 @@ public class StatusActivity extends Activity {
         root.removeAllViews();
         content = root;
         if (settingsOpen && !tvMode) {
+            pairCard();   // a request is answered here too, not hidden behind the settings
             settingsPage(enabled);
             updateButton(demo);
             syncBack();
