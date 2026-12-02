@@ -70,6 +70,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Ui.theme(this, true);   // over a picture: always dark
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The app opts into the new back handling (Android 13+), where onBackPressed is no longer called: without this,
         // Back closed the screen and the session ended a second later as "screen_closed" instead of "back" at once.
@@ -346,6 +347,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.theme(this, true);
         WifiManager wifi = Compat.service(getApplicationContext(), WifiManager.class);
         if (wifi != null && wifiLock == null) {
             int mode = Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY

@@ -52,6 +52,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
     @Override
     protected void onCreate(Bundle state) {
+        Ui.theme(this, false);   // its dialogs match the phone's dark or light
         super.onCreate(state);
         mirror = getIntent().getComponent() != null && getIntent().getComponent().getClassName().endsWith("ShareMirrorActivity");
         uris = uris(getIntent());

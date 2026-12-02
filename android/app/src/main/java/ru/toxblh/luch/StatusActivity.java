@@ -85,13 +85,14 @@ public class StatusActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle state) {
+        Ui.theme(this, false);
+        setTheme(Ui.windowTheme());
         super.onCreate(state);
         tvMode = Ui.isTv(this);
         // Made again after a language choice (or a rotation): stay on the settings page if it was open.
         settingsOpen = state != null && state.getBoolean("settings", false);
         if (Luch.enabled(this)) LuchService.start(this);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
+        Ui.bars(this, Ui.BG);
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
         scroll.setFillViewport(true);
@@ -170,6 +171,7 @@ public class StatusActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.theme(this, false);
         inFront = true;
         Luch.addListener(listener);
         render();
@@ -635,8 +637,7 @@ public class StatusActivity extends Activity {
 
     private Switch optionSwitch(boolean on, Toggle toggle) {
         Switch sw = new Switch(this);
-        sw.setTrackDrawable(getResources().getDrawable(R.drawable.switch_track));
-        sw.setThumbDrawable(getResources().getDrawable(R.drawable.switch_thumb));
+        Ui.skin(sw);
         sw.setChecked(on);
         sw.setOnCheckedChangeListener((b, checked) -> toggle.set(checked));
         return sw;
@@ -1440,8 +1441,7 @@ public class StatusActivity extends Activity {
         row.setPadding(dp(20), dp(14), dp(20), dp(14));
         row.addView(Ui.text(this, label, 17, Ui.TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Switch sw = new Switch(this);
-        sw.setTrackDrawable(getResources().getDrawable(R.drawable.switch_track));
-        sw.setThumbDrawable(getResources().getDrawable(R.drawable.switch_thumb));
+        Ui.skin(sw);
         sw.setChecked(on);
         sw.setOnCheckedChangeListener(l);
         row.addView(sw);

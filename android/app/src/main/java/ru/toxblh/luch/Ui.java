@@ -17,17 +17,119 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * The look of the status screen and of the panel over the picture: Material 3 Expressive, dark, with an amber accent.
- * One palette and one set of builders for both.
+ * The look of the app's screens and of the panel over the picture: Material 3 Expressive with an amber accent. One
+ * palette and one set of builders for all. A TV, and every screen over a picture, is dark; a phone or a tablet follows
+ * the system's dark or light (Android 10+, which has the switch; dark before it, as it always was).
  */
 final class Ui {
     // Taken from the reference design (luch-material-expressive): Material 3 dark with an amber primary.
-    static final int BG = 0xFF121318, CARD = 0xFF1E1F24, CARD_HIGH = 0xFF292A2F, BUTTON_TONAL = 0xFF292A2F, TILE = 0xFF3E4758,
-            TEXT = 0xFFE3E2E8, MUTED = 0xFFC4C6D0, OUTLINE = 0xFF47484D, DIVIDER = 0xFF47484D, OUTLINE_BUTTON = 0xFF939499,
-            AMBER = 0xFFFFBA5F, ON_AMBER = 0xFF472A00, AMBER_CONTAINER = 0xFF674100, HALO_OUTER = 0xFF302C29,
-            HALO_INNER = 0xFF534333;
+    private static final int[] DARK = {0xFF121318, 0xFF1E1F24, 0xFF292A2F, 0xFF292A2F, 0xFF3E4758, 0xFFE3E2E8, 0xFFC4C6D0,
+            0xFF47484D, 0xFF47484D, 0xFF939499, 0xFFFFBA5F, 0xFF472A00, 0xFF674100, 0xFF302C29, 0xFF534333};
+    // The same roles in Material 3's light scheme of the same amber: warm surfaces, the primary dark enough for white
+    // text on it and for amber words on a card.
+    private static final int[] LIGHT = {0xFFFFF8F3, 0xFFF8ECE1, 0xFFF1E5DA, 0xFFF1E5DA, 0xFFDDE3F6, 0xFF201B15, 0xFF51453A,
+            0xFFD5C4B5, 0xFFE7DACE, 0xFF837468, 0xFF845400, 0xFFFFFFFF, 0xFFFFDDB8, 0xFFFFEEDC, 0xFFFFDDB8};
+
+    static int BG, CARD, CARD_HIGH, BUTTON_TONAL, TILE, TEXT, MUTED, OUTLINE, DIVIDER, OUTLINE_BUTTON, AMBER, ON_AMBER,
+            AMBER_CONTAINER, HALO_OUTER, HALO_INNER;
+    /** Whether the palette in use is the dark one. */
+    static boolean dark;
+
+    static {
+        use(true);
+    }
 
     private Ui() {
+    }
+
+    private static void use(boolean night) {
+        int[] p = night ? DARK : LIGHT;
+        BG = p[0];
+        CARD = p[1];
+        CARD_HIGH = p[2];
+        BUTTON_TONAL = p[3];
+        TILE = p[4];
+        TEXT = p[5];
+        MUTED = p[6];
+        OUTLINE = p[7];
+        DIVIDER = p[8];
+        OUTLINE_BUTTON = p[9];
+        AMBER = p[10];
+        ON_AMBER = p[11];
+        AMBER_CONTAINER = p[12];
+        HALO_OUTER = p[13];
+        HALO_INNER = p[14];
+        dark = night;
+    }
+
+    /** The phone's choice of look (settings): the system's, or always dark or light. */
+    static final String LOOK = "look", LOOK_SYSTEM = "system", LOOK_DARK = "dark", LOOK_LIGHT = "light";
+
+    /**
+     * Whether {@code c} gets the light palette: never on a TV; on a phone or a tablet as chosen in the settings, by
+     * default as the system's dark theme says (Android 10+; before it there is no such switch, and the app stays dark).
+     */
+    static boolean light(Context c) {
+        if (isTv(c)) return false;
+        String look = c.getSharedPreferences("luch", Context.MODE_PRIVATE).getString(LOOK, LOOK_SYSTEM);
+        if (!LOOK_SYSTEM.equals(look)) return LOOK_LIGHT.equals(look);
+        if (android.os.Build.VERSION.SDK_INT < 29) return false;
+        int night = c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+        return night == android.content.res.Configuration.UI_MODE_NIGHT_NO;
+    }
+
+    /**
+     * The palette for the screen about to be drawn, before it is: the device's (see {@link #light}), or dark for a
+     * screen over a picture ({@code alwaysDark}). Called in onCreate and onResume of each screen, before setTheme's
+     * super call for the window's own theme to match ({@link #windowTheme}).
+     */
+    static void theme(Context c, boolean alwaysDark) {
+        use(alwaysDark || !light(c));
+    }
+
+    /** The window theme that goes with the palette: dialogs, switches and text fields drawn by Android match it. */
+    static int windowTheme() {
+        return dark ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar;
+    }
+
+    /** The status and navigation bars in the page's colour, their icons dark on a light page (Android 6 and 8.1+). */
+    static void bars(android.app.Activity a, int color) {
+        android.view.Window w = a.getWindow();
+        w.setStatusBarColor(color);
+        w.setNavigationBarColor(color);
+        View d = w.getDecorView();
+        int flags = d.getSystemUiVisibility();
+        int lightBars = (android.os.Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
+                | (android.os.Build.VERSION.SDK_INT >= 27 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        boolean lightColor = Color.luminance(color) > 0.5f;
+        d.setSystemUiVisibility(lightColor ? flags | lightBars : flags & ~lightBars);
+    }
+
+    /** A switch in the palette's colours: an amber track when on, an outlined one when off. */
+    static void skin(android.widget.Switch sw) {
+        Context c = sw.getContext();
+        android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable on = round(c, AMBER, 16, 0);
+        on.setSize(dp(c, 52), dp(c, 32));
+        GradientDrawable off = round(c, CARD_HIGH, 16, 0);
+        off.setStroke(dp(c, 2), OUTLINE_BUTTON);
+        off.setSize(dp(c, 52), dp(c, 32));
+        track.addState(new int[]{android.R.attr.state_checked}, on);
+        track.addState(new int[]{}, off);
+        android.graphics.drawable.StateListDrawable thumb = new android.graphics.drawable.StateListDrawable();
+        thumb.addState(new int[]{android.R.attr.state_checked}, dot(c, ON_AMBER, 24));
+        thumb.addState(new int[]{}, dot(c, OUTLINE_BUTTON, 14));
+        sw.setTrackDrawable(track);
+        sw.setThumbDrawable(thumb);
+    }
+
+    /** A dot {@code sizeDp} across in the middle of a 32 dp square: a switch's thumb. */
+    private static android.graphics.drawable.Drawable dot(Context c, int color, int sizeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        g.setSize(dp(c, sizeDp), dp(c, sizeDp));
+        return new android.graphics.drawable.InsetDrawable(g, dp(c, (32 - sizeDp) / 2));
     }
 
     static int dp(Context c, int v) {

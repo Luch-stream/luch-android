@@ -82,6 +82,7 @@ public class PhotoActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Ui.theme(this, true);   // over a picture: always dark
         instance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
@@ -130,6 +131,7 @@ public class PhotoActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.theme(this, true);
         PhotoSession s = PhotoSession.current;
         if (s == null) {
             finish();

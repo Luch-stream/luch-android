@@ -92,6 +92,8 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
 
     @Override
     protected void onCreate(Bundle state) {
+        Ui.theme(this, false);
+        setTheme(Ui.windowTheme());
         super.onCreate(state);
         thumbs = new Thumbs(this);
         if (state != null) {

@@ -37,6 +37,11 @@ final class Compat {
      */
     @SuppressWarnings("deprecation")   // THEME_DEVICE_DEFAULT_DARK: the way before Android 5.1
     static int alertTheme() {
+        // the palette's dark or light (Ui.theme), so a dialog matches the screen under it
+        if (!Ui.dark) {
+            return Build.VERSION.SDK_INT >= 22 ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+                    : android.app.AlertDialog.THEME_DEVICE_DEFAULT_LIGHT;
+        }
         return Build.VERSION.SDK_INT >= 22 ? android.R.style.Theme_DeviceDefault_Dialog_Alert
                 : android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK;
     }
