@@ -44,13 +44,13 @@ Failures worth knowing about (a digest or key mismatch, the installer refusing) 
   `LUCH_KEYSTORE_PASSWORD`, `LUCH_KEY_ALIAS`, `LUCH_KEY_PASSWORD`. **Every release must be signed with that same
   key**: Android installs an update only over an APK with the same signature. If the key is lost, installed copies
   can never be updated again; keep a copy of it outside GitHub.
-- Without the secrets CI publishes `luch-release-unsigned.apk` instead, which the updater ignores.
+- Without the secrets the release step stops: an unsigned APK is not published (the updater would ignore it anyway).
 - Raise `versionName` in `android/app/build.gradle` (the code follows it: 0.6 → 600, 1.2.3 → 10203), tag `vX.Y`,
   push the tag. Both CIs build the same numbers, so a TV that took one feed's APK can take the other's next time.
-- Each release also carries `luch-dev-debug.apk`: a debug build as a separate app (`ru.toxblh.luch.dev`, "-dev" in its
-  version), which installs beside the real one and never updates itself. Releases up to 0.5.1 published
-  `luch-debug.apk` under the real app's id, signed with the debug key: a device that took it can never update, and its
-  status screen says so once a release is out. Such APKs (and releases from before the release key, 0.2) are left
+- A release carries `luch-release.apk` only (and its `.sha256` on ALS). Debug builds are not published, not even as CI
+  artifacts: whoever needs one builds it (`./gradlew -PluchDev assembleGithubDebug` gives `ru.toxblh.luch.dev`, which
+  installs beside the real app). Releases up to 0.5.1 published `luch-debug.apk` under the real app's id, signed with
+  the debug key: a device that took it can never update, and its status screen says so once a release is out. Such APKs (and releases from before the release key, 0.2) are left
   for `luch-release.apk` by hand: uninstall, then install it (`adb install`).
   A release build signed with the debug key (`-PluchDebugSign`) does not offer updates at all, since every one
   would fail on the press.

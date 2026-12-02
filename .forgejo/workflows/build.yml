@@ -66,11 +66,7 @@ jobs:
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           ./gradlew --no-daemon $args assembleGithubRelease assembleFdroidRelease
-          # The debug APK is a separate app (ru.toxblh.luch.dev, "-dev" in its version): one signed with the debug key
-          # under the real app's id installs over nothing later and never updates (LUCH-1L).
-          ./gradlew --no-daemon $args -PluchDev assembleGithubDebug
           mkdir -p ../dist
-          cp app/build/outputs/apk/github/debug/app-github-debug.apk ../dist/luch-dev-debug.apk
           for f in app/build/outputs/apk/github/release/*.apk; do
             case "$f" in
               *unsigned*) cp "$f" ../dist/luch-release-unsigned.apk ;;
@@ -91,7 +87,9 @@ jobs:
             -d "{\"tag_name\":\"$TAG\",\"target_commitish\":\"$GITHUB_SHA\",\"name\":\"$TAG\",\"draft\":false,\"prerelease\":false}" "$API/releases")
           [ "$code" = 201 ] || { echo "release: HTTP $code"; cat rel.json; exit 1; }
           id=$(jq -r .id rel.json)
-          for f in dist/*; do
+          # The release APK and its digest only: a debug build in a release was taken for the app (LUCH-1L, LUCH-29).
+          for f in dist/luch-release.apk dist/luch-release.apk.sha256; do
+            [ -f "$f" ] || { echo "release: $f was not built (no release key?)"; exit 1; }
             curl -fsS -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
           done
           echo "release $TAG published"
