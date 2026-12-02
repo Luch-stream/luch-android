@@ -437,12 +437,31 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         if (a != null) a.runOnUiThread(a::showLatencyLab);
     }
 
+    /** The mirror screen's last toast, for the next one or the latency lab to take down (main thread). */
+    private static android.widget.Toast lastToast;
+
+    /**
+     * A short word on the screen: the one before goes at once rather than queueing (a session's first seconds may say
+     * three things), and nothing while the latency lab is on, whose pattern a toast would cover for the camera.
+     */
+    private static void say(android.content.Context c, String text) {
+        if (lastToast != null) lastToast.cancel();
+        lastToast = null;
+        if (latencyLab != null) return;
+        lastToast = android.widget.Toast.makeText(c.getApplicationContext(), text, android.widget.Toast.LENGTH_SHORT);
+        lastToast.show();
+    }
+
     static boolean latencyLabOn() {
         return latencyLab != null;
     }
 
     private void showLatencyLab() {
         boolean on = latencyLab != null;
+        if (on && lastToast != null) {   // over the pattern, where the camera reads it
+            lastToast.cancel();
+            lastToast = null;
+        }
         if (on && latencyOverlay == null) {
             latencyOverlay = new LatencyOverlay(this);
             rootView.addView(latencyOverlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1059,7 +1078,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
                 default: text = R.string.input_off; break;
             }
             if (!InputLink.GRANTED.equals(what)) a.releaseCapture();
-            android.widget.Toast.makeText(a, a.getString(text, sender), android.widget.Toast.LENGTH_SHORT).show();
+            say(a, a.getString(text, sender));
             a.refreshPanel();
         });
     }
@@ -1146,7 +1165,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
             setFitMode((fitMode + 1) % MODES);
-            android.widget.Toast.makeText(this, fitNames()[fitMode], android.widget.Toast.LENGTH_SHORT).show();
+            say(this, fitNames()[fitMode]);
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER
