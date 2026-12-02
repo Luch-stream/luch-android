@@ -235,6 +235,7 @@ final class InputLink {
                 continue;
             }
             sendNow(w);
+            if (w.pending()) sendNow(w);   // a quick tap's down went first: its up right after
             if (closed) return;
             if (w.active(SystemClock.uptimeMillis())) tail = TAIL;
             else if (repeat) tail = Math.max(0, tail - 1);

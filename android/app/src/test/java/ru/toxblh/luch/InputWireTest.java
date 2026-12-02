@@ -224,4 +224,24 @@ public class InputWireTest {
         assertEquals(2, p[keys + 4]);        // the down and the up of Space
         assertEquals(0, p[keys + 5 + 6]);    // nothing held
     }
+
+    /** A tap faster than a datagram: its down goes first, then the up; the sender sees the click (InputTest, sealed). */
+    @Test
+    public void aQuickTapIsNotLostBetweenDatagrams() {
+        InputWire w = new InputWire(TOKEN);
+        w.setContacts(Collections.emptyList(), 1);
+        w.encode(0);
+        w.setContacts(Collections.singletonList(new InputWire.Contact(0, InputWire.TOOL_FINGER, 10, 20, 0)), 2);
+        w.setContacts(Collections.emptyList(), 3);
+        assertTrue(w.pending());
+        byte[] down = w.encode(0);
+        assertEquals("the down first", 1, down[InputWire.HEADER + 2]);
+        assertFalse(w.pending());
+        byte[] up = w.encode(0);
+        assertEquals("then the up", 0, up[InputWire.HEADER + 2]);
+        // A move of a contact that is still down replaces the older state as before.
+        w.setContacts(Collections.singletonList(new InputWire.Contact(0, InputWire.TOOL_FINGER, 10, 20, 0)), 4);
+        w.setContacts(Collections.singletonList(new InputWire.Contact(0, InputWire.TOOL_FINGER, 30, 40, 0)), 5);
+        assertFalse(w.pending());
+    }
 }

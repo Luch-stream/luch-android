@@ -121,6 +121,9 @@ final class InputWire {
 
     private boolean touchUsed;
     private List<Contact> contacts = new ArrayList<>();
+    /** Whether {@link #contacts} has gone out in a datagram; a state held back to go before it, or null. */
+    private boolean contactsSent = true;
+    private List<Contact> heldBack;
 
     private boolean pointerUsed, absValid, smooth;
     private int buttons, x, y;
@@ -179,8 +182,28 @@ final class InputWire {
 
     synchronized void setContacts(List<Contact> now, int us) {
         touchUsed = true;
-        contacts = new ArrayList<>(now.subList(0, Math.min(now.size(), MAX_CONTACTS)));
+        List<Contact> next = new ArrayList<>(now.subList(0, Math.min(now.size(), MAX_CONTACTS)));
+        // A contact that comes and goes before a datagram took it (a quick tap while the last one was being sealed
+        // and sent) would never reach the sender: the state with it goes first, the newer one right after.
+        if (!contactsSent && unsentGoes(contacts, next) && heldBack == null) heldBack = contacts;
+        contacts = next;
+        contactsSent = false;
         touched(us);
+    }
+
+    /** Whether a contact of {@code before} is missing from {@code after}. */
+    private static boolean unsentGoes(List<Contact> before, List<Contact> after) {
+        outer:
+        for (Contact b : before) {
+            for (Contact a : after) if (a.id == b.id) continue outer;
+            return true;
+        }
+        return false;
+    }
+
+    /** Whether a state is waiting behind the one about to go (heldBack): the sender sends again at once. */
+    synchronized boolean pending() {
+        return heldBack != null;
     }
 
     synchronized void setButtons(int b, int us) {
@@ -294,6 +317,9 @@ final class InputWire {
         b.put((byte) KIND).put((byte) (crypt != null ? VERSION_SEALED : VERSION)).putShort((short) 0).putInt(number)
                 .putInt(changedUs).putLong(token);
         if (touchUsed) {
+            List<Contact> contacts = heldBack != null ? heldBack : this.contacts;
+            if (heldBack != null) heldBack = null;
+            else contactsSent = true;
             b.put((byte) T_TOUCH).put((byte) (1 + contacts.size() * 8)).put((byte) contacts.size());
             int pens = 0;
             for (Contact c : contacts) {
