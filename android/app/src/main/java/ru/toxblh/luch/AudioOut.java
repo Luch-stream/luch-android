@@ -168,6 +168,17 @@ final class AudioOut implements AudioPlayout.Output {
         return clock.hearNs(written, buffered(), nowNs);
     }
 
+    /**
+     * {@link #hearNs(long)} for the stats (audio_ms): never before the frames still waiting ahead of it have played. A
+     * track that ran dry goes on counting positions on some devices (the API 36 emulator), and its line then puts the
+     * next frame in the past: audio_ms below zero (AudioModesTest). Not for the sync's playout, which follows the
+     * line itself and is thrown off by a floor under it.
+     */
+    long measuredHearNs(long nowNs) {
+        long earliest = nowNs + Math.round(buffered() * 1e9 / clock.rate());
+        return Math.max(hearNs(nowNs), earliest);
+    }
+
     /** Frames written and not yet taken by the mixer. */
     @Override
     public int buffered() {

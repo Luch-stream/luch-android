@@ -1098,7 +1098,10 @@ final class MirrorSession {
                     int u = track.getUnderrunCount();
                     if (u > underruns && playout != null) out.clock.rewarm();
                     if (u > underruns && bufMs < MAX_AUDIO_BUFFER_MS) {
-                        bufMs += AUDIO_BUFFER_STEP_MS;
+                        // A step per underrun of the last second, up to four: a track that ran dry twenty times a
+                        // second (the API 36 emulator at the start) is not left crackling for several seconds of
+                        // single steps, nor the sync's playout resyncing all that while.
+                        bufMs = Math.min(MAX_AUDIO_BUFFER_MS, bufMs + AUDIO_BUFFER_STEP_MS * Math.min(4, u - underruns));
                         int frames = track.setBufferSizeInFrames(audioRate * bufMs / 1000);
                         bufMs = frames * 1000 / audioRate;   // the track's capacity may cap it
                         target = frames;
@@ -1167,7 +1170,7 @@ final class MirrorSession {
                             // The track holds about two frames; when it is full the rest is dropped rather than queued,
                             // so audio never drifts behind the picture.
                             out.poll(now);
-                            long hear = out.hearNs(now);
+                            long hear = out.measuredHearNs(now);
                             if (out.write(pcm, 0, info.size) > 0) {
                                 synchronized (audioMs) {
                                     audioMs.add((hear - arrived) / 1e6);
