@@ -312,12 +312,16 @@ final class TestSender {
 
     /** The picture's size in a start. */
     int width = 1920, height = 1080;
+    /** A start's mode: "mirror", or "audio" for sound only (PROTOCOL.md 4d: no video block). */
+    String mode = "mirror";
 
     JSONObject startCodec(String mime, JSONObject audio) throws Exception {
         codec = mime;
-        JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror")
-                .put("video", new JSONObject().put("codec", codec).put("width", width).put("height", height)
-                        .put("fps", 30));
+        JSONObject start = new JSONObject().put("t", "start").put("mode", mode);
+        if (!"audio".equals(mode)) {
+            start.put("video", new JSONObject().put("codec", codec).put("width", width).put("height", height)
+                    .put("fps", 30));
+        }
         if (audio != null) start.put("audio", audio);
         if (group != null) start.put("group", group);
         if (watchDevice) start.put("watch_device", true);
@@ -356,10 +360,22 @@ final class TestSender {
         return p;
     }
 
+    /** 5 ms of raw PCM silence (PROTOCOL.md 4, audio/pcm): 240 stereo frames of 16-bit zeros, 960 bytes. */
+    static byte[] silentPcm() {
+        return new byte[960];
+    }
+
     /** Silent Opus frames every 5 ms to {@code port} for {@code ms}, on a thread of their own; pts on the video's clock. */
     Thread streamSilence(int port, long ms) {
+        return streamSound(port, ms, silentOpus(), 0);
+    }
+
+    /**
+     * {@code f}, a frame of sound, every 5 ms to {@code port} for {@code ms}, on a thread of their own; pts on the video's clock. With
+     * {@code loseEvery} above 0 every such frame is lost on the way: its number is used, nothing is sent.
+     */
+    Thread streamSound(int port, long ms, byte[] f, int loseEvery) {
         Thread t = new Thread(() -> {
-            byte[] f = silentOpus();
             try {
                 DatagramSocket udp = udp(true);
                 InetAddress to = InetAddress.getByName("127.0.0.1");
@@ -368,6 +384,10 @@ final class TestSender {
                 for (int s = 0; SystemClock.uptimeMillis() - start < ms; s++) {
                     // The pts of a 5 ms chunk, as an encoder stamps it: its first sample's capture time.
                     long pts = pts0 + s * 5000L;
+                    if (loseEvery > 0 && s % loseEvery == loseEvery - 1) {
+                        SystemClock.sleep(Math.max(0, start + (s + 1) * 5L - SystemClock.uptimeMillis()));
+                        continue;
+                    }
                     int wireLen = crypt == null ? f.length : f.length + MediaCrypt.TAG_BYTES;
                     byte[] head = ByteBuffer.allocate(MirrorSession.HEADER).put((byte) 2).put((byte) 0)
                             .putShort((short) 0).putShort((short) 1).putShort((short) 0).putInt(s).putInt((int) pts)

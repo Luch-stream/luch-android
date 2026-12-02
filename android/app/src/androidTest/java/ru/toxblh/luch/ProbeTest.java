@@ -42,13 +42,25 @@ public class ProbeTest {
 
     @Test
     public void sweepsArePlayedAtPtsPlusDPlusTheOffset() throws Exception {
+        sweeps("audio/opus");
+    }
+
+    /** The same in raw PCM (PROTOCOL.md 4, audio/pcm): no decoder, the frames go to the playout as they come. */
+    @Test
+    public void sweepsArePlayedInPcmSoundToo() throws Exception {
+        sweeps("audio/pcm");
+    }
+
+    private void sweeps(String codec) throws Exception {
+        boolean pcm = codec.equals("audio/pcm");
         sender.group = new JSONObject().put("id", "test-group").put("timeline", 3).put("role", "both")
                 .put("mode", "watch").put("tolerance_ms", 0).put("offset_ms", 5);
         sender.delayUnits = 3000;   // D = 300 ms
-        JSONObject ready = sender.start(new JSONObject().put("codec", "audio/opus").put("rate", 48000)
+        JSONObject ready = sender.start(new JSONObject().put("codec", codec).put("rate", 48000)
                 .put("channels", 2).put("frame_ms", 5));
-        sender.sendOpusHead(ready.getInt("audio_port"));
-        Thread a = sender.streamSilence(ready.getInt("audio_port"), 9_000);
+        if (!pcm) sender.sendOpusHead(ready.getInt("audio_port"));
+        Thread a = sender.streamSound(ready.getInt("audio_port"), 9_000,
+                pcm ? TestSender.silentPcm() : TestSender.silentOpus(), 0);
         Thread v = new Thread(() -> {
             try {
                 sender.stream(ready.getInt("video_port"), 9_000);
@@ -68,7 +80,7 @@ public class ProbeTest {
             if ("probe_done".equals(m.optString("t")) || "error".equals(m.optString("t"))) done = m;
         }
         assertNotNull(done);
-        Log.i("LuchTest", "probe " + done);
+        Log.i("LuchTest", "probe " + codec + " " + done);
         assertEquals(done.toString(), "probe_done", done.getString("t"));
         assertEquals("p1", done.getString("id"));
         assertTrue(done.toString(), done.getString("src").matches("timestamp|head"));
