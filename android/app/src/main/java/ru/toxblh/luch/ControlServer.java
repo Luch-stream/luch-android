@@ -1029,6 +1029,14 @@ final class ControlServer {
                     .put("detail", "mode " + msg.optString("mode") + " not supported"));
             return;
         }
+        // Sound in a format this receiver does not play: refused, so that the sender can start again without it
+        // rather than show a picture that should have sound (PROTOCOL.md 4, audio).
+        JSONObject audio = msg.optJSONObject("audio");
+        String sound = audio == null ? null : audio.optString("codec", MirrorSession.OPUS);
+        if (sound != null && !sound.equals(MirrorSession.OPUS) && !sound.equals(MirrorSession.PCM)) {
+            send(out, new JSONObject().put("t", "error").put("code", "codec").put("detail", sound).put("for", "start"));
+            return;
+        }
         try {
             msg.put("_app", peerApp).put("_input", peerInput).put("_name", peerName);
             // Over TLS the media is sealed with a key of this session, given only in the ready.

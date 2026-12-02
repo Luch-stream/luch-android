@@ -64,27 +64,6 @@ final class AudioOut implements AudioPlayout.Output {
         return playing;
     }
 
-    /** Writes without blocking (what does not fit is dropped), starts the track on the first sound; returns frames. */
-    int write(byte[] pcm, int off, int bytes) {
-        int n;
-        if (Build.VERSION.SDK_INT >= 23) {
-            n = track.write(pcm, off, bytes, AudioTrack.WRITE_NON_BLOCKING);
-        } else {
-            // Android 5: no non-blocking byte[] write; a direct ByteBuffer is.
-            java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(pcm, off, bytes);
-            n = track.write(b, bytes, AudioTrack.WRITE_NON_BLOCKING);
-        }
-        if (n <= 0) return 0;
-        int frames = n / frameBytes;
-        written += frames;
-        if (!playing) {
-            track.play();
-            playing = true;
-            startedNs = System.nanoTime();
-        }
-        return frames;
-    }
-
     /** Whether the sender's clock is known too: the playout needs both. */
     volatile java.util.concurrent.Callable<Boolean> senderClock = () -> false;
     private java.nio.ByteBuffer shorts;
@@ -94,6 +73,7 @@ final class AudioOut implements AudioPlayout.Output {
         return hearNs(System.nanoTime());
     }
 
+    /** Writes without blocking (what does not fit is dropped), starts the track on the first sound; returns frames. */
     @Override
     public int write(short[] pcm, int frames) {
         int n;
