@@ -66,7 +66,10 @@ final class LatencyOverlay extends View implements Choreographer.FrameCallback {
             deltas[deltaCount++ % deltas.length] = d;
             long[] sorted = java.util.Arrays.copyOf(deltas, Math.min(deltaCount, deltas.length));
             java.util.Arrays.sort(sorted);
-            periodNanos = sorted[sorted.length / 2];
+            // The refresh period is the low tail of the gaps, not their median: frame times are VSYNC times, so a gap is
+            // a whole number of refreshes, and a busy screen (a 1080p software decoder on an emulator) that misses half
+            // of them would otherwise count each double gap as one and the clock would run slow.
+            periodNanos = sorted[sorted.length / 10];
             count += Math.max(1, Math.round(d / periodNanos));
         }
         lastNanos = nanos;
