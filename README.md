@@ -69,17 +69,21 @@ filming both at 240 fps; the receiver then draws its own pattern in the corner (
 
 ## From an Android phone
 
-The same APK on a phone is also a sender:
+The same APK on a phone is also a sender. It opens on three pages under a bar (a rail on a tablet), dark or light as
+the system is:
 
-- **Send → Show** puts the phone's screen on a TV, with its sound on Android 10+.
+- **TVs**: the TVs around, each with **Show screen** (the phone's screen, with its sound on Android 10+) and its
+  photos; what this phone shows now, with Stop.
+- **Gallery**: the phone's own photos and videos by day and by album. A tap shows the original file on the chosen TV
+  (a 4K video plays as 4K, a photo at the TV's resolution); a swipe in the full screen view turns the TV, and the TV's
+  remote turns the phone's view. A video has play, pause, ±10 s, seek, speed, sound track and subtitles on the phone;
+  photos have a slideshow. A long press picks several to show together. The github and F-Droid builds read the
+  library with Android's photo and video permission (on Android 14 the person may allow only some); the Play build,
+  and anyone who would rather not give it, chooses files in the system's photo picker instead.
+- **Settings**, with the phone as a receiver itself.
 - **Show on TV** in any app's share sheet sends photos, a video or a sound, a PDF or a link to the TV in its own
   quality (the TV fetches the file from the phone over the local network); the notification turns photos and pages
   and pauses a video.
-- **Send → Photos and videos** is a gallery of the phone's own photos and videos, newest first, by album: a tap shows
-  the original file on the TV, a swipe in the full screen view turns the TV to the next one (and the TV's remote turns
-  the phone's view), and a video plays there with play, pause, ±10 s and seek on the phone. The github and F-Droid
-  builds read the library with Android's photo and video permission (on Android 14 the person may allow only some);
-  the Play build, and anyone who would rather not give it, chooses files in the system's photo picker instead.
 
 A TV that was never paired shows a code to type on the phone, once.
 
