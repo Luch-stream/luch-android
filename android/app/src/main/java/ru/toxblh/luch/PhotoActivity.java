@@ -314,12 +314,26 @@ public class PhotoActivity extends Activity {
         BitmapFactory.decodeFile(file.getPath(), o);
         if (o.outWidth <= 0) throw new java.io.IOException("not an image");
         int want = Math.min(MAX_SIDE, Math.max(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 3 / 2);
+        // Also no more than a sixth of the app's heap: the photo up, the one fading out and the neighbour being decoded
+        // are held at once, and a TV's heap can be small (a 12 MP photo is 48 MB whole).
+        long budget = Runtime.getRuntime().maxMemory() / 6;
         int sample = 1;
-        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= want) sample *= 2;
-        o = new BitmapFactory.Options();
-        o.inSampleSize = sample;
-        Bitmap bmp = BitmapFactory.decodeFile(file.getPath(), o);
-        if (bmp == null) throw new java.io.IOException("cannot decode");
+        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= want
+                || (long) (o.outWidth / sample) * (o.outHeight / sample) * 4 > budget) {
+            sample *= 2;
+        }
+        Bitmap bmp = null;
+        for (int tries = 0; bmp == null && tries < 3; tries++, sample *= 2) {
+            o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            try {
+                bmp = BitmapFactory.decodeFile(file.getPath(), o);
+                if (bmp == null) throw new java.io.IOException("cannot decode");
+            } catch (OutOfMemoryError e) {
+                System.gc();   // the heap was busier than thought: a coarser picture, not a crash
+            }
+        }
+        if (bmp == null) throw new java.io.IOException("too big for this TV's memory");
         int rotate = 0;
         try {
             int ori = new android.media.ExifInterface(file.getPath()).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
