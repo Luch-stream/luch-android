@@ -47,8 +47,11 @@ Failures worth knowing about (a digest or key mismatch, the installer refusing) 
 - Without the secrets CI publishes `luch-release-unsigned.apk` instead, which the updater ignores.
 - Raise `versionName` in `android/app/build.gradle` (the code follows it: 0.6 → 600, 1.2.3 → 10203), tag `vX.Y`,
   push the tag. Both CIs build the same numbers, so a TV that took one feed's APK can take the other's next time.
-- APKs signed with another key (`luch-debug.apk`, or a release from before the release key, 0.2) cannot be updated
-  over: install `luch-release.apk` once by hand (`adb install`; uninstall the old one first if Android refuses).
+- Each release also carries `luch-dev-debug.apk`: a debug build as a separate app (`ru.toxblh.luch.dev`, "-dev" in its
+  version), which installs beside the real one and never updates itself. Releases up to 0.5.1 published
+  `luch-debug.apk` under the real app's id, signed with the debug key: a device that took it can never update, and its
+  status screen says so once a release is out. Such APKs (and releases from before the release key, 0.2) are left
+  for `luch-release.apk` by hand: uninstall, then install it (`adb install`).
   A release build signed with the debug key (`-PluchDebugSign`) does not offer updates at all, since every one
   would fail on the press.
 

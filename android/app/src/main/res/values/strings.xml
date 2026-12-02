@@ -140,6 +140,7 @@
     <string name="pair_toast_code">%1$s wants to connect. Code: %2$s (type it there)</string>
     <string name="pair_toast_ask">%s asks to connect: open Luch on this TV to answer</string>
     <string name="send_no_capture">This device cannot share its screen: its system has no screen capture.</string>
+    <string name="update_debug_key">Luch %s is out, but this is a test build signed with the debug key: it can never update itself. Uninstall it and install luch-release.apk from the releases page.</string>
     <string name="forget_yes">Forget</string>
     <string name="blocked_row">%1$s: not let in for %2$d min after refusals</string>
     <string name="unblock">Unblock</string>

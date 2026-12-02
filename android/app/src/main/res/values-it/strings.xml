@@ -140,6 +140,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="pair_toast_code">%1$s vuole connettersi. Codice: %2$s (digitalo lì)</string>
     <string name="pair_toast_ask">%s chiede di connettersi: apri Luch su questa TV per rispondere</string>
     <string name="send_no_capture">Questo dispositivo non può condividere lo schermo: il suo sistema non ha la cattura dello schermo.</string>
+    <string name="update_debug_key">È uscito Luch %s, ma questa è una build di prova firmata con la chiave di debug: non potrà mai aggiornarsi. Disinstallala e installa luch-release.apk dalla pagina delle release.</string>
     <string name="forget_yes">Dimentica</string>
     <string name="blocked_row">%1$s: non può entrare per %2$d min dopo i rifiuti</string>
     <string name="unblock">Sblocca</string>

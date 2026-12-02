@@ -44,14 +44,17 @@ jobs:
           LUCH_KEY_PASSWORD: ${{ secrets.LUCH_KEY_PASSWORD }}
           REPORT_DSN: ${{ secrets.REPORT_DSN }}
         # "Send to the developers" only in the github builds; the F-Droid build sends nothing, as F-Droid's own does.
+        # The debug APK is a separate app (ru.toxblh.luch.dev, "-dev" in its version): one signed with the debug key under
+        # the real app's id installs over nothing later and never updates (LUCH-1L).
         run: |
           ./gradlew --no-daemon assembleFdroidRelease
-          ./gradlew --no-daemon -PluchReportDsn="$REPORT_DSN" assembleGithubDebug assembleGithubRelease
+          ./gradlew --no-daemon -PluchReportDsn="$REPORT_DSN" assembleGithubRelease
+          ./gradlew --no-daemon -PluchDev -PluchReportDsn="$REPORT_DSN" assembleGithubDebug
 
       - name: Name the APKs
         run: |
           mkdir -p ../dist
-          cp app/build/outputs/apk/github/debug/app-github-debug.apk ../dist/luch-debug.apk
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk ../dist/luch-dev-debug.apk
           # The self-updater looks for luch-release.apk: only a build signed with the release key may carry that name.
           for f in app/build/outputs/apk/github/release/*.apk; do
             case "$f" in

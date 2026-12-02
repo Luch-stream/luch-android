@@ -294,7 +294,19 @@ final class Updater {
     }
 
     static boolean offered(Context context) {
+        if (context.getPackageName().endsWith(".dev")) return false;   // -PluchDev: a separate app, never the release
         return enabled() && (BuildConfig.DEBUG || !debugSigned(context));
+    }
+
+    /**
+     * A build signed with the debug key under the real app's id, updating from the real feed: the releases are signed
+     * with the release key and can never install over it (LUCH-1L: a TV that took the old luch-debug.apk). The status
+     * screen then says how to move to the release. Not with a feed of one's own (files/update-url, the emulator tests
+     * of docs/updates.md), whose releases are signed with the same debug key.
+     */
+    static boolean stuckOnDebugKey(Context context) {
+        return enabled() && !context.getPackageName().endsWith(".dev") && LATEST.equals(latestUrl(context))
+                && debugSigned(context);
     }
 
     /** "Check for updates" on the settings page: asks the feed at once (call off the main thread). */
@@ -321,7 +333,9 @@ final class Updater {
                 available = r;
                 Luch.notifyListeners();
                 if (r != null) Log.i(LuchService.TAG, "update available: " + r.version);
-                if (mayInstall && r != null && !otherKey(app, r) && quiet(app) && idle(app)) start(app, r, false);
+                if (mayInstall && r != null && !otherKey(app, r) && !stuckOnDebugKey(app) && quiet(app) && idle(app)) {
+                    start(app, r, false);
+                }
             } catch (IOException e) {
                 Log.i(LuchService.TAG, "update check: " + e.getMessage());
             }

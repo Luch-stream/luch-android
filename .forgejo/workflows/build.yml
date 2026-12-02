@@ -65,9 +65,12 @@ jobs:
             args="$args -PluchVersionName=${TAG#v}"
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon $args assembleGithubDebug assembleGithubRelease assembleFdroidRelease
+          ./gradlew --no-daemon $args assembleGithubRelease assembleFdroidRelease
+          # The debug APK is a separate app (ru.toxblh.luch.dev, "-dev" in its version): one signed with the debug key
+          # under the real app's id installs over nothing later and never updates (LUCH-1L).
+          ./gradlew --no-daemon $args -PluchDev assembleGithubDebug
           mkdir -p ../dist
-          cp app/build/outputs/apk/github/debug/app-github-debug.apk ../dist/luch-debug.apk
+          cp app/build/outputs/apk/github/debug/app-github-debug.apk ../dist/luch-dev-debug.apk
           for f in app/build/outputs/apk/github/release/*.apk; do
             case "$f" in
               *unsigned*) cp "$f" ../dist/luch-release-unsigned.apk ;;
