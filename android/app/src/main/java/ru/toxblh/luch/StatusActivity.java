@@ -586,6 +586,10 @@ public class StatusActivity extends Activity {
             sound.addView(Ui.text(this, getString(R.string.sound_android10), 15, Ui.MUTED, false));
         }
         options.addView(sound);
+        if (Build.VERSION.SDK_INT >= 29) {
+            options.addView(optionLine());
+            options.addView(sendSoundRow());
+        }
         View line = new View(this);
         line.setBackgroundColor(Ui.DIVIDER);
         options.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
@@ -595,6 +599,48 @@ public class StatusActivity extends Activity {
                 .putBoolean(Sender.WATCH_DEVICE, on).apply()));
         options.addView(watch);
         content.addView(options, Ui.below(this, 20));
+    }
+
+    private View optionLine() {
+        View line = new View(this);
+        line.setBackgroundColor(Ui.DIVIDER);
+        line.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return line;
+    }
+
+    /** The sender's "Sound format": Auto (what the receiver lists first), Opus or raw PCM (Sender.chooseSound). */
+    private View sendSoundRow() {
+        View row = choiceRow(getString(R.string.sound_format), new String[] {"auto", "opus", "pcm"},
+                new String[] {getString(R.string.codec_auto), "Opus", "PCM"}, Sender.soundPref(this),
+                key -> getSharedPreferences("luch", MODE_PRIVATE).edit().putString(Sender.SOUND_PREF, key).apply());
+        row.setPadding(0, dp(12), 0, dp(12));
+        return row;
+    }
+
+    /** The receiver's "Sound format": Auto (Opus first) or PCM first in what it tells senders (Caps.soundFormats). */
+    private View soundFormatRow() {
+        return choiceRow(getString(R.string.sound_format), new String[] {"auto", "pcm"},
+                new String[] {getString(R.string.codec_auto), "PCM"}, Caps.pcmFirst(this) ? "pcm" : "auto",
+                key -> Caps.setPcmFirst(this, "pcm".equals(key)));
+    }
+
+    private interface Choice {
+        void set(String key);
+    }
+
+    /** A row with its value on the right; OK opens the choices, and the screen shows the one taken. */
+    private View choiceRow(String label, String[] keys, String[] names, String now, Choice choice) {
+        int checked = 0;
+        for (int i = 0; i < keys.length; i++) if (keys[i].equals(now)) checked = i;
+        final int was = checked;
+        return valueRow(label, names[checked], v -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(label)
+                .setSingleChoiceItems(names, was, (d, which) -> {
+                    d.dismiss();
+                    choice.set(keys[which]);
+                    render();
+                })
+                .show());
     }
 
     /** A row of the sender's options card: its words, then what changes it. */
@@ -1139,6 +1185,8 @@ public class StatusActivity extends Activity {
         }
         card.addView(divider());
         card.addView(languageRow());
+        card.addView(divider());
+        card.addView(soundFormatRow());
         if (Updater.offered(this)) {
             card.addView(divider());
             card.addView(checkUpdateRow());
@@ -1201,6 +1249,7 @@ public class StatusActivity extends Activity {
         List<View> general = new ArrayList<>();
         general.add(valueRow(getString(R.string.rename_title), Luch.name(this), v -> renameDialog()));
         general.add(languageRow());
+        general.add(soundFormatRow());
         general.add(switchRow(getString(R.string.setting_background), enabled, (b, on) -> {
             Luch.setEnabled(this, on);
             render();
