@@ -85,13 +85,17 @@ public class MirrorStartTest {
         sleepScreen();
 
         int port = sender.start();
-        sender.stream(port, 4_000);
-
+        // Streams for up to 8 s and stops at the first second with frames shown: waking a phone and showing the
+        // picture over its lock screen took more than 4 s now and then on the emulator, late in a long run.
         JSONObject stats = null;
-        for (JSONObject m : sender.drain()) {
-            String t = m.getString("t");
-            if ("error".equals(t) || "stop".equals(t)) fail("receiver gave up: " + m);
-            if ("stats".equals(t) && m.optInt("fps") > 0) stats = m;
+        long until = SystemClock.uptimeMillis() + 8_000;
+        while (stats == null && SystemClock.uptimeMillis() < until) {
+            sender.stream(port, 1_000);
+            for (JSONObject m : sender.drain()) {
+                String t = m.getString("t");
+                if ("error".equals(t) || "stop".equals(t)) fail("receiver gave up: " + m);
+                if ("stats".equals(t) && m.optInt("fps") > 0) stats = m;
+            }
         }
         assertNotNull("no frames shown", stats);
         assertTrue("screen still asleep", Compat.service(context, PowerManager.class).isInteractive());
