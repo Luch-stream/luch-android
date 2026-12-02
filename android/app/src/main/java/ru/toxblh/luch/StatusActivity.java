@@ -67,9 +67,9 @@ public class StatusActivity extends Activity {
     /** On a TV the text is a fifth larger: it is read from the sofa. */
     @Override
     protected void attachBaseContext(Context base) {
-        // not Ui.isTv(base): the context is not attached yet and its system services fail on some Android versions
-        int type = base.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK;
-        if (type == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
+        // DeviceClass reads the configuration and the package manager, not a system service: the context is not
+        // attached yet, and system services fail then on some Android versions
+        if (DeviceClass.tv(base)) {
             android.content.res.Configuration c = new android.content.res.Configuration(base.getResources().getConfiguration());
             c.fontScale = 1.1f;
             base = base.createConfigurationContext(c);

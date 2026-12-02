@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ru.toxblh.luch;
 
-import android.app.UiModeManager;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -84,15 +82,15 @@ final class Ui {
         return r;
     }
 
+    /** A TV, or a projector or stick with Android TV's launcher and no touch screen (DeviceClass). */
     static boolean isTv(Context c) {
-        UiModeManager m = (UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
-        return m != null && m.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+        return DeviceClass.tv(c);
     }
 
-    /** 0 phone, 1 tablet, 2 TV (a projector with Google TV reports itself as a TV too). */
+    /** 0 phone, 1 tablet, 2 TV. */
     static int kind(Context c) {
-        if (isTv(c)) return 2;
-        return c.getResources().getConfiguration().smallestScreenWidthDp >= 600 ? 1 : 0;
+        DeviceClass.Kind k = DeviceClass.of(c);
+        return k == DeviceClass.Kind.TV ? 2 : k == DeviceClass.Kind.TABLET ? 1 : 0;
     }
 
     static String clock(long ms) {
