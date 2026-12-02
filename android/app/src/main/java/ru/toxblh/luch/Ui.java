@@ -367,6 +367,16 @@ final class Ui {
         return R.drawable.ic_laptop;
     }
 
+    /** A receiver's icon by its name: a TV unless it says it is a computer or a Steam Deck. */
+    static int receiverIcon(String name) {
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (n.contains("deck")) return R.drawable.ic_gamepad;
+        for (String pc : new String[]{"laptop", "macbook", "book", "desktop", "linux", "pc", "mac"}) {
+            if (n.contains(pc)) return R.drawable.ic_laptop;
+        }
+        return R.drawable.ic_tv;
+    }
+
     static View device(Context c, String title, String sub, int icon, int tile, int ink) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
