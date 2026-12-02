@@ -43,11 +43,19 @@ final class SharePlan {
         final int index;
         final String url, mime, name;
 
+        /** A photo the receiver cannot read, sent as a JPEG made from it on this phone. */
+        final boolean converted;
+
         Thing(int index, String url, String mime, String name) {
+            this(index, url, mime, name, false);
+        }
+
+        private Thing(int index, String url, String mime, String name, boolean converted) {
             this.index = index;
             this.url = url;
             this.mime = mime;
             this.name = name;
+            this.converted = converted;
         }
 
         boolean isLink() {
@@ -185,6 +193,28 @@ final class SharePlan {
         m = m.trim();
         if (m.isEmpty() || m.equals("application/octet-stream") || m.equals("binary/octet-stream")) return this;
         return byType(things.get(0).url, m);
+    }
+
+    /**
+     * The same plan for a receiver that said {@code image_types} in its welcome: a photo it does not read (a HEIC on a
+     * TV without HEIF) goes as a JPEG made from it, when this phone reads it ({@code phoneReads}); else as it is, as
+     * to a receiver that says no list. The rest go as the originals.
+     */
+    SharePlan forReceiver(JSONObject welcome, List<String> phoneReads) {
+        JSONArray tv = welcome == null ? null : welcome.optJSONArray("image_types");
+        if (kind != Kind.PHOTOS || tv == null) return this;
+        List<Thing> out = new ArrayList<>();
+        boolean changed = false;
+        for (Thing t : things) {
+            String m = ImageTypes.normal(t.mime);
+            if (!t.isLink() && !ImageTypes.asIs(tv, m) && phoneReads.contains(m)) {
+                out.add(new Thing(t.index, t.url, "image/jpeg", ImageTypes.jpegName(t.name), true));
+                changed = true;
+            } else {
+                out.add(t);
+            }
+        }
+        return changed ? new SharePlan(kind, out, problem, skipped, youtubeId, start, index, paused) : this;
     }
 
     /** What the receiver must list in {@code modes} for this, and what the hello asks for. */

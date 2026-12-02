@@ -24,6 +24,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.EOFException;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -354,6 +355,61 @@ public class CastService extends Service {
         };
     }
 
+    /**
+     * A photo the receiver does not read (a HEIC or an AVIF, PROTOCOL.md 4a), as a JPEG made here when the receiver
+     * first asks: upright (ImageDecoder turns it by its EXIF), at its full size unless that is more than a quarter of
+     * this phone's heap. Only for formats this phone reads, so from Android 9, where ImageDecoder is.
+     */
+    static ShareServer.Source jpeg(Context c, Uri uri) {
+        File dir = new File(c.getCacheDir(), "share-jpeg");
+        File out = new File(dir, Integer.toHexString(uri.toString().hashCode()) + ".jpg");
+        return new ShareServer.Source() {
+            @Override
+            public long length() {
+                return out.isFile() ? out.length() : -1;
+            }
+
+            @Override
+            public InputStream open(long from) throws IOException {
+                synchronized (out) {
+                    if (!out.isFile() || out.length() == 0) convert(c, uri, out);
+                }
+                InputStream in = new java.io.FileInputStream(out);
+                if (from > 0 && in.skip(from) < from) throw new IOException("short");
+                return in;
+            }
+        };
+    }
+
+    @android.annotation.TargetApi(28)
+    private static void convert(Context c, Uri uri, File out) throws IOException {
+        if (android.os.Build.VERSION.SDK_INT < 28) throw new IOException("no ImageDecoder");
+        File dir = out.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("no cache");
+        long budget = Runtime.getRuntime().maxMemory() / 4;
+        android.graphics.Bitmap b;
+        try {
+            b = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(c.getContentResolver(), uri),
+                    (d, info, src) -> {
+                        int sample = 1;
+                        while ((long) (info.getSize().getWidth() / sample) * (info.getSize().getHeight() / sample) * 4 > budget) {
+                            sample *= 2;
+                        }
+                        d.setTargetSampleSize(sample);
+                        d.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);   // compress reads its pixels
+                    });
+        } catch (OutOfMemoryError e) {
+            throw new IOException("too big to convert");
+        }
+        File part = new File(out.getPath() + ".part");
+        try (java.io.OutputStream o = new java.io.FileOutputStream(part)) {
+            b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, o);
+        } finally {
+            b.recycle();
+        }
+        if (!part.renameTo(out)) throw new IOException("cannot keep the JPEG");
+    }
+
     /** A picture or a PDF behind a link, relayed: the receiver fetches those from the sender only (PROTOCOL.md 4a). */
     private static ShareServer.Source relay(String url) {
         return new ShareServer.Source() {
@@ -463,6 +519,7 @@ public class CastService extends Service {
                     fail(problem(p), false);
                     return;
                 }
+                plan = plan.forReceiver(welcome, ImageProbe.types(service));
                 shown = plan.message(links());
                 index = plan.index;
                 turns.reset(index, SystemClock.uptimeMillis());   // the receiver says which photo is up once it shows it
@@ -516,13 +573,14 @@ public class CastService extends Service {
                     continue;
                 }
                 if (server == null) server = new ShareServer(link.localAddress(), link.peerAddress());
-                String key = t.isLink() ? null : uris.get(t.index).toString();
+                String key = t.isLink() ? null : uris.get(t.index) + (t.converted ? "#jpeg" : "");
                 String was = key == null ? null : served.get(key);
                 if (was != null) {
                     out.add(was);
                     continue;
                 }
-                ShareServer.Source src = t.isLink() ? relay(t.url) : file(service, uris.get(t.index));
+                ShareServer.Source src = t.isLink() ? relay(t.url)
+                        : t.converted ? jpeg(service, uris.get(t.index)) : file(service, uris.get(t.index));
                 String at = server.share(src, t.mime.isEmpty() ? "application/octet-stream" : t.mime, t.name,
                         link.localAddress().getHostAddress());
                 if (key != null) served.put(key, at);
@@ -680,6 +738,7 @@ public class CastService extends Service {
                 say(problem(p));
                 return;
             }
+            next = next.forReceiver(welcome, ImageProbe.types(service));
             JSONObject msg;
             synchronized (this) {
                 uris = nextUris;

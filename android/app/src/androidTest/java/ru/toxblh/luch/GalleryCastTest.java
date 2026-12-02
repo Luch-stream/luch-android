@@ -221,6 +221,47 @@ public class GalleryCastTest {
         assertEquals("4000x3000", o.outWidth + "x" + o.outHeight);
     }
 
+    /**
+     * A HEIC photo: this receiver says HEIF among its image_types once its decoder read the sample, and then gets the
+     * file itself; for a receiver without HEIF the phone makes a JPEG of it, upright and at its size.
+     */
+    @Test
+    public void aHeicGoesAsItIsWhereTheTvReadsItAndAsAJpegWhereNot() throws Exception {
+        org.junit.Assume.assumeTrue("HEIF from Android 9", android.os.Build.VERSION.SDK_INT >= 28);
+        assertTrue("this decoder reads HEIF: " + ImageProbe.types(context), ImageProbe.types(context).contains("image/heif"));
+        File heic = new File(context.getCacheDir(), "gallery-test/IMG_HEIC.heic");
+        try (InputStream in = instrumentation.getContext().getAssets().open("media/photo.heic");
+             OutputStream out = new FileOutputStream(heic)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        List<Uri> one = new ArrayList<>();
+        one.add(Uri.fromFile(heic));
+        List<SharePlan.Shared> type = new ArrayList<>();
+        type.add(new SharePlan.Shared("image/heic", heic.getName()));
+        CastService.start(context, me(), one, null, CastService.share(context, one, type, 0, false));
+        waitFor("the photo on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        PhotoSession.Item item = PhotoSession.current.items.get(0);
+        assertEquals("image/heic", item.mime);
+        File got = new File(context.getCacheDir(), "photos/" + Integer.toHexString(item.url.hashCode()) + ".img");
+        waitFor("the TV's download", 20_000, () -> got.length() == heic.length());
+        assertEquals(sha(heic), sha(got));
+
+        // for a TV that does not read it: a JPEG of the same picture
+        java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
+        try (InputStream in = CastService.jpeg(context, Uri.fromFile(heic)).open(0)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) jpeg.write(buf, 0, n);
+        }
+        byte[] j = jpeg.toByteArray();
+        assertTrue("a JPEG", j.length > 3 && (j[0] & 0xff) == 0xFF && (j[1] & 0xff) == 0xD8);
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeByteArray(j, 0, j.length, o);
+        assertEquals("1600x1200", o.outWidth + "x" + o.outHeight);
+    }
+
     private static String sha(File f) throws Exception {
         java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
         try (InputStream in = new FileInputStream(f)) {
