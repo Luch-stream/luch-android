@@ -9,9 +9,9 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset), Novembe
 |---|---|---|---|
 | Capture, Windows | WASAPI loopback, shared, event driven, F32 48 kHz; a virtual sink (Steam Streaming Speakers) made the default device so the host can be muted and offer 5.1/7.1 (`platform/windows/audio.cpp:395-403, 1119-1151`) | cpal over WASAPI loopback of the default output; mutes the endpoint while streaming (`alvr/audio/src/lib.rs:281, 318-338`) | WASAPI loopback, shared, event driven, F32 48 kHz (luch-win `win/audio.rs`) |
 | Silence | nothing sent; or, if the client asks, one zero frame per wait timeout (`audio.cpp:580-583`) | nothing sent | zeros in 5 ms steps (luch-win, since bac8d1b) |
-| Codec | Opus multistream, RESTRICTED_LOWDELAY, CBR; stereo 96 kbit/s (512 high quality); no in-band FEC, no DTX (`src/audio.cpp:52-132`) | none: raw 16-bit PCM, ~1.5 Mbit/s (`lib.rs:288-305`) | Opus RESTRICTED_LOWDELAY, CBR 128 kbit/s |
+| Codec | Opus multistream, RESTRICTED_LOWDELAY, CBR; stereo 96 kbit/s (512 high quality); no in-band FEC, no DTX (`src/audio.cpp:52-132`) | none: raw 16-bit PCM, ~1.5 Mbit/s (`lib.rs:288-305`) | Opus RESTRICTED_LOWDELAY, CBR 128 kbit/s; or raw 16-bit PCM in 5 ms frames (`audio/pcm`), what the receiver lists first |
 | Frame | 5 ms by default, 10 ms at low bitrate or a slow decoder (`moonlight-common-c SdpGenerator.c:506-541`) | one packet per capture callback (≈10 ms) | 5 ms |
-| Loss | Reed-Solomon over blocks of 4 packets + 2 parity (`RtpAudioQueue.h:13-14`); an unrecoverable gap is played as libopus PLC (`AudioStream.c:163-168`) | none: a lost packet is a gap; the buffer is cut to one batch and cross-faded (`lib.rs:401-445`) | none: a gap is a gap (MediaCodec has no PLC) |
+| Loss | Reed-Solomon over blocks of 4 packets + 2 parity (`RtpAudioQueue.h:13-14`); an unrecoverable gap is played as libopus PLC (`AudioStream.c:163-168`) | none: a lost packet is a gap; the buffer is cut to one batch and cross-faded (`lib.rs:401-445`) | the frame before played backwards, faded out over 3 ms, then silence; the next faded in (`sync/Conceal`) |
 | Jitter wait | none for packets in order; around a gap at most one FEC block, ~20 ms (`RtpAudioQueue.c:540-547, 604-621`) | the playout buffer itself | none |
 | Playback | AudioTrack LOW_LATENCY, 2 frames (10 ms) (`AndroidAudioRenderer.java:104-148`); SDL 15 ms on desktop | AAudio LowLatency, 10 ms callbacks, refuses any other size (`client_core/src/audio.rs:117-158`) | AudioTrack LOW_LATENCY, 20 ms of the buffer used |
 | Keeping latency down | decoded frames dropped while ≥ 40 ms waits (Android) or > 30 ms (desktop); a full 30-packet queue is flushed whole (`AndroidAudioRenderer.java:191`, `AudioStream.c:151-155`) | refills to 60 ms after an underrun, trims back to 50 ms past 110 ms, every jump cross-faded (`lib.rs:421-472`) | on an underrun the track buffer grows 10 ms, up to 200 ms, and **never shrinks** |
@@ -47,5 +47,5 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset), Novembe
 1. Receiver: shrink back after a quiet while, and drop over the target (bounded latency) — small, and fixes what the
    Pixel shows.
 2. Wire: Reed-Solomon 4 + 2 for audio, both sides (luchd, the Mac app, luch-win; the receiver).
-3. Receiver: conceal a missing frame (fade first, libopus PLC later).
+3. Receiver: conceal a missing frame (fade first, libopus PLC later). The fade is done, for Opus and PCM alike.
 4. Receiver: SO_PRIORITY / traffic class on the audio socket.

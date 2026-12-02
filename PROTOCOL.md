@@ -324,8 +324,31 @@ on it and only on it).
   codec-config buffer, often an `av1C` record: `0x81`, three bytes, then the OBUs) still sends it in every key
   frame's unit. The receiver keeps the last sequence header it saw and gives it to a decoder it makes again (a new
   surface) in front of a key frame that came without one, but senders must not count on that.
-**Audio**: Opus, one packet per datagram. A codec-config packet (flags bit1) carries the 19-byte OpusHead; it comes
-first and again with every video IDR.
+**Audio**: `codec` in `start`'s `audio` block is `audio/opus` (also when `codec` is left out) or `audio/pcm`, one the
+receiver lists in `hw.audio` (section 5). Every sound packet
+carries one whole frame in one datagram, under the same 24-byte header (kind 2, shard index 0, one data shard), the
+same `pts` (the frame's first sample, on the video's clock), the same playout delay D and the same sealing as any frame.
+
+- `audio/opus`: one Opus packet per datagram. A codec-config packet (flags bit1) carries the 19-byte OpusHead; it
+  comes first and again with every video IDR.
+- `audio/pcm`: raw PCM, signed 16-bit little-endian, interleaved (left, right), 48000 Hz, 2 channels (`rate` 48000,
+  `channels` 2), frames of at most 5 ms: 240 samples per channel, 960 bytes, `frame_ms` 5. No codec-config packet and
+  no OpusHead: the first packet is sound. The frame is played as it is; a length that is no whole number of samples
+  is cut to whole ones.
+
+Why both. PCM has no codec delay (Opus adds its 2.5 ms look-ahead and the decoder's own buffering), needs no decoder
+(an Apple receiver has no Opus in the system; a MediaCodec decoder is one more thing that fails), and is what ALVR
+sends from a PC to a headset. It costs about 1.5 Mbit/s (48000 × 2 × 16 bits, plus a header every 5 ms) against
+Opus's 128 kbit/s, which is nothing on a wired LAN or next to the picture, but is twelve times the airtime on a busy
+Wi-Fi. A receiver lists the formats it plays best first, and a sender sends the first of them it can (section 5).
+
+A receiver refuses a start whose sound it does not play with `{"t":"error","code":"codec","detail":"<the codec>",
+"for":"start"}`; the sender may start again without `audio`, and the picture then goes on silent.
+
+**Loss.** A sound frame that never comes (a gap in the sequence) is stood in for, never left as a click: the end of
+the frame before it played backwards under a short fade (3 ms, raised cosine) to silence, for the lost frame's length
+(up to 20 ms), and the frame after it faded in. The same for both formats (Opus after its decoder); the count is
+`out.audio_concealed` in stats (section 4k).
 
 **Receiver rules**: a frame goes to the decoder the moment its last shard arrives. A frame is lost when a packet of a
 later frame arrives; after a loss everything is dropped until an IDR, which is asked for once a frame completes
@@ -431,7 +454,7 @@ Waking a TV that is off, through a receiver that is on: section 4l.
 ## 4d. Sound only, now playing and media keys
 
 A sender plays its sound on the receiver like a speaker: `start` with `"mode":"audio"` and an `audio` block, no
-`video` (section 4). The receiver lists `"audio"` in `modes` when it can, answers `ready` as usual (`video_port` may
+`video` (section 4), in either sound format (`audio/opus` or `audio/pcm`, section 4). The receiver lists `"audio"` in `modes` when it can, answers `ready` as usual (`video_port` may
 be ignored) and shows what plays instead of a picture, or nothing at all on a device without a screen.
 
 ```
@@ -729,6 +752,7 @@ receiver → stats adds  "clock":{"err_us":N,"skew_ppm":F,"rtt_us":N},"need_ms":
                        "out":{"audio_ms":F,"audio_src":"timestamp"|"head","video_ms":F,"route":"builtin"|"hdmi"|
                               "hdmi_arc"|"bluetooth"|"usb"|"line"|"other"|"unknown","video_pts_ms":F,
                               "video_err_ms":F,"audio_resyncs":N,"audio_concealed":N}
+                       (out.audio_concealed: lost sound frames stood in for, section 4; in every session with sound)
 sender   → {"t":"offset","ms":<signed>}       this receiver's own correction, at once (a slider, a calibration)
 ```
 
@@ -792,7 +816,12 @@ sender   → {"t":"offset","ms":<signed>}       this receiver's own correction, 
     running and not muted (else `not_playing`). A new probe replaces one still running; an ended session or sound
     that stops gives `not_playing`. `sync.probe` in the welcome: the receiver plays probes.
 - **Receiver rules.** The sound plays at `pts + D + offset`: silence or a skip with 3 ms fades beyond 20 ms of error,
-  below it single frames dropped or repeated at most 0.1 %; a chunk not there in time is silence of its length. A
+  below it single frames dropped or repeated at most 0.1 %; a chunk not there in time is stood in for, for its length,
+  as a lost one is (section 4, audio: a fade to silence).
+- **Sound format.** A group's sound is one stream, so it goes in a format every member that plays sound plays: the
+  first in the first member's `hw.audio` that all the others list too, else that member's first (the others then get
+  no `audio`). `audio/pcm` goes to the scheduled playout without a decoder and is played, timed and calibrated (the
+  sweeps below) the same as decoded Opus. A
   picture is released at `pts + D + offset − P/2` (P the display period), so the VSYNC at or after lands on it.
 
 ## 4l. Waking another TV by Bluetooth
@@ -876,8 +905,12 @@ the card or used for discovery.
 `welcome` also carries:
 
 - `hw`: read from the hardware, instant. `video`: per MIME type with a hardware decoder, `decoder`, `max` (WxH),
-  `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans). `audio`: MIME types with any
-  decoder. `display`: `modes` ("WxH@Hz"), `hdr`, `game_mode` (minimal post-processing / ALLM). `device`: a snapshot
+  `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans). `audio`: the sound formats the
+  receiver plays, best first: first the two a session's sound may come in (section 4), then every other MIME type it
+  has a decoder for (for cast media, 4b; a session never sends those). The Android receiver lists
+  `["audio/opus","audio/pcm",...]`: Opus first, a twelfth of PCM's bits over Wi-Fi; `audio/opus` only with a decoder for
+  it. Its "Sound format: PCM" setting puts `audio/pcm` first, for a person who wants no codec. A receiver without
+  Opus (the iOS app) lists `["audio/pcm"]`. A welcome without the list is from an older receiver: it plays Opus only. `display`: `modes` ("WxH@Hz"), `hdr`, `game_mode` (minimal post-processing / ALLM). `device`: a snapshot
   of `battery`, `charge_mah`, `charging`, `thermal`, `power_save`, `interactive` when available.
   `display` also carries `current` (rotated WxH@Hz), `rotation` (degrees), `refresh` (Hz), `type` (tv/tablet/phone)
   and `density` (pixels per Android dp at `current`, 2.4375 on a phone drawing at 1080x2404): a sender that draws a
@@ -924,6 +957,11 @@ when there is no result yet, but only while nothing plays (a video would lose it
   `decoder_low_latency` and `game_mode` (before Android 11: no low-latency decoder flag, no minimal post-processing
   request to the display), `wifi_low_latency` (before Android 10), `hdr_info` (before 7: HDR support unknown),
   `display_modes` (Android 5: only the current display mode is listed). Unknown limits are to be shown as is.
+
+Senders send their sound in the first format of `hw.audio` that they can send (`audio/opus`, `audio/pcm`); with no
+list, `audio/opus`; when they can send neither, no sound. A sender may let its person choose (the Android app's
+"Sound format: Auto / Opus / PCM"): a chosen format is sent when the receiver lists it, else Auto's. For a group see
+4k.
 
 Senders: encode `bench.prefer` when they can, in hardware for AV1 (a software AV1 encoder is too slow for a screen);
 else the first of AV1, HEVC, H.264 that is in `decoders` and that they can encode; else `video/avc`. With no

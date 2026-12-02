@@ -18,7 +18,10 @@ sides together.
     refusal limits, guest mode; plain logic with a test clock), `PairPrompt` (the card in the corner),
     `MediaCrypt` (sealed frames). On-device: `PairingFlowTest` installs a `Gate` of its own; `TestSender` is a
     paired TLS sender by default.
-  - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen.
+  - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen. Its sound is Opus
+    (a MediaCodec decoder) or raw PCM (`audio/pcm`, straight into the track), PROTOCOL.md 4; `Caps.soundFormats` is
+    what `hw.audio` lists (the status screen's "Sound format" puts PCM first); `sync/Conceal` stands in for a lost
+    frame with a fade (plain Java with a JVM test).
   - Input to the sender (PROTOCOL.md 4i): `InputLink` (the grant, the sending thread), `InputWire` (the state and
     its datagrams), `KeyMap` (Android key codes as evdev codes, gamepad bits), `Touchpad` (touchpad gestures); the
     last three are plain Java with JVM tests. `MirrorActivity` feeds them: a remote's keys stay on the receiver, only
@@ -55,8 +58,9 @@ sides together.
     once, the last used on top; `ReceiverBrowse` when the receiver is off), `SharePlan` (what was shared → photo,
     media, doc, open_app, or the screen with the file opened here for office files), `ShareServer` (the files over
     HTTP with Range, to that receiver only), `CastService` (the show, its notification: photos and pages turned,
-    pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder). `Link`, `SharePlan`,
-    `ShareServer`, `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit` and `Sender.chooseCodec` have JVM tests.
+    pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
+    sound's format (`AudioFeed`: Opus, or raw PCM in 5 ms frames). `Link`, `SharePlan`, `ShareServer`,
+    `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit`, `Sender.chooseCodec` and `Sender.chooseSound` have JVM tests.
 - `android/app/src/androidTest/`: on-device tests; `MirrorStartTest` plays the sender over localhost.
 - `tools/testsend.py`: a test sender (ffmpeg's test pattern) for checking a receiver by hand.
 
