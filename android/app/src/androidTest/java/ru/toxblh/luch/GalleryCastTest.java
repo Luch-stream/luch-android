@@ -138,9 +138,12 @@ public class GalleryCastTest {
                 && SystemClock.uptimeMillis() < until) {
             SystemClock.sleep(200);
         }
+        int tvTurns = CastService.now().tvTurns;
         shell("input keyevent KEYCODE_DPAD_LEFT");
         waitFor("the TV's own turn", 5_000, () -> CastService.now() != null && CastService.now().turnedOnTv
                 && photos.get(2).equals(CastService.now().up));
+        // counted, for the gallery's full screen view to follow (GalleryFollow)
+        assertEquals(tvTurns + 1, CastService.now().tvTurns);
 
         // a video paged onto: the same connection, the photos end, the show goes on
         List<SharePlan.Shared> videoType = new ArrayList<>();
@@ -152,6 +155,14 @@ public class GalleryCastTest {
                 && CastService.now() != null && CastService.now().kind == SharePlan.Kind.MEDIA && !CastService.now().loading);
         assertEquals(clip, CastService.now().up);
         waitFor("it plays", 20_000, () -> CastService.now() != null && CastService.now().playing);
+        // the file itself plays, at its own size: no copy made smaller on the way
+        android.media.MediaMetadataRetriever mmr = new android.media.MediaMetadataRetriever();
+        mmr.setDataSource(context, clip);
+        int w = Integer.parseInt(mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+        int h = Integer.parseInt(mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+        mmr.release();
+        waitFor("the size said back", 10_000, () -> CastService.now() != null && CastService.now().tracks.w > 0);
+        assertEquals(w + "x" + h, CastService.now().tracks.w + "x" + CastService.now().tracks.h);
         CastService.media("pause", 0);
         waitFor("paused on the TV", 10_000, () -> CastService.now() != null && CastService.now().paused
                 && !CastService.now().playing);
@@ -171,6 +182,54 @@ public class GalleryCastTest {
         CastService.cancel();
         waitFor("stopped", 10_000, () -> CastService.now() == null && PhotoSession.current == null);
         assertNull(MediaCast.current);
+    }
+
+    /**
+     * A big photo reaches the TV as the file on the phone, byte for byte (the TV keeps what it downloads in its cache),
+     * and the TV decodes it from its full size: the phone sends no copy made smaller.
+     */
+    @Test
+    public void aPhotoReachesTheTvAsTheOriginal() throws Exception {
+        File big = new File(context.getCacheDir(), "gallery-test/BIG_4000x3000.jpg");
+        Bitmap b = Bitmap.createBitmap(4000, 3000, Bitmap.Config.RGB_565);
+        Canvas c = new Canvas(b);
+        c.drawColor(Color.DKGRAY);
+        android.graphics.Paint p = new android.graphics.Paint();
+        for (int i = 0; i < 40; i++) {   // detail, for a file of some size
+            p.setColor(Color.HSVToColor(new float[]{i * 9, 0.8f, 0.9f}));
+            c.drawCircle(100 * i, 75 * i, 60 + i * 5, p);
+        }
+        try (OutputStream out = new FileOutputStream(big)) {
+            b.compress(Bitmap.CompressFormat.JPEG, 95, out);
+        }
+        b.recycle();
+        List<Uri> one = new ArrayList<>();
+        one.add(Uri.fromFile(big));
+        List<SharePlan.Shared> type = new ArrayList<>();
+        type.add(new SharePlan.Shared("image/jpeg", big.getName()));
+        CastService.start(context, me(), one, null, CastService.share(context, one, type, 0, false));
+        waitFor("the photo on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        String url = PhotoSession.current.items.get(0).url;
+        assertTrue("from the phone's share server, not a copy: " + url, url.startsWith("http"));
+        File got = new File(context.getCacheDir(), "photos/" + Integer.toHexString(url.hashCode()) + ".img");
+        waitFor("the TV's download", 20_000, () -> got.length() == big.length());
+        assertEquals(sha(big), sha(got));
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(got.getPath(), o);
+        assertEquals("4000x3000", o.outWidth + "x" + o.outHeight);
+    }
+
+    private static String sha(File f) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (byte x : md.digest()) sb.append(String.format("%02x", x));
+        return sb.toString();
     }
 
     /** A swipe while the TV is still being reached: the TV turns there once it shows the list, not stays on the first. */
