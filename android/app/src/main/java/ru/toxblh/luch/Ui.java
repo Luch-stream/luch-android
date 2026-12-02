@@ -123,13 +123,47 @@ final class Ui {
         sw.setThumbDrawable(thumb);
     }
 
-    /** A dot {@code sizeDp} across in the middle of a 32 dp square: a switch's thumb. */
+    /**
+     * A dot {@code sizeDp} across in the middle of a 32 dp square: a switch's thumb. Drawn here, not inset: a Switch
+     * takes a drawable's insets for padding and draws the thumb that much bigger.
+     */
     private static android.graphics.drawable.Drawable dot(Context c, int color, int sizeDp) {
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(color);
-        g.setSize(dp(c, sizeDp), dp(c, sizeDp));
-        return new android.graphics.drawable.InsetDrawable(g, dp(c, (32 - sizeDp) / 2));
+        final int side = dp(c, 32);
+        final float radius = dp(c, sizeDp) / 2f;
+        final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        return new android.graphics.drawable.Drawable() {
+            @Override
+            public void draw(android.graphics.Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), radius, paint);
+            }
+
+            @Override
+            public int getIntrinsicWidth() {
+                return side;
+            }
+
+            @Override
+            public int getIntrinsicHeight() {
+                return side;
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                paint.setAlpha(alpha);
+            }
+
+            @Override
+            public void setColorFilter(android.graphics.ColorFilter filter) {
+                paint.setColorFilter(filter);
+            }
+
+            @Override
+            public int getOpacity() {
+                return android.graphics.PixelFormat.TRANSLUCENT;
+            }
+        };
     }
 
     static int dp(Context c, int v) {
