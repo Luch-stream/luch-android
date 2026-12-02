@@ -3,7 +3,12 @@ package ru.toxblh.luch;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.graphics.PorterDuff;
+import android.graphics.drawable.Drawable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ImageSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -86,16 +91,9 @@ final class WayViews {
                 if (w == auto) title += " · " + c.getString(R.string.ways_auto);
                 col.addView(Ui.text(c, title, 16, Ui.TEXT, w == now));
                 col.addView(Ui.text(c, c.getString(Ways.line(w)), 13, Ui.MUTED, false));
-                LinearLayout badges = new LinearLayout(c);
+                TextView badges = Ui.text(c, "", 12, Ui.MUTED, false);
+                badges.setText(badgeText(c, Ways.badges(w, true)));
                 badges.setPadding(0, Ui.dp(c, 4), 0, 0);
-                for (String b : Ways.badges(w, true)) {
-                    View v = icon(c, Ways.badgeIcon(b), Ui.MUTED, 12);
-                    ((LinearLayout.LayoutParams) v.getLayoutParams()).rightMargin = Ui.dp(c, 6);
-                    badges.addView(v);
-                    TextView t = Ui.text(c, c.getString(Ways.badgeName(b)), 12, Ui.MUTED, false);
-                    t.setPadding(0, 0, Ui.dp(c, 10), 0);
-                    badges.addView(t);
-                }
                 col.addView(badges);
                 row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 if (w == now) row.addView(Ui.text(c, "✓", 18, Ui.AMBER, true));
@@ -107,6 +105,26 @@ final class WayViews {
                 .setAdapter(list, (d, which) -> pick.way(ways.get(which)))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * The badges with their names as one text that wraps between badges, never inside one: a row of views would
+     * squeeze the last name into a column of letters on a narrow screen.
+     */
+    private static CharSequence badgeText(Context c, List<String> badges) {
+        SpannableStringBuilder s = new SpannableStringBuilder();
+        int size = Ui.dp(c, 12);
+        for (String b : badges) {
+            if (s.length() > 0) s.append("   ");
+            Drawable d = c.getResources().getDrawable(Ways.badgeIcon(b), c.getTheme()).mutate();
+            d.setColorFilter(Ui.MUTED, PorterDuff.Mode.SRC_IN);
+            d.setBounds(0, 0, size, size);
+            int at = s.length();
+            s.append("￼");
+            s.setSpan(new ImageSpan(d, ImageSpan.ALIGN_BASELINE), at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            s.append(' ').append(c.getString(Ways.badgeName(b)).replace(' ', ' '));
+        }
+        return s;
     }
 
     private static View icon(Context c, int res, int color, int sizeDp) {

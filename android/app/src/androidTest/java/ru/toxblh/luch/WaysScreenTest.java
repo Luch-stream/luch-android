@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ru.toxblh.luch;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 
 import android.app.Activity;
@@ -24,14 +25,19 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 
 /**
  * The phone's send list with two receivers found (a Luch TV and a browser with the web receiver): each row says
  * the way it is reached, and "Other ways…" opens the list of ways. Leaves screenshots in /data/local/tmp
- * (ways-row.png, ways-other.png) for a person to look at. No network, no real TV.
+ * (ways-row.png, ways-other.png) for a person to look at. No real TV: receivers found on the network are dropped.
  */
 @RunWith(AndroidJUnit4.class)
 public class WaysScreenTest {
+    private static final List<String> OURS = Arrays.asList("Living room TV", "Kitchen TV");
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private Activity activity;
 
@@ -52,6 +58,7 @@ public class WaysScreenTest {
         activity = instrumentation.startActivitySync(i);
         instrumentation.runOnMainSync(() -> {
             try {
+                onlyOurs();
                 Field tab = StatusActivity.class.getDeclaredField("tab");
                 tab.setAccessible(true);
                 tab.setInt(activity, 1);
@@ -68,12 +75,29 @@ public class WaysScreenTest {
         View root = activity.getWindow().getDecorView();
         assertNotNull("the Luch way is named", find(root, luch));
         assertNotNull("the browser way is named", find(root, browser));
+        assertEquals("only the made-up receivers are listed", OURS.size(), Luch.receivers().size());
         shot("ways-row");
         TextView other = find(root, activity.getString(R.string.ways_other_ways));
         assertNotNull(other);
         instrumentation.runOnMainSync(other::performClick);
         SystemClock.sleep(1500);
         shot("ways-other");
+    }
+
+    /**
+     * Drops every receiver the emulator found on the real network: the screenshots show only the two made-up ones,
+     * no real names or addresses.
+     */
+    private static void onlyOurs() throws ReflectiveOperationException {
+        Field f = Luch.class.getDeclaredField("RECEIVERS");
+        f.setAccessible(true);
+        List<String> others = new ArrayList<>();
+        synchronized (Luch.class) {
+            for (Object name : ((Map<?, ?>) f.get(null)).keySet()) {
+                if (!OURS.contains(name)) others.add((String) name);
+            }
+        }
+        for (String name : others) Luch.receiverGone(name);
     }
 
     private static TextView find(View v, String text) {
