@@ -105,7 +105,8 @@ final class LatencyOverlay extends View implements Choreographer.FrameCallback {
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
         if (qr == null || w == 0 || h == 0) return;
-        float unit = LatencyPattern.SIDE * h;
+        float s = Math.min(w, h);   // the shorter side: the height on a TV, the width on a phone held upright
+        float unit = LatencyPattern.unit(w, h);
         float[] o = LatencyPattern.origin(w, h);
         float[] box = LatencyPattern.BOX;
         c.drawRect(snap(o[0] + box[0] * unit), snap(o[1] + box[1] * unit), snap(o[0] + box[2] * unit),
@@ -119,12 +120,16 @@ final class LatencyOverlay extends View implements Choreographer.FrameCallback {
                     snap(o[1] + r[3] * unit), LatencyPattern.cellDark(i, count) ? black : white);
         }
         // The count for people, left of the pattern.
-        digits.setTextSize(0.09f * h);
+        digits.setTextSize(0.09f * s);
         String n = String.valueOf(count % 100000);
         float tw = digits.measureText("00000");
-        float x = o[0] + box[0] * unit - 0.03f * h - tw, y = h - LatencyPattern.MARGIN * h;
-        c.drawRect(x - 0.01f * h, y - 0.1f * h, x + tw + 0.01f * h, y + 0.01f * h, black);
-        c.drawText(n, x + tw - digits.measureText(n), y - 0.015f * h, digits);
+        float x = o[0] + box[0] * unit - 0.03f * s - tw, y = h - LatencyPattern.MARGIN * s;
+        if (x < 0) {   // upright there is no room left of the box: the count goes above it
+            x = o[0] + box[2] * unit - tw;
+            y = o[1] + box[1] * unit - 0.02f * s;
+        }
+        c.drawRect(x - 0.01f * s, y - 0.1f * s, x + tw + 0.01f * s, y + 0.01f * s, black);
+        c.drawText(n, x + tw - digits.measureText(n), y - 0.015f * s, digits);
     }
 
     private static float snap(float v) {

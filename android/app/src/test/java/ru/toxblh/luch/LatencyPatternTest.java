@@ -88,4 +88,17 @@ public class LatencyPatternTest {
                         "1920x1080@60Hz", true));
         assertEquals("LUCH1;R;v=0.9;mo=a,b", LatencyPattern.payload("0.9", "a;b", "", null, "", 0, "?", false));
     }
+
+    /** On a TV as before; on a phone held upright the whole box is on the screen (it went off its left edge). */
+    @Test
+    public void theBoxFitsTheScreenEitherWay() {
+        assertEquals(0.3f * 1080, LatencyPattern.unit(1920, 1080), 1e-3);
+        for (int[] wh : new int[][] {{1920, 1080}, {1080, 2400}, {720, 1280}}) {
+            float u = LatencyPattern.unit(wh[0], wh[1]);
+            float[] o = LatencyPattern.origin(wh[0], wh[1]);
+            float[] b = LatencyPattern.BOX;
+            org.junit.Assert.assertTrue(o[0] + b[0] * u >= 0 && o[1] + b[1] * u >= 0);
+            org.junit.Assert.assertTrue(o[0] + b[2] * u <= wh[0] && o[1] + b[3] * u <= wh[1]);
+        }
+    }
 }

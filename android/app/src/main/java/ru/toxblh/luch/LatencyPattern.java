@@ -40,10 +40,18 @@ final class LatencyPattern {
         return new float[] {col * CELL_W, ROWS[row][0], (col + 1) * CELL_W, ROWS[row][1]};
     }
 
-    /** Where the QR code's top-left corner goes on a screen {@code w} by {@code h} pixels; its side is SIDE * h. */
+    /**
+     * The QR code's side on a screen {@code w} by {@code h}: SIDE of its shorter side, which is its height on a TV or a
+     * monitor, and its width on a phone held upright (the height there would not fit the box across the screen).
+     */
+    static float unit(int w, int h) {
+        return SIDE * Math.min(w, h);
+    }
+
+    /** Where the QR code's top-left corner goes on a screen {@code w} by {@code h} pixels; its side is unit(w, h). */
     static float[] origin(int w, int h) {
-        float unit = SIDE * h;
-        return new float[] {w - MARGIN * h - BOX[2] * unit, h - MARGIN * h - BOX[3] * unit};
+        float s = Math.min(w, h), unit = SIDE * s;
+        return new float[] {w - MARGIN * s - BOX[2] * unit, h - MARGIN * s - BOX[3] * unit};
     }
 
     /**

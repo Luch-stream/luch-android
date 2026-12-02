@@ -709,7 +709,8 @@ The QR code is byte mode, error correction L, the smallest version that holds th
 | `s` | the picture surface, `WxH@HzHz` |
 | `g` | `1` when the low-latency display mode was asked for |
 
-The receiver draws its pattern with `S` = 0.3 of the screen height, the box 0.03 of the height from the right and
+The receiver draws its pattern with `S` = 0.3 of the screen's shorter side (its height on a TV; the width on a phone
+held upright, where the height would push the box off the screen), the box 0.03 of that side from the right and
 bottom edges. The sender's page (`LUCH1;S;...`) puts its own at the left with `S` = 0.38, so on a 16:9 TV the two
 never overlap, whatever the computer's screen shape.
 

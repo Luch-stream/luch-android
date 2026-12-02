@@ -114,7 +114,7 @@ public class LatencyLabTest {
     /** The counter from the cells' middles, or -1 when the references are not white and black. */
     private static long readCounterOrMinus(Bitmap b) {
         int w = b.getWidth(), h = b.getHeight();
-        float unit = LatencyPattern.SIDE * h;
+        float unit = LatencyPattern.unit(w, h);
         float[] o = LatencyPattern.origin(w, h);
         int[] luma = new int[LatencyPattern.CELLS];
         for (int i = 0; i < LatencyPattern.CELLS; i++) {
