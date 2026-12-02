@@ -116,14 +116,22 @@ public class StatusActivity extends Activity {
         outer.addView(content, new FrameLayout.LayoutParams(tvMode ? ViewGroup.LayoutParams.MATCH_PARENT
                 : Math.min(dp(640), getResources().getDisplayMetrics().widthPixels),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
-        scroll.addView(outer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        View top = tvMode ? scroll : phoneShell(state);
+        // A TV's screen is the size of the screen: the receiver's card always whole in the middle of the left half, the
+        // panel on the right scrolling by itself as the remote's focus goes down it. A phone's pages scroll.
+        View top;
+        if (tvMode) {
+            outer.setBackgroundColor(Ui.BG);
+            top = outer;
+        } else {
+            scroll.addView(outer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            top = phoneShell(state);
+        }
         setContentView(top);
         // Android 15+ lays the window out under the status and navigation bars (and the cutout): the page keeps clear
         // of them, its background showing through.
         if (Build.VERSION.SDK_INT >= 35) {
-            View inset = tvMode ? scroll : ((ViewGroup) top).getChildAt(0);
+            View inset = tvMode ? outer : ((ViewGroup) top).getChildAt(0);
             ((ViewGroup) inset).setClipToPadding(false);
             inset.setOnApplyWindowInsetsListener((v, in) -> {
                 android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars()
@@ -294,7 +302,15 @@ public class StatusActivity extends Activity {
             right.setOrientation(LinearLayout.VERTICAL);
             right.setPadding(dp(tvMode ? 14 : 20), 0, 0, 0);
             body.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            body.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            ScrollView panel = new ScrollView(this);
+            panel.setFillViewport(true);
+            panel.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            panel.setVerticalScrollBarEnabled(false);
+            panel.setFocusable(false);   // the first press of the remote goes to a row, not to the scroll view
+            panel.setClipToPadding(false);
+            panel.addView(right, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            body.addView(panel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
             if (tvMode) bp.topMargin = dp(24);
             root.addView(body, bp);
@@ -355,6 +371,9 @@ public class StatusActivity extends Activity {
             // The request's card is the first thing on the screen: all of it in view, its name and code too.
             if (ask != null && root.getParent() != null && root.getParent().getParent() instanceof ScrollView) {
                 ((ScrollView) root.getParent().getParent()).scrollTo(0, 0);
+            }
+            if (ask != null && right != null && right.getParent() instanceof ScrollView) {
+                ((ScrollView) right.getParent()).scrollTo(0, 0);
             }
             if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
         });
