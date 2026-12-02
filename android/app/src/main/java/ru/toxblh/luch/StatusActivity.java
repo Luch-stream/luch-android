@@ -526,7 +526,22 @@ public class StatusActivity extends Activity {
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(16), 0, 0, 0);
             col.addView(Ui.text(this, r.name, 18, Ui.TEXT, false));
-            col.addView(Ui.text(this, r.address, 15, Ui.MUTED, false));
+            // How it is reached and what that can do (Ways), and every way to it with what each is for.
+            List<Ways.Way> ways = Ways.forReceiver(r);
+            col.addView(WayViews.line(this, Ways.chosen(ways, pickedWay(r.id)), true, r.address));
+            TextView other = Ui.text(this, getString(R.string.ways_other_ways), 14, Ui.AMBER, false);
+            other.setPadding(0, dp(6), 0, 0);
+            View.OnClickListener explain = v -> WayViews.choose(this, r.name, ways, pickedWay(r.id), w -> {
+                getSharedPreferences("luch", MODE_PRIVATE).edit().putString("way_" + r.id, w.key).apply();
+                render();
+            });
+            other.setFocusable(true);
+            other.setOnClickListener(explain);
+            col.addView(other);
+            row.setOnLongClickListener(v -> {
+                explain.onClick(v);
+                return true;
+            });
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             TextView go = Ui.text(this, getString(R.string.show_btn), 15, receiving ? Ui.MUTED : Ui.ON_AMBER, true);
             go.setBackground(Ui.round(this, receiving ? Ui.CARD_HIGH : Ui.AMBER, 20, 0));
@@ -595,6 +610,11 @@ public class StatusActivity extends Activity {
                 .putBoolean(Sender.WATCH_DEVICE, on).apply()));
         options.addView(watch);
         content.addView(options, Ui.below(this, 20));
+    }
+
+    /** The way picked by hand for a receiver in "Other ways…", or null for the automatic one. */
+    private String pickedWay(String id) {
+        return getSharedPreferences("luch", MODE_PRIVATE).getString("way_" + id, null);
     }
 
     /** A row of the sender's options card: its words, then what changes it. */
