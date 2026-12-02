@@ -101,7 +101,8 @@ final class Ui {
         int flags = d.getSystemUiVisibility();
         int lightBars = (android.os.Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
                 | (android.os.Build.VERSION.SDK_INT >= 27 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
-        boolean lightColor = Color.luminance(color) > 0.5f;
+        // light by its weighted channels: Color.luminance is Android 7+, the app runs from 5
+        boolean lightColor = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color) > 160;
         d.setSystemUiVisibility(lightColor ? flags | lightBars : flags & ~lightBars);
     }
 
