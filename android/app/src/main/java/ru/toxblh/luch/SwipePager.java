@@ -64,6 +64,11 @@ final class SwipePager extends FrameLayout {
         return position;
     }
 
+    /** A finger is moving the pages, or they are still sliding to rest. */
+    boolean dragging() {
+        return dragging || settle != null && settle.isRunning();
+    }
+
     /** Shows {@code p} at once. {@code tell}: the listener hears of it, as after a swipe. */
     void show(int p, boolean tell) {
         if (settle != null) settle.cancel();

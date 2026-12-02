@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.widget.Toast;
 
@@ -87,6 +88,8 @@ public class CastService extends Service {
         final Uri up;
         /** Whether the last turn came from the TV (its remote), not from this phone. */
         final boolean turnedOnTv;
+        /** How many turns the TV (or the notification) made in this show: the gallery follows each new one once. */
+        final int tvTurns;
         final boolean paused, playing;
         /** A video's position (s) at {@code atMs} (SystemClock.elapsedRealtime), its length (0: unknown) and rate. */
         final double pos, dur, rate;
@@ -111,6 +114,7 @@ public class CastService extends Service {
             }
             up = u;
             turnedOnTv = s.turnedOnTv;
+            tvTurns = s.tvTurns;
             paused = s.paused;
             playing = "playing".equals(s.mediaState);
             pos = s.pos;
@@ -392,9 +396,10 @@ public class CastService extends Service {
         private int queuedTurn = -1;
         /** Each file's link on the share server: a file sent again in the next list keeps it. */
         private final java.util.Map<String, String> served = new java.util.HashMap<>();
-        /** The photo_index turns this phone sent: the receiver says each back once it turned. */
-        private final java.util.ArrayDeque<Integer> turnsSent = new java.util.ArrayDeque<>();
+        /** The photo up on the TV: the turns this phone sent, said back, told from the remote's. */
+        private final PhotoTurns turns = new PhotoTurns(0);
         private volatile boolean turnedOnTv;
+        private volatile int tvTurns;
         /** A video's state from its last media_state. */
         private volatile String mediaState = "";
         private volatile double pos, dur, rate = 1;
@@ -432,9 +437,7 @@ public class CastService extends Service {
                 }
                 shown = plan.message(links());
                 index = plan.index;
-                synchronized (turnsSent) {
-                    turnsSent.add(index);   // the receiver says which photo is up once it shows it
-                }
+                turns.reset(index, SystemClock.uptimeMillis());   // the receiver says which photo is up once it shows it
                 paused = plan.paused;
                 JSONObject ready = link.request(shown, plan.readyType(), this);
                 count = plan.kind == SharePlan.Kind.PHOTOS ? plan.things.size() : ready.optInt("pages", 0);
@@ -511,17 +514,12 @@ public class CastService extends Service {
                 }
                 switch (m.optString("t")) {
                     case "photo_index": {
-                        int at = m.optInt("index");
-                        boolean echo;
-                        synchronized (turnsSent) {
-                            // a turn this phone sent, said back: older ones it passed over are gone too
-                            echo = turnsSent.contains(at);
-                            if (echo) while (!turnsSent.isEmpty() && turnsSent.poll() != at) { }
-                            else turnsSent.clear();
-                        }
-                        if (!echo) {
-                            index = at;
+                        PhotoTurns.Heard heard = turns.heard(m.optInt("index"), SystemClock.uptimeMillis());
+                        if (heard == PhotoTurns.Heard.STALE) break;   // the phone's turn after it is said back next
+                        index = turns.index();
+                        if (heard == PhotoTurns.Heard.TV) {
                             turnedOnTv = true;
+                            tvTurns++;
                         }
                         notifyState();
                         break;
@@ -598,9 +596,8 @@ public class CastService extends Service {
                         if (to == index) return;
                         index = to;
                         turnedOnTv = true;   // for the gallery, as if turned on the TV: it follows
-                        synchronized (turnsSent) {
-                            turnsSent.add(to);
-                        }
+                        tvTurns++;
+                        turns.sent(to, SystemClock.uptimeMillis());
                         turnPhotos();
                     } else if (plan.kind == SharePlan.Kind.DOC && step != 0) {
                         int to = Math.max(0, count > 0 ? Math.min(count - 1, index + step) : index + step);
@@ -669,10 +666,7 @@ public class CastService extends Service {
                 turnedOnTv = false;
                 awaiting++;
             }
-            synchronized (turnsSent) {
-                turnsSent.clear();
-                if (next.kind == SharePlan.Kind.PHOTOS) turnsSent.add(next.index);
-            }
+            turns.reset(next.kind == SharePlan.Kind.PHOTOS ? next.index : -1, SystemClock.uptimeMillis());
             notifyState();
             link.send(msg);
         }
@@ -690,9 +684,7 @@ public class CastService extends Service {
                     if (to < 0 || to >= count || to == index) return;
                     index = to;
                     turnedOnTv = false;
-                    synchronized (turnsSent) {
-                        turnsSent.add(to);
-                    }
+                    turns.sent(to, SystemClock.uptimeMillis());
                     turnPhotos();
                     notifyState();
                 } catch (IOException | JSONException e) {

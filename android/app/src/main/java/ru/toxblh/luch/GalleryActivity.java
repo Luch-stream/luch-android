@@ -11,7 +11,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -48,8 +47,6 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
     }
 
     private static final int REQUEST_ACCESS = 81, REQUEST_PICK = 82;
-    /** After a turn on the phone, a turn said by the TV is an older one still on its way, for this long. */
-    private static final long OWN_TURN_MS = 1500;
     /** A swipe onto something the TV does not have yet sends it once the pages rest this long. */
     private static final long SEND_AFTER_MS = 300;
 
@@ -82,7 +79,7 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
     /** What was sent to the TV last, as positions in {@code shownList}. */
     private GalleryShow.Step shown;
     private List<GalleryList.Item> shownList;
-    private long ownTurnAt;
+    private final GalleryFollow follow = new GalleryFollow();
     private Runnable pendingSend;
     private String reopen;
     private final Runnable tick = new Runnable() {
@@ -503,11 +500,10 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
             nowTitle.setText(getString(R.string.cast_notification, n.tv));
             nowSub.setText(subtitle(n));
         }
-        // the TV's remote turned on: the phone follows, unless it just turned itself
-        if (n != null && n.turnedOnTv && up != null && pagerLayer.getVisibility() == View.VISIBLE
-                && SystemClock.uptimeMillis() - ownTurnAt > OWN_TURN_MS) {
-            int p = GalleryList.find(items, up);
-            if (p >= 0 && p != pager.position()) {
+        // the TV's remote turned: the phone follows, once for each of its turns
+        if (n != null && pagerLayer.getVisibility() == View.VISIBLE) {
+            int p = follow.follow(n.tvTurns, GalleryList.find(items, up), pager.position(), pager.dragging());
+            if (p >= 0) {
                 pager.show(p, false);
                 if (shown != null && shownList == items && shown.indexOf(p) >= 0) shown = moved(shown, shown.indexOf(p));
             }
@@ -583,7 +579,6 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
         }
         shown = step;
         shownList = list;
-        ownTurnAt = SystemClock.uptimeMillis();
         if (CastService.replace(uris, shared, step.index, paused)) return;
         startActivity(CastService.share(this, uris, shared, step.index, paused));
     }
@@ -595,7 +590,6 @@ public class GalleryActivity extends Activity implements CastService.Watcher {
         pendingSend = null;
         if (CastService.now() == null || position >= items.size()) return;
         GalleryShow.Turn t = GalleryShow.turn(shownList == items ? shown : null, items, position);
-        ownTurnAt = SystemClock.uptimeMillis();
         if (t.index >= 0) {
             CastService.turn(t.index);
             shown = moved(shown, t.index);

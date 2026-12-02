@@ -64,7 +64,19 @@ public class PhotoActivity extends Activity {
             s.index = index;   // the screen is still coming up (Android 5 holds it for a while): it opens on this one
             return;
         }
-        a.runOnUiThread(() -> a.show(index));
+        a.runOnUiThread(() -> {
+            if (index != a.shown || s != a.inked) {
+                a.show(index);
+                return;
+            }
+            // Already up: said back all the same, so the sender knows its turn arrived (it tells the remote's turns
+            // from its own by what it hears back).
+            try {
+                s.control.send(new org.json.JSONObject().put("t", "photo_index").put("index", index));
+            } catch (org.json.JSONException ignored) {
+                // cannot happen
+            }
+        });
     }
 
     @Override
