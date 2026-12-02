@@ -61,7 +61,8 @@ public class CastService extends Service {
      * each file's type and name (the gallery knows them; asking each file's app again would take a while for 200).
      */
     static final String EXTRA_INDEX = "ru.toxblh.luch.extra.INDEX", EXTRA_PAUSED = "ru.toxblh.luch.extra.PAUSED",
-            EXTRA_TYPES = "ru.toxblh.luch.extra.TYPES", EXTRA_NAMES = "ru.toxblh.luch.extra.NAMES";
+            EXTRA_TYPES = "ru.toxblh.luch.extra.TYPES", EXTRA_NAMES = "ru.toxblh.luch.extra.NAMES",
+            EXTRA_TO = "ru.toxblh.luch.extra.TO";
 
     /** What the gallery and the share screen watch: the show began, turned, played, ended. On the main thread. */
     interface Watcher {
@@ -94,6 +95,10 @@ public class CastService extends Service {
         /** A video's position (s) at {@code atMs} (SystemClock.elapsedRealtime), its length (0: unknown) and rate. */
         final double pos, dur, rate;
         final long atMs;
+        /** A video's sound tracks and subtitles, the chosen ones, and the size it plays at on the TV. */
+        final MediaTracks tracks;
+        /** Photos turn by themselves (the phone turns the TV every {@link #SLIDE_MS}). */
+        final boolean slideshow;
         /** What it waits for (the TV's Allow, the pairing code), null when nothing. */
         final String status;
 
@@ -121,6 +126,8 @@ public class CastService extends Service {
             dur = s.dur;
             rate = s.rate;
             atMs = s.posAt;
+            tracks = s.tracks;
+            slideshow = s.slideshow;
         }
 
         /** Where a video is now, moved on by the time since the TV said. */
@@ -215,10 +222,28 @@ public class CastService extends Service {
         if (s != null) s.turn(index);
     }
 
-    /** The gallery's video buttons: "play", "pause", "toggle", "seek" to {@code value} s, "skip" by {@code value} s. */
+    /**
+     * The gallery's video buttons: "play", "pause", "toggle", "seek" to {@code value} s, "skip" by {@code value} s,
+     * "rate" to {@code value}.
+     */
     static void media(String what, double value) {
         Session s = current;
-        if (s != null) s.media(what, value);
+        if (s != null) s.media(what, value, null);
+    }
+
+    /** The gallery's choice of a sound track ("audio") or subtitles ("sub", null {@code id}: off). */
+    static void track(String what, String id) {
+        Session s = current;
+        if (s != null) s.media(what, 0, id);
+    }
+
+    /** How long each photo stays up in a slideshow. */
+    static final long SLIDE_MS = 5000;
+
+    /** The photos on the TV turn by themselves, one every {@link #SLIDE_MS}, round to the first after the last. */
+    static void slideshow(boolean on) {
+        Session s = current;
+        if (s != null) s.slideshow(on);
     }
 
     @Override
@@ -404,6 +429,9 @@ public class CastService extends Service {
         private volatile String mediaState = "";
         private volatile double pos, dur, rate = 1;
         private volatile long posAt;
+        private volatile MediaTracks tracks = MediaTracks.NONE;
+        private volatile boolean slideshow;
+        private final Runnable slide = this::slideOn;
         /** One thread sends the gallery's turns, in order. */
         private final java.util.concurrent.ExecutorService sends = java.util.concurrent.Executors.newSingleThreadExecutor();
 
@@ -520,6 +548,7 @@ public class CastService extends Service {
                         if (heard == PhotoTurns.Heard.TV) {
                             turnedOnTv = true;
                             tvTurns++;
+                            if (slideshow) slideAgain();   // the remote's photo gets its full time too
                         }
                         notifyState();
                         break;
@@ -542,6 +571,7 @@ public class CastService extends Service {
                         double d = m.optDouble("dur", 0);
                         dur = Double.isNaN(d) ? 0 : d;
                         rate = m.optDouble("rate", 1);
+                        tracks = MediaTracks.of(m, tracks);
                         posAt = android.os.SystemClock.elapsedRealtime();
                         notifyState();
                         break;
@@ -662,6 +692,9 @@ public class CastService extends Service {
                 mediaState = "";
                 pos = 0;
                 dur = 0;
+                rate = 1;
+                tracks = MediaTracks.NONE;
+                if (next.kind != SharePlan.Kind.PHOTOS) stopSlides();
                 posAt = android.os.SystemClock.elapsedRealtime();
                 turnedOnTv = false;
                 awaiting++;
@@ -693,12 +726,16 @@ public class CastService extends Service {
             });
         }
 
-        void media(String what, double value) {
+        void media(String what, double value, String id) {
             later(() -> {
                 try {
                     if (link == null || !showing || ended || plan.kind != SharePlan.Kind.MEDIA) return;
                     JSONObject c = new JSONObject().put("t", "media_cmd").put("do", what);
-                    if ("seek".equals(what)) {
+                    if ("rate".equals(what)) {
+                        c.put("rate", value);
+                    } else if ("audio".equals(what) || "sub".equals(what)) {
+                        c.put("id", id == null ? JSONObject.NULL : id);
+                    } else if ("seek".equals(what)) {
                         c.put("pos", value);
                         pos = value;
                         posAt = android.os.SystemClock.elapsedRealtime();
@@ -711,6 +748,46 @@ public class CastService extends Service {
                     notifyState();
                 } catch (IOException | JSONException e) {
                     Log.i(TAG, "gallery media: " + e);
+                }
+            });
+        }
+
+        void slideshow(boolean on) {
+            main.post(() -> {
+                if (on == slideshow || ended) return;
+                slideshow = on;
+                if (on) slideAgain(); else main.removeCallbacks(slide);
+                notifyState();
+            });
+        }
+
+        /** The next photo in a whole {@link #SLIDE_MS} from now. On the main thread. */
+        private void slideAgain() {
+            main.removeCallbacks(slide);
+            main.postDelayed(slide, SLIDE_MS);
+        }
+
+        private void stopSlides() {
+            if (!slideshow) return;
+            slideshow = false;
+            main.removeCallbacks(slide);
+        }
+
+        /** A slideshow's turn: the next photo, the first after the last; the gallery follows it as a turn of the TV's. */
+        private void slideOn() {
+            if (!slideshow || ended) return;
+            slideAgain();
+            later(() -> {
+                try {
+                    if (link == null || !showing || ended || plan.kind != SharePlan.Kind.PHOTOS || count < 2) return;
+                    int to = (index + 1) % count;
+                    index = to;
+                    turns.sent(to, SystemClock.uptimeMillis());
+                    tvTurns++;
+                    turnPhotos();
+                    notifyState();
+                } catch (IOException | JSONException e) {
+                    Log.i(TAG, "slideshow: " + e);
                 }
             });
         }
@@ -857,6 +934,7 @@ public class CastService extends Service {
             if (l != null) l.close();
             if (server != null) server.close();
             sends.shutdown();
+            main.removeCallbacks(slide);
             main.post(() -> {
                 if (current != this) return;
                 current = null;
