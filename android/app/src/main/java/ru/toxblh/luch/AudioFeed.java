@@ -22,13 +22,15 @@ import java.nio.ByteOrder;
 
 /**
  * The sound this device plays (a video in the gallery, music) goes to the receiver with the picture: captured with the same
- * MediaProjection (Android 10+), Opus-encoded in 20 ms packets, sent as PROTOCOL.md section 4 says. While it runs the
+ * MediaProjection (Android 10+), Opus-encoded in 20 ms packets or raw 16-bit PCM in 5 ms frames (no encoder, no codec
+ * delay, for a receiver that lists it first or has no Opus), sent as PROTOCOL.md section 4 says. While it runs the
  * phone's own media volume is turned to zero, so the sound comes out of the TV only; it is put back when the session ends.
  */
 final class AudioFeed {
     private static final String TAG = LuchService.TAG;
-    private static final int RATE = 48000, CHANNELS = 2, CHUNK_MS = 20;
-    private static final int CHUNK_BYTES = RATE * CHANNELS * 2 * CHUNK_MS / 1000;
+    static final int RATE = 48000, CHANNELS = 2;
+    /** Opus in 20 ms packets; PCM in frames of 5 ms (960 bytes), so that one fits a datagram. */
+    private static final int OPUS_MS = 20, PCM_MS = 5;
     private static final String SAVED_VOLUME = "saved_music_volume";
 
     private final Context context;
@@ -36,6 +38,9 @@ final class AudioFeed {
     private final DatagramSocket udp;
     private final InetAddress peer;
     private final boolean muteLocal;
+    /** Raw PCM ("audio/pcm") instead of Opus. */
+    private final boolean pcm;
+    private final int chunkBytes;
     private volatile int port;
     private volatile boolean running;
     private AudioRecord record;
@@ -44,13 +49,26 @@ final class AudioFeed {
     private int seq;
     private volatile MediaCrypt crypt;
 
-    AudioFeed(Context context, MediaProjection projection, DatagramSocket udp, InetAddress peer, int port, boolean muteLocal) {
+    AudioFeed(Context context, MediaProjection projection, DatagramSocket udp, InetAddress peer, int port, boolean muteLocal,
+            boolean pcm) {
+        this.pcm = pcm;
+        this.chunkBytes = chunkBytes(pcm);
         this.context = context;
         this.projection = projection;
         this.udp = udp;
         this.peer = peer;
         this.port = port;
         this.muteLocal = muteLocal;
+    }
+
+    /** How long a packet's sound is: the start's frame_ms. */
+    static int chunkMs(boolean pcm) {
+        return pcm ? PCM_MS : OPUS_MS;
+    }
+
+    /** The bytes of capture in one packet: 960 for PCM's 5 ms, the size of the frame itself. */
+    static int chunkBytes(boolean pcm) {
+        return RATE * CHANNELS * 2 * chunkMs(pcm) / 1000;
     }
 
     /** Android 10+ and the microphone permission, which playback capture is tied to. */
@@ -77,12 +95,14 @@ final class AudioFeed {
                     .setChannelMask(AudioFormat.CHANNEL_IN_STEREO).build();
             int min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
             record = new AudioRecord.Builder().setAudioPlaybackCaptureConfig(cfg).setAudioFormat(fmt)
-                    .setBufferSizeInBytes(Math.max(min, CHUNK_BYTES * 4)).build();
-            MediaFormat f = MediaFormat.createAudioFormat("audio/opus", RATE, CHANNELS);
-            f.setInteger(MediaFormat.KEY_BIT_RATE, 128_000);
-            encoder = MediaCodec.createEncoderByType("audio/opus");
-            encoder.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-            encoder.start();
+                    .setBufferSizeInBytes(Math.max(min, chunkBytes(false) * 4)).build();
+            if (!pcm) {
+                MediaFormat f = MediaFormat.createAudioFormat("audio/opus", RATE, CHANNELS);
+                f.setInteger(MediaFormat.KEY_BIT_RATE, 128_000);
+                encoder = MediaCodec.createEncoderByType("audio/opus");
+                encoder.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+                encoder.start();
+            }
         } catch (Exception e) {
             Log.w(TAG, "audio capture not available", e);
             Reports.error(context, "audio capture not available", e, null);
@@ -91,7 +111,7 @@ final class AudioFeed {
         }
         if (muteLocal) muteLocalVolume();
         running = true;
-        thread = new Thread(this::loop, "luch-sender-audio");
+        thread = new Thread(pcm ? this::pcmLoop : this::loop, "luch-sender-audio");
         thread.start();
         return true;
     }
@@ -142,8 +162,8 @@ final class AudioFeed {
                 if (in >= 0) {
                     ByteBuffer ib = encoder.getInputBuffer(in);
                     ib.clear();
-                    int n = record.read(ib, CHUNK_BYTES, AudioRecord.READ_BLOCKING);
-                    long pts = System.nanoTime() / 1000 - CHUNK_MS * 1000L; // when the first sample of the chunk was played
+                    int n = record.read(ib, chunkBytes, AudioRecord.READ_BLOCKING);
+                    long pts = System.nanoTime() / 1000 - OPUS_MS * 1000L; // when the first sample of the chunk was played
                     if (n > 0) encoder.queueInputBuffer(in, 0, n, pts, 0);
                     else encoder.queueInputBuffer(in, 0, 0, pts, 0);
                 }
@@ -158,6 +178,37 @@ final class AudioFeed {
                     }
                     encoder.releaseOutputBuffer(out, false);
                 }
+            }
+        } catch (Exception e) {
+            if (running) {
+                Log.w(TAG, "audio feed stopped", e);
+                Reports.error(context, "audio feed stopped", e, null);
+            }
+        }
+    }
+
+    /**
+     * Raw PCM: each 5 ms read goes out as it is, 16-bit little-endian interleaved (the capture's own format on every
+     * Android device), one frame a datagram; no OpusHead.
+     */
+    @android.annotation.TargetApi(29)   // made only where possible(): Android 10+
+    private void pcmLoop() {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+        byte[] packet = new byte[24 + 1500 + MediaCrypt.TAG_BYTES];
+        byte[] frame = new byte[chunkBytes];
+        try {
+            record.startRecording();
+            while (running) {
+                int got = 0;
+                while (got < frame.length && running) {
+                    int n = record.read(frame, got, frame.length - got, AudioRecord.READ_BLOCKING);
+                    if (n < 0) throw new java.io.IOException("audio capture read: " + n);
+                    if (n == 0) break;
+                    got += n;
+                }
+                if (got < frame.length) continue;
+                long pts = System.nanoTime() / 1000 - PCM_MS * 1000L; // when the first sample of the frame was played
+                send(packet, frame, false, pts);
             }
         } catch (Exception e) {
             if (running) {
