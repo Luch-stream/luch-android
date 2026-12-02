@@ -12,8 +12,8 @@ import java.util.TreeMap;
  * skipping sound, with a 3 ms fade on both sides. Below, a PI controller sets a rate of single frames to drop or
  * repeat, at most 0.1 % (inaudible), each time smoothing the neighbours. The rate also carries a feed-forward of the
  * drift already known (the DAC's crystal against this device's clock, this clock against the sender's), so the
- * controller only has to clean up what is left. A chunk not here when it is due becomes silence of its length: time
- * is never stretched to wait for it.
+ * controller only has to clean up what is left. A chunk not here when it is due is stood in for by the sound before
+ * it, faded out, and silence, for its length (Conceal): time is never stretched to wait for it.
  *
  * <p>Pure code on 16-bit interleaved PCM; the simulator runs exactly this against fake outputs.
  */
@@ -52,6 +52,11 @@ public final class AudioPlayout {
     private boolean realign;
     private long lastDelay = -1;
     private short[] cur;
+    /** The chunk taken last: what a lost one after it is stood in for by (Conceal.tail). */
+    private short[] lastChunk;
+    /** What the silence being written is, when it stands in for a lost chunk; null for zeros. */
+    private short[] fill;
+    private int fillPos;
     private long curSeq, curPts;
     private int curPos, curFrames;
     private int silenceLeft, skipLeft, fadeInLeft, fadeOutLeft, fadeOutTotal;
@@ -95,6 +100,7 @@ public final class AudioPlayout {
             ptsOf.clear();
             delayOf.clear();
             silenceLeft = skipLeft = fadeOutLeft = 0;
+            fill = null;
             cur = null;
             nextSeq = seq;
             realign = true;
@@ -118,6 +124,7 @@ public final class AudioPlayout {
         nextSeq = -1;
         cur = null;
         silenceLeft = skipLeft = fadeInLeft = fadeOutLeft = 0;
+        fill = null;
         aligned = false;
         integral = s = acc = 0;
         havePrev = false;
@@ -206,6 +213,7 @@ public final class AudioPlayout {
         if (first == nextSeq) {
             staleRun = 0;
             cur = queue.remove(first);
+            lastChunk = cur;
             curPts = ptsOf.remove(first);
             curDelay = delayOf.remove(first);
             curSeq = first;
@@ -230,8 +238,14 @@ public final class AudioPlayout {
         if (chunkUs <= 0) return false;
         long missingPts = curPts + chunkUs;
         if (out.hearNs() < want.at(missingPts + curDelay) - HARD_NS) return false;   // still early enough to wait
-        // Its time has come and it is not here: silence of its length, with a fade in after.
+        // Its time has come and it is not here: the sound before it fades out into silence of its length, and the
+        // next fades in. Right after the sound itself, so its end is the join; else (a resync, a loss) silence.
         silenceLeft = (int) Math.round(chunkUs * rate / 1e6);
+        if (havePrev && lastChunk != null) {
+            fill = new short[silenceLeft * channels];
+            fillPos = 0;
+            Conceal.tail(lastChunk, lastChunk.length / channels, channels, fill, silenceLeft, fadeFrames);
+        }
         silencePtsUs = missingPts;
         curPts = missingPts;
         nextSeq++;
@@ -292,6 +306,7 @@ public final class AudioPlayout {
     private void adjust(long e) {
         integral = 0;
         silencePtsUs = Double.NaN;
+        fill = null;
         if (e < 0) silenceLeft = (int) Math.round(-e * rate / 1e9);
         else skipLeft = (int) Math.round(e * rate / 1e9);
         fadeInLeft = fadeFrames;
@@ -300,12 +315,20 @@ public final class AudioPlayout {
 
     private int writeSilence(Output out, int frames) {
         if (work.length < frames * channels) work = new short[frames * channels];
-        java.util.Arrays.fill(work, 0, frames * channels, (short) 0);
+        if (fill != null && fillPos + frames <= fill.length / channels) {
+            System.arraycopy(fill, fillPos * channels, work, 0, frames * channels);
+        } else {
+            java.util.Arrays.fill(work, 0, frames * channels, (short) 0);
+        }
         boolean probing = probing(frames);
         if (probing) {
             for (int i = 0; i < frames; i++) framePts[i] = silencePtsUs + i * 1e6 / rate;
         }
         int took = writeOut(out, frames, probing);
+        if (fill != null) {
+            fillPos += took;
+            if (fillPos >= fill.length / channels) fill = null;
+        }
         if (took > 0 && !Double.isNaN(silencePtsUs)) {
             lastPtsUs = silencePtsUs + (took - 1) * 1e6 / rate;
             silencePtsUs += took * 1e6 / rate;

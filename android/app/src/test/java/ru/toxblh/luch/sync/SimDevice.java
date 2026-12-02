@@ -94,14 +94,24 @@ final class SimDevice implements AudioPlayout.Output {
         if (!"timestamp".equals(audioClock.source())) audioClock.onHead((long) dacPos(t), local);
     }
 
+    /**
+     * Each frame carries its own index: the low 16 bits on the left, the high ones on the right mixed with a hash of
+     * the low ones. A frame the playout changed (faded, a drop's mean, a lost chunk's stand-in) then reads as an
+     * index far off its neighbours, not as a plausible one from elsewhere in the stream.
+     */
     static short[] pcmOf(long seq) {
         short[] p = new short[2 * CHUNK];
         for (int i = 0; i < CHUNK; i++) {
             long idx = seq * CHUNK + i + 1;
             p[2 * i] = (short) (idx & 0xffff);
-            p[2 * i + 1] = (short) (idx >>> 16);
+            p[2 * i + 1] = (short) ((idx >>> 16) ^ mix(idx & 0xffff));
         }
         return p;
+    }
+
+    /** A bijection of 16 bits, 0 to 0 (silence reads as index 0). */
+    private static long mix(long low) {
+        return (low * 40503) & 0xffff;
     }
 
     /**
@@ -114,6 +124,8 @@ final class SimDevice implements AudioPlayout.Output {
         if (k < 1 || k >= written || k < written - RING + 1) return Double.NaN;
         long idx = idx(k), before = idx(k - 1);
         if (idx == 0 || before == 0 || idx - before < 0 || idx - before > 2) return Double.NaN;
+        long twoBefore = k >= 2 ? idx(k - 2) : 0;
+        if (twoBefore == 0 || before - twoBefore < 0 || before - twoBefore > 2) return Double.NaN;
         long seq = (idx - 1) / CHUNK, i = (idx - 1) % CHUNK;
         double pts = seq * 5000.0 + i * 1e6 / RATE + SimGroup.P0;
         // A frame's own position inside its DAC period: k is the frame being played at t.
@@ -123,7 +135,8 @@ final class SimDevice implements AudioPlayout.Output {
 
     private long idx(long k) {
         int at = (int) (k % RING) * 2;
-        return (ring[at] & 0xffffL) | ((ring[at + 1] & 0xffffL) << 16);
+        long low = ring[at] & 0xffffL;
+        return low | ((ring[at + 1] & 0xffffL ^ mix(low)) << 16);
     }
 
     // ---- AudioPlayout.Output ----
