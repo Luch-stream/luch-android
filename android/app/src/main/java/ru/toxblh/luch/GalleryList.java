@@ -123,6 +123,62 @@ final class GalleryList {
         return out;
     }
 
+    /**
+     * One line of the grid: a day's heading ({@code header}, {@code day} its first moment) or up to a row's worth of
+     * that day's items, positions {@code start} to {@code end} (exclusive) in the list.
+     */
+    static final class Row {
+        final boolean header;
+        final long day;
+        final int start, end;
+
+        Row(boolean header, long day, int start, int end) {
+            this.header = header;
+            this.day = day;
+            this.start = start;
+            this.end = end;
+        }
+    }
+
+    /**
+     * The grid's lines for {@code sorted} (newest first) in rows of {@code columns}: each day under its heading, a
+     * day's row never shared with the next day. Items with no date (some picked files) come under no heading.
+     */
+    static List<Row> rows(List<Item> sorted, int columns, java.util.TimeZone zone) {
+        List<Row> out = new ArrayList<>();
+        java.util.Calendar cal = java.util.Calendar.getInstance(zone, Locale.ROOT);
+        int i = 0;
+        while (i < sorted.size()) {
+            long day = dayOf(sorted.get(i).takenMs, cal);
+            int end = i;
+            while (end < sorted.size() && dayOf(sorted.get(end).takenMs, cal) == day) end++;
+            if (day != 0) out.add(new Row(true, day, i, i));
+            for (int r = i; r < end; r += columns) out.add(new Row(false, day, r, Math.min(end, r + columns)));
+            i = end;
+        }
+        return out;
+    }
+
+    /** The first moment of {@code ms}'s day in {@code cal}'s zone; 0 for no date. */
+    static long dayOf(long ms, java.util.Calendar cal) {
+        if (ms <= 0) return 0;
+        cal.setTimeInMillis(ms);
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        cal.set(java.util.Calendar.MINUTE, 0);
+        cal.set(java.util.Calendar.SECOND, 0);
+        cal.set(java.util.Calendar.MILLISECOND, 0);
+        return cal.getTimeInMillis();
+    }
+
+    /** Which row of {@code rows} holds position {@code p}; -1 when none. */
+    static int rowOf(List<Row> rows, int p) {
+        for (int r = 0; r < rows.size(); r++) {
+            Row row = rows.get(r);
+            if (!row.header && p >= row.start && p < row.end) return r;
+        }
+        return -1;
+    }
+
     /** A video's length on its thumbnail: "0:07", "12:30", "1:02:03". */
     static String duration(long ms) {
         long s = Math.max(0, ms) / 1000;

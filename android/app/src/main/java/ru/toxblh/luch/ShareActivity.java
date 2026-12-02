@@ -41,7 +41,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private List<Uri> uris;
     private String text;
     private AlertDialog dialog;
-    private ReceiverBrowse browse;
+    private boolean browsing;
     private boolean picking, mirrored;
     private final Luch.Listener changed = () -> main.post(this::choose);
     private final Runnable giveUp = () -> {
@@ -80,7 +80,8 @@ public class ShareActivity extends Activity implements CastService.Progress {
         if (Luch.enabled(this)) {
             LuchService.start(this);
         } else {
-            browse = ReceiverBrowse.start(this);
+            ReceiverBrowse.hold(this);
+            browsing = true;
         }
         Luch.addListener(changed);
         main.postDelayed(giveUp, LOOK_MS);
@@ -96,6 +97,14 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         dismiss();
+        // the gallery names the TV picked in it
+        String to = getIntent().getStringExtra(CastService.EXTRA_TO);
+        for (Luch.Receiver r : found) {
+            if (r.id.equals(to)) {
+                go(r);
+                return;
+            }
+        }
         Luch.Receiver only = ReceiverChoice.auto(found);
         if (only != null) {
             go(only);
@@ -238,7 +247,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
         Luch.removeListener(changed);
         main.removeCallbacks(giveUp);
         if (CastService.progress == this) CastService.progress = null;
-        if (browse != null) browse.stop(!mirrored);
+        if (browsing) ReceiverBrowse.release(!mirrored);
         dismiss();
         super.onDestroy();
     }
