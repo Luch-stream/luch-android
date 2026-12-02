@@ -843,6 +843,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                 })
                 .setOnCancelListener(d -> keepBar())
                 .create();
+        // The remote starts on the current choice: Android 16 opens the list on its first row however it was set.
+        menu.setOnShowListener(d -> {
+            android.widget.ListView lv = ((AlertDialog) d).getListView();
+            if (lv != null) lv.post(() -> lv.setSelection(chosen));
+        });
         menu.show();
     }
 
@@ -893,8 +898,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             keepBar();
             switch (key) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
+                    choices.move(-1);   // between the buttons, by their order
+                    return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    return false; // the focus moves between the buttons
+                    choices.move(1);
+                    return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
                     closeBar();
                     return true;

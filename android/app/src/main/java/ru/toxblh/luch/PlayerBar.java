@@ -71,6 +71,18 @@ final class PlayerBar extends LinearLayout {
     }
 
     /** The label of the focused button, for tests. */
+    /**
+     * The focus to the button {@code step} away from the focused one, by order, not by position: right after show()
+     * the buttons are not laid out yet, and Android's own search by position then finds none (the remote's first
+     * left press was lost now and then). False at either end.
+     */
+    boolean move(int step) {
+        View f = findFocus();
+        int i = f == null ? getChildCount() - 1 : indexOfChild(f) + step;
+        if (i < 0 || i >= getChildCount()) return false;
+        return getChildAt(i).requestFocus();
+    }
+
     String focusedLabel() {
         View f = findFocus();
         return f instanceof TextView ? ((TextView) f).getText().toString() : null;
