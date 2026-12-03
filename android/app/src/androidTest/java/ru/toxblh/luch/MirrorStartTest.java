@@ -152,6 +152,24 @@ public class MirrorStartTest {
         assertEquals("back", stop.optString("reason"));
     }
 
+    /**
+     * A sender stops and starts again at once (to show another way, say): the first session's screen, stopping
+     * after the second has begun, must not end the second.
+     */
+    @Test
+    public void aSessionStartedRightAfterAStopSurvivesTheOldScreen() throws Exception {
+        int port = sender.start();
+        waitFor(MirrorActivity::isShown, 10_000, "mirror screen did not open");
+        sender.stream(port, 1_500);
+        sender.drain();
+        sender.send(new JSONObject().put("t", "stop"));
+        port = sender.start();
+        sender.stream(port, 3_000);
+        for (JSONObject m : sender.drain()) assertFalse("the new session was ended: " + m, "stop".equals(m.getString("t")));
+        assertNotNull("the new session", MirrorSession.current);
+        assertTrue("and its screen", MirrorActivity.isShown());
+    }
+
     @Test
     public void replacingSessionKeepsTheSameScreenAndShowsFrames() throws Exception {
         int port = sender.start();

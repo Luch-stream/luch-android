@@ -489,7 +489,8 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     private boolean stopped;
     private final Runnable closeIfStillStopped = () -> {
         if (!stopped) return;
-        MirrorSession s = MirrorSession.current;
+        // This screen's own session: after a stop and a start at once, the current one is already the next.
+        MirrorSession s = session;
         if (s != null && !s.ended()) s.stopByReceiver(MirrorSession.SCREEN_CLOSED);
         if (!isFinishing()) finish();
     };
