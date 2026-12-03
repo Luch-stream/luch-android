@@ -46,6 +46,20 @@ final class Sender {
 
     private static final String TAG = LuchService.TAG;
     static final int SHARD = 1376, HEADER = 24;
+    /** DSCP in the TOS byte, as every Luch sender marks: CS5 for the picture, CS6 for the sound (Wi-Fi's video and
+     *  voice queues; most phone Wi-Fi drivers take the queue from the top three bits). */
+    static final int TOS_VIDEO = 40 << 2, TOS_AUDIO = 48 << 2;
+
+    /** A socket for one kind of media, marked; the mark is a wish, the session goes on unmarked where it is refused. */
+    static DatagramSocket media(int tos) throws java.net.SocketException {
+        DatagramSocket s = new DatagramSocket();
+        try {
+            s.setTrafficClass(tos);
+        } catch (java.net.SocketException e) {
+            Log.w(TAG, "no traffic class " + tos + ": " + e);
+        }
+        return s;
+    }
     private static final int MAX_LONG_SIDE = 1920, FPS = 60;
 
     static volatile Session current;
@@ -313,7 +327,10 @@ final class Sender {
         private volatile Link control;
         /** The media key of the session over TLS (PROTOCOL.md 4, sealed media); null on the plain port. */
         private volatile MediaCrypt crypt;
-        private DatagramSocket udp;
+        /** The picture's socket, and the sound's own: each with its class, so Wi-Fi queues them apart. */
+        private DatagramSocket udp, soundUdp;
+        /** The radio out of power save while the phone sends (WifiHold). */
+        private volatile WifiHold wifi;
         private VirtualDisplay display;
         private MediaCodec encoder;
         private volatile boolean wantKey;
@@ -367,6 +384,9 @@ final class Sender {
             Link l = control;
             if (l != null) l.close();
             if (udp != null) udp.close();
+            if (soundUdp != null) soundUdp.close();
+            WifiHold w = wifi;
+            if (w != null) w.release();
             if (rotation != null) {
                 ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).unregisterDisplayListener(rotation);
             }
@@ -442,7 +462,8 @@ final class Sender {
             int port = ready.getInt("video_port");
             audioPort = ready.optInt("audio_port");
             crypt = crypt(ready);
-            udp = new DatagramSocket();
+            udp = media(TOS_VIDEO);
+            wifi = WifiHold.take(context, "luch-send");
             InetAddress peer = InetAddress.getByName(to.address);
             dpi = dm.densityDpi;
             currentSize = size;
@@ -458,7 +479,8 @@ final class Sender {
             watchRotation();
             if (sound != null && audioPort > 0) {
                 // the sound goes to the receiver and the phone itself goes quiet while it does
-                feed = new AudioFeed(context, projection, udp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
+                soundUdp = media(TOS_AUDIO);
+                feed = new AudioFeed(context, projection, soundUdp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
                         redundant(welcome));
                 feed.setCrypt(crypt(ready));   // a cipher of its own: the sound has a thread of its own
                 if (!feed.start()) feed = null;
