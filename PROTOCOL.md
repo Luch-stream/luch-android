@@ -364,7 +364,8 @@ receiver reads `frame length` bytes and never looks past them.
 **Playout.** Every sound frame is played at its `pts + D`. With a group (4k) D is the group's, on the group's clock.
 Otherwise (D = 0 in the header, what senders without a group send) the receiver chooses D itself: it reads the
 sender's clock from the arrivals (the floor of arrival − pts over the last half minute, whose slope is the two
-clocks' drift), and takes for D the 95th percentile of how late packets came above that floor over the last 10 s,
+clocks' drift), and takes for D the 95th percentile of how late packets came above that floor over the last 10 s
+(packets that come within 0.5 ms of each other, sent together or held together, count once, as late as the latest),
 or the lateness of a packet later than that, held 60 s and then falling 1 ms a second (at most 100 ms), plus its output's own path (at its recent peak), its decoder's lag and a 3 ms margin. D rises at
 once when more is needed, by whole pitch periods of the sound just played where it has them (no fade, no step in
 the wave; the regulator takes the remainder), else behind a fade; it falls by gliding 0.5 ms a second once it has

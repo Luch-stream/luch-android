@@ -11,10 +11,10 @@ import java.util.Arrays;
  * <p>The arrival of a packet is its pts on the sender's clock, plus the way, plus how late this one is. The floor of
  * {@code arrival − pts} (the fastest packets of each second) is the way; its slope is the sender's clock against this
  * one (20 to 100 ppm on real crystals), which a fit over the last half minute follows. A packet's lateness is how far
- * it came above that line. D is then what 95 % of the last ten seconds' packets need to be in time (or more, for a
- * minute, after a packet later than that), plus the output's
- * own path (the track's buffer and what is behind it) and a margin: the same rule as a group's {@code need_ms}
- * (PROTOCOL.md 4k).
+ * it came above that line; packets that come together are one arrival, as late as the latest of them. D is then what
+ * 95 % of the last ten seconds' arrivals need to be in time (or more, for a minute, after a packet later than that),
+ * plus the output's own path (the track's buffer and what is behind it) and a margin: the same rule as a group's
+ * {@code need_ms} (PROTOCOL.md 4k).
  *
  * <p>D rises at once when more is needed, and half as far again as it had to rise, since jitter that grows tends to
  * grow on: one jump, which the playout takes as whole pitch periods of the sound (Stretch). It falls slowly by itself:
@@ -31,6 +31,14 @@ public final class ArrivalSchedule {
     static final int BUCKETS = 30;
     static final long WINDOW_US = 10_000_000, RECENT_US = 500_000;
     static final double QUANTILE = 0.95;
+    /**
+     * Packets closer together than this came at once (a sender that sends the four 5 ms frames of a 20 ms buffer
+     * together, a burst after a stall or after the start): one arrival for the quantile, as late as the latest of them
+     * (the first), which is the one the playout must wait for. Counted one by one, the three right behind it would push
+     * it out of the quantile: PCM's first frame of each four is a quarter of the packets, and p95 over packets covered
+     * only its 80th percentile. The floor is still every packet's.
+     */
+    static final long TOGETHER_US = 500;
     /**
      * What D covers beyond the quantile. RECENT_WORST: the worst lateness of the last half second. LATE_HOLD (as the
      * Linux, Mac and Windows receivers): a packet later than the quantile raises it to its lateness, held 60 s, then
@@ -252,20 +260,31 @@ public final class ArrivalSchedule {
     }
 
     private void addLateness(long at, long lateness) {
+        if (mode == LATE_HOLD && lastTick >= 0 && lateness > quantileUs && lateness > holdUs) {
+            holdUs = lateness;
+            holdAt = at;
+        }
+        int last = (lateHead - 1 + lateAt.length) % lateAt.length;
+        if (lateCount > 0 && at - lateAt[last] < TOGETHER_US) {
+            // Came with the one before: one arrival, as late as the latest of them.
+            lateAt[last] = at;
+            lateUs[last] = Math.max(lateUs[last], clamp(lateness));
+            return;
+        }
         if (lateCount == lateAt.length) {
             // Full: older than the window goes; if it is all in the window, the ring grows.
             int oldest = (lateHead - lateCount + lateAt.length) % lateAt.length;
             if (at - lateAt[oldest] < WINDOW_US) grow();
             else lateCount--;
         }
-        if (mode == LATE_HOLD && lastTick >= 0 && lateness > quantileUs && lateness > holdUs) {
-            holdUs = lateness;
-            holdAt = at;
-        }
         lateAt[lateHead] = at;
-        lateUs[lateHead] = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, lateness));
+        lateUs[lateHead] = clamp(lateness);
         lateHead = (lateHead + 1) % lateAt.length;
         lateCount++;
+    }
+
+    private static int clamp(long v) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, v));
     }
 
     private void grow() {
