@@ -1212,6 +1212,8 @@ final class GalleryPane implements CastService.Watcher {
         boolean photos = onTv && !it.video && n.kind == SharePlan.Kind.PHOTOS && n.showing;
         boolean action = it != null && (n == null || it.video && !onTv);
         mediaRow.setVisibility(controls ? View.VISIBLE : View.GONE);
+        // the page's own Play is for a video not on the TV: there the buttons below are the ones
+        ((FrameLayout) pager.current()).getChildAt(2).setVisibility(it != null && it.video && !controls ? View.VISIBLE : View.GONE);
         photoRow.setVisibility(photos ? View.VISIBLE : View.GONE);
         if (photos) {
             slideButton.setText(n.slideshow ? R.string.gallery_slideshow_stop : R.string.gallery_slideshow);

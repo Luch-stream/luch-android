@@ -392,7 +392,6 @@ public class CastService extends Service {
         };
     }
 
-    @android.annotation.TargetApi(28)
     private static void convert(Context c, Uri uri, File out) throws IOException {
         if (android.os.Build.VERSION.SDK_INT < 28) throw new IOException("no ImageDecoder");
         File dir = out.getParentFile();
