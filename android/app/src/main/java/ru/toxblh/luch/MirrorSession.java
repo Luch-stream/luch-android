@@ -1664,7 +1664,10 @@ final class MirrorSession {
                         .put("dropped", framesDropped)
                         .put("shown_seq", shownSeq)
                         .put("decoder", decoderName)
-                        .put("audio_latency_ms", audioLatencyMs)
+                        // The same on every receiver: arrival to ear, p50 (0 before the first numbers). How far
+                        // the sound trails the picture is a key of its own.
+                        .put("audio_latency_ms", Math.round(arrivalToEarP50()))
+                        .put("audio_after_video_ms", audioLatencyMs)
                         .put("video_hold_ms", videoHoldNs / 1_000_000);
                 if (sync != null) {
                     if (outPaths == null) outPaths = new JSONObject();
@@ -1699,6 +1702,13 @@ final class MirrorSession {
      * null before the first numbers. With "sync" the picture is held by what the sound takes beyond the picture: the
      * track's mixer, HAL and DAC included, which the buffer size alone left out.
      */
+    private double arrivalToEarP50() {
+        synchronized (audioMs) {
+            double m = audioMs.median();
+            return Double.isNaN(m) ? 0 : m;
+        }
+    }
+
     private JSONObject paths() {
         double a, v;
         synchronized (audioMs) {

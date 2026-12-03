@@ -250,7 +250,9 @@ receiver → {"t":"ready","video_port":P,"audio_port":Q,       or {"t":"error","
 receiver → {"t":"keyframe"}                                 an IDR is needed (start, or after a loss)
 either   → {"t":"stop"} / receiver → {"t":"stop","by":"receiver","reason":"back"|"screen_closed"|"screen_not_shown"}
 receiver → {"t":"stats","decode_ms":..,"host_ms":..,"fps":..,"lost":..,"dropped":..,"shown_seq":N,"decoder":"..",
-            "audio_latency_ms":N,"video_hold_ms":N,"audio":{...}}   "audio": how the sound fares, below
+            "audio_latency_ms":N,"audio_after_video_ms":N,"video_hold_ms":N,"audio":{...}}
+           "audio_latency_ms": the sound's arrival to the ear, p50 (= audio.audio_ms_p50), the same on every
+           receiver; "audio_after_video_ms": how far the sound trails the picture; "audio": how it fares, below
            may also carry "battery" (percent), "charging", "thermal"
            ("none|light|moderate|severe|critical|emergency|shutdown"), "power_save", "interactive"
 sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH"}
@@ -275,7 +277,7 @@ after Home on older Android, or without the "display over other apps" permission
 second and after 8 s ends the session with `screen_not_shown`.
 
 **Audio modes.** No `audio`: picture only, the lowest latency. `audio` without `sync`: the sound plays as soon as
-its jitter allows (the playout, below), `audio_latency_ms` (stats) after the picture. `"sync":true`: the receiver holds each picture back by
+its jitter allows (the playout, below), `audio_after_video_ms` (stats) after the picture. `"sync":true`: the receiver holds each picture back by
 that much (`video_hold_ms` in stats), so both come out together, at the cost of that much picture latency. On
 Android 7+ the receiver cuts the audio buffer to about 20 ms and `sync` is not worth it; on Android 5 and 6 it
 cannot (`limits` in the welcome, section 5), and the sender should let its user choose between the three.
@@ -1000,7 +1002,8 @@ when there is no result yet, but only while nothing plays (a video would lose it
 
 - `sdk`: the Android API level (21 = Android 5.0 ... 34 = Android 14).
 - `limits`: `{"audio_latency_ms":N, "limits":[...]}`, what works worse here than on Android 8.0+, for the sender to
-  show and to pick modes by. `audio_latency_ms` is how long the sound will trail the picture (about 20 on Android 7+).
+  show and to pick modes by. `audio_latency_ms` here is how long the sound will trail the picture (about 20 on Android 7+), what
+  `audio_after_video_ms` in stats measures; not the stats' `audio_latency_ms` (arrival to ear).
   Limits: `audio_lag` (Android 5 and 6: the audio buffer cannot be cut; offer no sound, lagging sound or `sync`),
   `decoder_low_latency` and `game_mode` (before Android 11: no low-latency decoder flag, no minimal post-processing
   request to the display), `wifi_low_latency` (before Android 10), `hdr_info` (before 7: HDR support unknown),
