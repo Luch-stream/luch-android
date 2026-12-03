@@ -57,7 +57,8 @@ final class Caps {
         JSONObject out = new JSONObject();
         try {
             out.put("video", video());
-            out.put("audio", audio());
+            out.put("audio", soundFormats(decoderTypes(), pcmFirst(context)));
+            out.put("audio_red", true);   // redundant copies of sound frames are read (PROTOCOL.md 4, AudioRed)
             out.put("display", display(context));
             out.put("device", DeviceState.snapshot(context));
         } catch (JSONException ignored) {
@@ -146,13 +147,42 @@ final class Caps {
     }
 
     /** Audio formats there is any decoder for (opus, aac, ac3, eac3, ...). */
-    private static JSONArray audio() {
+    private static Set<String> decoderTypes() {
         Set<String> types = new TreeSet<>();
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder()) continue;
             for (String t : info.getSupportedTypes()) if (t.startsWith("audio/")) types.add(t);
         }
-        return new JSONArray(types);
+        return types;
+    }
+
+    /**
+     * hw.audio (PROTOCOL.md 5): the formats this receiver plays, best first. A session's sound first: Opus when there
+     * is a decoder for it (a twelfth of PCM's bits over Wi-Fi), then raw PCM, which needs none, or PCM first when the
+     * person chose it; then the other formats there is a decoder for, which only cast media uses (4b).
+     */
+    static JSONArray soundFormats(Set<String> decoders, boolean pcmFirst) {
+        JSONArray out = new JSONArray();
+        boolean opus = decoders.contains(MirrorSession.OPUS);
+        if (pcmFirst) out.put(MirrorSession.PCM);
+        if (opus) out.put(MirrorSession.OPUS);
+        if (!pcmFirst) out.put(MirrorSession.PCM);
+        for (String t : new TreeSet<>(decoders)) {
+            if (!t.equals(MirrorSession.OPUS) && !t.equals(MirrorSession.PCM)) out.put(t);
+        }
+        return out;
+    }
+
+    /** The receiver's "Sound format": "auto" (Opus first where there is a decoder) or "pcm" (raw PCM first). */
+    static final String SOUND_FORMAT = "sound_format";
+
+    static boolean pcmFirst(Context context) {
+        return "pcm".equals(context.getSharedPreferences("luch", Context.MODE_PRIVATE).getString(SOUND_FORMAT, "auto"));
+    }
+
+    static void setPcmFirst(Context context, boolean pcm) {
+        context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putString(SOUND_FORMAT, pcm ? "pcm" : "auto")
+                .apply();
     }
 
     /** Tell a TV from a phone or a tablet: the sender adapts its stream to handhelds, not to TVs. */

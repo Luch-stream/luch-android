@@ -47,8 +47,11 @@ public class SyncTest {
         while (MirrorSession.current != null && SystemClock.uptimeMillis() < until) SystemClock.sleep(100);
     }
 
+    /** The sound's format in the next start: Opus, or raw PCM (PROTOCOL.md 4, audio/pcm). */
+    private String codec = "audio/opus";
+
     private JSONObject audio() throws Exception {
-        return new JSONObject().put("codec", "audio/opus").put("rate", 48000).put("channels", 2).put("frame_ms", 5);
+        return new JSONObject().put("codec", codec).put("rate", 48000).put("channels", 2).put("frame_ms", 5);
     }
 
     /**
@@ -64,8 +67,10 @@ public class SyncTest {
     /** Streams picture and silence for {@code ms}; returns the stats lines. */
     private java.util.List<JSONObject> stream(JSONObject ready, long ms) throws Exception {
         screenUp();
-        sender.sendOpusHead(ready.getInt("audio_port"));
-        Thread a = sender.streamSilence(ready.getInt("audio_port"), ms);
+        boolean pcm = codec.equals("audio/pcm");
+        if (!pcm) sender.sendOpusHead(ready.getInt("audio_port"));
+        Thread a = sender.streamSound(ready.getInt("audio_port"), ms,
+                pcm ? TestSender.silentPcm() : TestSender.silentOpus(), 0);
         sender.stream(ready.getInt("video_port"), ms);
         a.join();
         java.util.List<JSONObject> stats = new java.util.ArrayList<>();
@@ -86,6 +91,18 @@ public class SyncTest {
 
     @Test
     public void aGroupSyncsTheClockAndPlaysAtPtsPlusD() throws Exception {
+        groupPlaysAtPtsPlusD();
+    }
+
+    /** The same group in raw PCM: its frames go to the scheduled playout without a decoder, as closely in time. */
+    @Test
+    public void aGroupInPcmPlaysAtPtsPlusDToo() throws Exception {
+        codec = "audio/pcm";
+        groupPlaysAtPtsPlusD();
+        assertTrue("the session plays PCM", MirrorSession.current.audioPcm());
+    }
+
+    private void groupPlaysAtPtsPlusD() throws Exception {
         sender.group = new JSONObject().put("id", "test-group").put("timeline", 1).put("role", "both")
                 .put("mode", "watch").put("tolerance_ms", 0).put("offset_ms", 0);
         sender.delayUnits = 3000;   // D = 300 ms: the emulator's sound path grows to over 120 ms
@@ -99,7 +116,7 @@ public class SyncTest {
             if (s.has("sync_err_ms") && o != null && o.has("video_err_ms")) lastVideo = s;
         }
         assertNotNull("no stats with the sound's error: " + stats, last);
-        Log.i("LuchTest", "group stats " + last);
+        Log.i("LuchTest", "group stats " + codec + " " + last);
         JSONObject clock = last.getJSONObject("clock");
         // On one device the round trip is local: the estimate must be well under a millisecond.
         assertTrue(clock.toString(), clock.getLong("err_us") < 1000);

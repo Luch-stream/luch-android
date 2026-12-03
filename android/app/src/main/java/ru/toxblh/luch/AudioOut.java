@@ -1,36 +1,110 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ru.toxblh.luch;
 
+import android.content.Context;
 import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.media.AudioTimestamp;
 import android.media.AudioTrack;
 import android.os.Build;
 
 import ru.toxblh.luch.sync.AudioClock;
 import ru.toxblh.luch.sync.AudioPlayout;
+import ru.toxblh.luch.sync.Resampler;
 
 /**
  * The session's AudioTrack, counting what was written and knowing when it will be heard: the track's own timestamps
  * where the route has them, the playback head and a guess where it has not (sync.AudioClock). It is also the output of
- * the scheduled playout (sync.AudioPlayout).
+ * the playout (sync.AudioPlayout), in the stream's frames: where the output runs at another rate (44.1 kHz), the track is
+ * opened at that rate and the sound resampled here (sync.Resampler), so that the system's fast mixer can take it.
  */
 final class AudioOut implements AudioPlayout.Output {
     final AudioTrack track;
     final int channels;
+    /** The stream's rate (the playout's frames) and the track's (the output's own, or the same). */
+    final int rate, trackRate;
+    /** The track's clock, in the track's frames. */
     final AudioClock clock;
-    /** Frames written so far (the W of docs: sync, 6.4). */
+    /** Null when the track runs at the stream's rate. */
+    private final Resampler resampler;
+    /** Resampled sound the track has not taken yet: written first next time. */
+    private short[] conv = new short[0];
+    private int convFrames, convPos;
+    /** Track frames written so far (the W of docs: sync, 6.4). */
     private long written;
     private boolean playing;
     private long startedNs;
     private final AudioTimestamp ts = new AudioTimestamp();
     private long headWraps, lastHead;
     private final int frameBytes;
+    /** A copy of what the track takes, in a debug build that asks for it (AudioTap); null otherwise. */
+    AudioTap tap;
 
-    AudioOut(AudioTrack track, int rate, int channels) {
+    AudioOut(AudioTrack track, int rate, int trackRate, int channels) {
         this.track = track;
         this.channels = channels;
-        this.clock = new AudioClock(rate);
+        this.rate = rate;
+        this.trackRate = trackRate;
+        this.clock = new AudioClock(trackRate);
+        this.resampler = rate == trackRate ? null : new Resampler(rate, trackRate, channels);
         this.frameBytes = 2 * channels;
+    }
+
+    /**
+     * The rate a track should be opened at for sound of {@code rate}: the output's own (PROPERTY_OUTPUT_SAMPLE_RATE)
+     * when it is another and plausible, else {@code rate}.
+     */
+    static int trackRate(Context context, int rate) {
+        int r = outputProperty(context, AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+        return r >= 8000 && r <= 192000 ? r : rate;
+    }
+
+    /** An AudioManager output property as a number, 0 when not known. */
+    static int outputProperty(Context context, String name) {
+        try {
+            String v = ((AudioManager) context.getSystemService(Context.AUDIO_SERVICE)).getProperty(name);
+            return v == null ? 0 : Integer.parseInt(v.trim());
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** Stream frames as track frames, and back. */
+    int toTrack(int frames) {
+        return (int) ((long) frames * trackRate / rate);
+    }
+
+    int toStream(int frames) {
+        return (int) ((long) frames * rate / trackRate);
+    }
+
+    /** Asks the track to use {@code frames} (stream frames) of its buffer, Android 7+; what it uses, in stream frames. */
+    int setBuffer(int frames) {
+        if (Build.VERSION.SDK_INT < 24) return frames;   // callers ask only on 7+
+        return toStream(track.setBufferSizeInFrames(toTrack(frames)));
+    }
+
+    /**
+     * Whether the system gave the track its fast path (PERFORMANCE_MODE_LOW_LATENCY, Android 8+): null where it cannot
+     * be told.
+     */
+    Boolean fast() {
+        if (Build.VERSION.SDK_INT < 26) return null;
+        return track.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY;
+    }
+
+    /** What the system made of the track, for the log: its mode, buffer, rate against the output's, the route. */
+    String describe(Context context, int usedFrames) {
+        StringBuilder b = new StringBuilder();
+        Boolean f = fast();
+        b.append(f == null ? "mode unknown" : f ? "low latency" : "not low latency (" + (Build.VERSION.SDK_INT >= 26 ? track.getPerformanceMode() : -1) + ")");
+        if (Build.VERSION.SDK_INT >= 24) b.append(", capacity ").append(track.getBufferCapacityInFrames()).append(" frames");
+        b.append(", using ").append(toTrack(usedFrames)).append(" frames at ").append(trackRate).append(" Hz");
+        if (resampler != null) b.append(" (resampled from ").append(rate).append(")");
+        b.append("; output ").append(outputProperty(context, AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)).append(" Hz, ")
+                .append(outputProperty(context, AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)).append(" frames a burst")
+                .append(", route ").append(route());
+        return b.toString();
     }
 
     /** An Android 5 track: the frames it really has are only told to a subclass (getNativeFrameCount). */
@@ -64,27 +138,6 @@ final class AudioOut implements AudioPlayout.Output {
         return playing;
     }
 
-    /** Writes without blocking (what does not fit is dropped), starts the track on the first sound; returns frames. */
-    int write(byte[] pcm, int off, int bytes) {
-        int n;
-        if (Build.VERSION.SDK_INT >= 23) {
-            n = track.write(pcm, off, bytes, AudioTrack.WRITE_NON_BLOCKING);
-        } else {
-            // Android 5: no non-blocking byte[] write; a direct ByteBuffer is.
-            java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(pcm, off, bytes);
-            n = track.write(b, bytes, AudioTrack.WRITE_NON_BLOCKING);
-        }
-        if (n <= 0) return 0;
-        int frames = n / frameBytes;
-        written += frames;
-        if (!playing) {
-            track.play();
-            playing = true;
-            startedNs = System.nanoTime();
-        }
-        return frames;
-    }
-
     /** Whether the sender's clock is known too: the playout needs both. */
     volatile java.util.concurrent.Callable<Boolean> senderClock = () -> false;
     private java.nio.ByteBuffer shorts;
@@ -94,11 +147,30 @@ final class AudioOut implements AudioPlayout.Output {
         return hearNs(System.nanoTime());
     }
 
+    /**
+     * Writes without blocking, starts the track on the first sound; returns the stream frames taken. Resampled, all
+     * are taken while the track keeps up: what it did not take goes first next time, and nothing more until it has.
+     */
     @Override
     public int write(short[] pcm, int frames) {
+        if (resampler == null) return writeTrack(pcm, 0, frames);
+        if (convPos < convFrames) {
+            convPos += writeTrack(conv, convPos, convFrames - convPos);
+            if (convPos < convFrames) return 0;
+        }
+        int max = resampler.maxOut(frames) * channels;
+        if (conv.length < max) conv = new short[max];
+        convFrames = resampler.process(pcm, frames, conv);
+        convPos = writeTrack(conv, 0, convFrames);
+        return frames;
+    }
+
+    /** Track frames {@code from} .. {@code from + frames} of {@code pcm} into the track, without blocking. */
+    private int writeTrack(short[] pcm, int from, int frames) {
+        if (frames <= 0) return 0;
         int n;
         if (Build.VERSION.SDK_INT >= 23) {
-            n = track.write(pcm, 0, frames * channels, AudioTrack.WRITE_NON_BLOCKING);
+            n = track.write(pcm, from * channels, frames * channels, AudioTrack.WRITE_NON_BLOCKING);
             n = n <= 0 ? 0 : n / channels;
         } else {
             int bytes = frames * frameBytes;
@@ -106,12 +178,13 @@ final class AudioOut implements AudioPlayout.Output {
                 shorts = java.nio.ByteBuffer.allocateDirect(bytes).order(java.nio.ByteOrder.nativeOrder());
             }
             shorts.clear();
-            shorts.asShortBuffer().put(pcm, 0, frames * channels);
+            shorts.asShortBuffer().put(pcm, from * channels, frames * channels);
             shorts.limit(bytes);
             n = track.write(shorts, bytes, AudioTrack.WRITE_NON_BLOCKING);
             n = n <= 0 ? 0 : n / frameBytes;
         }
         if (n > 0) {
+            if (tap != null) tap.write(pcm, from, n);
             written += n;
             if (!playing) {
                 track.play();
@@ -122,9 +195,10 @@ final class AudioOut implements AudioPlayout.Output {
         return n;
     }
 
+    /** Stream frames per local second the output really plays, from the track's timestamps (0 while not known). */
     @Override
     public double framesPerSecond() {
-        return "timestamp".equals(clock.source()) ? clock.framesPerSecond() : 0;
+        return "timestamp".equals(clock.source()) ? clock.framesPerSecond() * rate / trackRate : 0;
     }
 
     @Override
@@ -163,9 +237,14 @@ final class AudioOut implements AudioPlayout.Output {
         return headWraps + h;
     }
 
-    /** When the next frame written will be heard (local ns); before the clock knows, a guess from the buffer. */
+    /**
+     * When the next frame written will be heard (local ns); before the clock knows, a guess from the buffer.
+     * Resampled, behind what is still here and in the filter.
+     */
     long hearNs(long nowNs) {
-        return clock.hearNs(written, buffered(), nowNs);
+        long t = clock.hearNs(written, trackBuffered(), nowNs);
+        if (resampler == null) return t;
+        return t + Math.round((convFrames - convPos) * 1e9 / trackRate + resampler.pendingFrames() * 1e9 / rate);
     }
 
     /**
@@ -175,13 +254,19 @@ final class AudioOut implements AudioPlayout.Output {
      * line itself and is thrown off by a floor under it.
      */
     long measuredHearNs(long nowNs) {
-        long earliest = nowNs + Math.round(buffered() * 1e9 / clock.rate());
+        long earliest = nowNs + Math.round(trackBuffered() * 1e9 / clock.rate());
         return Math.max(hearNs(nowNs), earliest);
     }
 
-    /** Frames written and not yet taken by the mixer. */
+    /** Stream frames written and not yet taken by the mixer (resampled: also those waiting here and in the filter). */
     @Override
     public int buffered() {
+        if (resampler == null) return trackBuffered();
+        return toStream(trackBuffered() + convFrames - convPos) + (int) resampler.pendingFrames();
+    }
+
+    /** Track frames written and not yet taken by the mixer. */
+    private int trackBuffered() {
         return (int) Math.max(0, playing ? written - head() : written);
     }
 
@@ -223,6 +308,7 @@ final class AudioOut implements AudioPlayout.Output {
     }
 
     void release() {
+        if (tap != null) tap.close();
         try {
             track.stop();
         } catch (RuntimeException ignored) {

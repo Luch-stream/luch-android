@@ -67,7 +67,7 @@ public class LatencyMeasure {
         for (JSONObject m : s.drain()) {
             if (!"stats".equals(m.optString("t")) || m.optInt("fps") == 0) continue;
             decode.add(m.optDouble("decode_ms"));
-            audioMs = m.optInt("audio_latency_ms");
+            audioMs = m.optInt("audio_after_video_ms");
             holdMs = m.optInt("video_hold_ms");
             decoder = m.optString("decoder");
         }
@@ -76,7 +76,7 @@ public class LatencyMeasure {
         Collections.sort(decode);
         double median = decode.isEmpty() ? -1 : decode.get(decode.size() / 2);
         JSONObject line = new JSONObject().put("mode", mode).put("codec", s.codec).put("decoder", decoder)
-                .put("decode_ms", median).put("audio_latency_ms", audioMs).put("video_hold_ms", holdMs)
+                .put("decode_ms", median).put("audio_after_video_ms", audioMs).put("video_hold_ms", holdMs)
                 .put("seconds", decode.size());
         Log.i(TAG, line.toString());
     }

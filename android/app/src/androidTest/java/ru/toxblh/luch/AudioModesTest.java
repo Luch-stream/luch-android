@@ -83,7 +83,7 @@ public class AudioModesTest {
         assertTrue(stats.toString(), out.has("route"));
         // video_hold_ms is set from the same medians a moment before they are rounded into the stats.
         assertEquals(stats.toString(), Math.max(0, audio - video), stats.getInt("video_hold_ms"), 3);
-        assertEquals(stats.toString(), stats.getInt("video_hold_ms"), stats.getInt("audio_latency_ms"), 1);
+        assertEquals(stats.toString(), stats.getInt("video_hold_ms"), stats.getInt("audio_after_video_ms"), 1);
     }
 
     @Test
