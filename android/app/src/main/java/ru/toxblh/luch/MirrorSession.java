@@ -1023,6 +1023,8 @@ final class MirrorSession {
      */
     private long redBackUs, lastGapUs;
     /** The Opus decoder's lag, input to output, over its last outputs (µs; the audio thread's), and its p99. */
+    /** Beyond the lateness D covers, how long a missing packet is still waited for: the 5 ms of a frame. */
+    private static final long WAIT_SLACK_US = 5_000;
     private final ru.toxblh.luch.sync.Window decodeLag = new ru.toxblh.luch.sync.Window(400);
     private volatile long decodeLagUs;
     /** Frames played from a copy lately (the audio thread's): their own packet coming after is no repair. */
@@ -1419,6 +1421,12 @@ final class MirrorSession {
         } else {
             if (!arrivals.ready()) return Long.MIN_VALUE;
             wantNs = arrivals.localUs(pts + held[2]) * 1000;
+            // A packet comes no later than the lateness D covers (or, lost, as a copy that much later): past
+            // that it is not coming, and waiting on to its play time only holds every packet behind it, which
+            // then floods the decoder at once (its lag grew, D with it, and the waits longer still).
+            long comesBy = (arrivals.localUs(pts) + arrivals.coverUs() + redBackUs + WAIT_SLACK_US) * 1000;
+            return Math.min(comesBy, wantNs - Math.max(0, out.hearNs(nowNs) - nowNs) - DECODE_MARGIN_NS
+                    - decodeLagUs * 1000);
         }
         return wantNs - Math.max(0, out.hearNs(nowNs) - nowNs) - DECODE_MARGIN_NS - decodeLagUs * 1000;
     }

@@ -294,6 +294,11 @@ public final class ArrivalSchedule {
         return pathUs / 1000.0;
     }
 
+    /** The lateness D covers now (the quantile, or the worst of the last half second if more; capped), µs. */
+    public long coverUs() {
+        return Math.min(MAX_JITTER_US, Math.round(Math.max(0, Math.max(quantileUs, recentMaxUs))));
+    }
+
     /** The playout delay in use now (D less the glide), ms. */
     public double delayMs() {
         return (delayUs - glideUs) / 1000.0;
@@ -311,8 +316,10 @@ public final class ArrivalSchedule {
 
     /** What the need is made of, for the log. */
     public String explain() {
-        return String.format(java.util.Locale.US, "D %.1f ms: jitter p99.5 %.1f, worst of the last 0.5 s %.1f, output %.1f,"
-                + " copies and decoder %.1f, margin %.1f", delayMs(), quantileUs / 1000, recentMaxUs / 1000, pathUs / 1000.0,
+        return String.format(java.util.Locale.US, "D %.1f ms: jitter p%s %.1f, worst of the last 0.5 s %.1f, output %.1f,"
+                + " copies and decoder %.1f, margin %.1f", delayMs(),
+                new java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US))
+                        .format(quantile * 100), quantileUs / 1000, recentMaxUs / 1000, pathUs / 1000.0,
                 extraUs / 1000.0, MARGIN_US / 1000.0);
     }
 
