@@ -29,8 +29,8 @@ All sound goes through the playout that groups already used (`sync/AudioPlayout`
 
 - **Without a group** (`sync/ArrivalSchedule`) the sender's clock comes from the arrivals: the floor of
   `arrival − pts` per second, a line fitted over the last 30 s (its slope is the drift; within 2 ppm of the truth in the
-  simulator). D is the 95th percentile of lateness above that floor over 10 s, or a packet later than that held 60 s
-  (then falling 1 ms a second), at most 100 ms, plus the output's path
+  simulator). D is the 95th percentile of lateness above that floor over 10 s, or a packet later than that held 60 s,
+  at most 100 ms, or a stall of the network (nothing, then a burst) held 60 s, at most 250 ms, plus the output's path
   (`hearNs − now`: the track and what the platform reports behind it), the decoder's lag and 3 ms. It rises at once,
   by whole pitch periods of what was just played (`sync/Stretch`: in phase, no fade; the regulator takes the
   remainder), and falls by gliding 0.5 ms a second (single dropped frames, inaudible), in one step only past 100 ms.
