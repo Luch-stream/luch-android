@@ -101,6 +101,31 @@ flat. Before is `main` at the start of this work; after is this branch. Clicks a
 - In the simulator (`ArrivalSimTest`, 10 minutes, ±20 ms jitter, 1 % loss, sender +200 ppm, DAC −100 ppm): no
   resync, no underrun, nothing late, exactly the lost frames stood in for, the drift seen within 2 ppm.
 
+**Again on a quiet host** (load under 8 at each start, nothing else heavy), after the 50 ms cap and after a
+missing Opus packet is waited for only as long as D's lateness allows (before, waiting to its play time held
+every packet behind it and then flooded the decoder). "Beyond the output" is arrival to ear less the emulator's
+own output path (`output_ms`, ≈ 135 ms here): what compares with the other receivers.
+
+| run | clicks/min | stood in for (lost) | resyncs | arrival to ear p50 | beyond the output |
+|---|---|---|---|---|---|
+| PCM, drift | 0.8 | 0 (0) | 5 | 145.6 | **10.6** |
+| Opus, lossy | 114 | 580 (579) | 2 | 156.8 | **22.1** |
+| Opus + copies, lossy | 0.8 | 3 (579; 579 from copies) | 7 | 179.6 | **45.2** |
+
+The lateness quantile, Opus + copies, lossy (5 min each):
+
+| quantile | clicks/min | resyncs | target_ms | beyond the output |
+|---|---|---|---|---|
+| p99.5 | 3.4 (0.8 after the wait fix) | 23 (7) | 189.2 (184.9) | 50.0 (45.2) |
+| p99 | 0 | 4 | 182.8 | 42.8 |
+| p95 | 0.4 | 6 | 183.2 | 43.0 |
+
+The quantile moves D by 2 to 7 ms here, within the runs' noise: over ±10 ms uniform jitter p95 and p99.5 differ by
+under a millisecond, and the term that sets D is mostly the worst lateness of the last half second (21 to 30 ms
+against a quantile of 15 to 16). Beyond the output, with copies, D is that (≈ 25), the wait for a copy and the
+decoder (≈ 24, the n−4 copy comes 20 ms after its frame), and 5 ms of margin and headroom; without copies it is
+22 ms. The clicks left are D's rises (each a resync with a fade) and, without copies, the lost frames.
+
 Not yet measured on a real TV.
 
 ## How others do it (November 2026)
