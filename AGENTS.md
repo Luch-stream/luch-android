@@ -66,7 +66,9 @@ sides together.
     connection (`CastService.replace`, `turn`, `media`, `track`, `slideshow`), and `CastService.Now` with its
     watchers says what is up. Plain Java with JVM tests: `GalleryList` (order, albums, day rows), `GalleryShow` (the
     photos around the one tapped, at most `PhotoSession.MAX_ITEMS`; a video alone), `GallerySelection`, `MediaTracks`
-    (a video's tracks and size from media_state), `PhotoTurns` (which photo is up when the phone's and the remote's
+    (a video's tracks and size from media_state), `PhotoView` (photo_view's zoom and the sums for drawing and decoding
+    the part seen; `ZoomImage` draws it on both ends with BitmapRegionDecoder), `ImageTypes` (the welcome's
+    image_types; `ImageProbe` decodes a HEIC and an AVIF sample on the receiver), `PhotoTurns` (which photo is up when the phone's and the remote's
     turns cross) and `GalleryFollow` (when the full screen view follows the TV). `GalleryCastTest` runs a show
     against this device's own receiver over loopback (the original byte for byte, the video at its size).
   - Two faces: `DeviceClass` (TV, phone, tablet; JVM test) decides. A TV gets `StatusActivity`'s receiver-first

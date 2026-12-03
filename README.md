@@ -77,7 +77,8 @@ the system is:
 - **Gallery**: the phone's own photos and videos by day and by album. A tap shows the original file on the chosen TV
   (a 4K video plays as 4K, a photo at the TV's resolution); a swipe in the full screen view turns the TV, and the TV's
   remote turns the phone's view. A video has play, pause, ±10 s, seek, speed, sound track and subtitles on the phone;
-  photos have a slideshow. A long press picks several to show together. The github and F-Droid builds read the
+  photos have a slideshow and zoom (two fingers on the phone, OK and the arrows on the remote; the TV draws the part
+  seen sharp from the original, and a HEIC goes as it is to a TV that reads it). A long press picks several to show together. The github and F-Droid builds read the
   library with Android's photo and video permission (on Android 14 the person may allow only some); the Play build,
   and anyone who would rather not give it, chooses files in the system's photo picker instead.
 - **Settings**, with the phone as a receiver itself.
