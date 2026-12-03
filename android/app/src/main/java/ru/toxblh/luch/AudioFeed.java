@@ -46,12 +46,15 @@ final class AudioFeed {
     private AudioRecord record;
     private MediaCodec encoder;
     private Thread thread;
-    private int seq;
+    private int seq, configSeq;
     private volatile MediaCrypt crypt;
+    /** Copies of earlier frames in each packet, for a receiver that reads them (Opus only: PCM's do not fit). */
+    private final AudioRed red;
 
     AudioFeed(Context context, MediaProjection projection, DatagramSocket udp, InetAddress peer, int port, boolean muteLocal,
-            boolean pcm) {
+            boolean pcm, boolean redundant) {
         this.pcm = pcm;
+        this.red = redundant && !pcm ? new AudioRed(OPUS_MS) : null;
         this.chunkBytes = chunkBytes(pcm);
         this.context = context;
         this.projection = projection;
@@ -148,7 +151,7 @@ final class AudioFeed {
     private void loop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        byte[] packet = new byte[24 + 1500 + MediaCrypt.TAG_BYTES];
+        byte[] packet = new byte[AudioRed.MAX_DATAGRAM + 64];
         long lastConfig = 0;
         try {
             record.startRecording();
@@ -230,10 +233,12 @@ final class AudioFeed {
         if (data.length > 1500 || port == 0) return;
         MediaCrypt c = crypt;
         int len = c == null ? data.length : data.length + MediaCrypt.TAG_BYTES;
-        // sealed, the OpusHead takes a number of its own too: a nonce is never used twice under one key
-        int s = config && c == null ? 0 : seq++;
+        // Sealed, the OpusHead takes a number of its own too (a nonce is never used twice under one key), from the top
+        // half: the frames' own numbers run on without a gap, which the receiver would stand in for as a lost frame.
+        int s = !config ? seq++ : c == null ? 0 : 0x80000000 | configSeq++;
+        boolean copies = red != null && !config;
         ByteBuffer h = ByteBuffer.wrap(packet).order(ByteOrder.BIG_ENDIAN);
-        h.put((byte) 2).put((byte) (config ? 2 : 0)).putShort((short) 0).putShort((short) 1).putShort((short) 0)
+        h.put((byte) 2).put((byte) ((config ? 2 : 0) | (copies ? AudioRed.FLAG : 0))).putShort((short) 0).putShort((short) 1).putShort((short) 0)
                 .putInt(s).putInt((int) (pts & 0xFFFFFFFFL)).putInt(len).putShort((short) 0)
                 .putShort((short) 0);
         byte[] wire = data;
@@ -245,7 +250,9 @@ final class AudioFeed {
             }
         }
         System.arraycopy(wire, 0, packet, 24, wire.length);
-        udp.send(new DatagramPacket(packet, 24 + wire.length, peer, port));
+        int n = 24 + wire.length;
+        if (copies) n = red.append(packet, n, s & 0xFFFFFFFFL);
+        udp.send(new DatagramPacket(packet, n, peer, port));
     }
 
     /** The 19-byte OpusHead the receiver's decoder starts from: stereo, 48 kHz, the encoder's 6.5 ms of lead-in. */

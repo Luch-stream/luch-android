@@ -73,6 +73,12 @@ final class Sender {
         return context.getSharedPreferences("luch", Context.MODE_PRIVATE).getString(SOUND_PREF, "auto");
     }
 
+    /** Whether the receiver reads redundant copies of sound frames (hw.audio_red, PROTOCOL.md 4). */
+    static boolean redundant(JSONObject welcome) {
+        JSONObject hw = welcome == null ? null : welcome.optJSONObject("hw");
+        return hw != null && hw.optBoolean("audio_red", false);
+    }
+
     /**
      * The format of a session's sound ({@code pref} "auto", "opus" or "pcm"), or null for none: of the receiver's
      * hw.audio (PROTOCOL.md 5, best first; a receiver older than the list plays Opus), what this phone can send, raw
@@ -452,7 +458,8 @@ final class Sender {
             watchRotation();
             if (sound != null && audioPort > 0) {
                 // the sound goes to the receiver and the phone itself goes quiet while it does
-                feed = new AudioFeed(context, projection, udp, peer, audioPort, true, MirrorSession.PCM.equals(sound));
+                feed = new AudioFeed(context, projection, udp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
+                        redundant(welcome));
                 feed.setCrypt(crypt(ready));   // a cipher of its own: the sound has a thread of its own
                 if (!feed.start()) feed = null;
             }

@@ -66,7 +66,7 @@ public final class AudioPlayout {
     private double integral, s, acc;
     private long lastNs = Long.MIN_VALUE;
     private double lastErrorNs;
-    private int hardResyncs, concealed, dropped, repeated;
+    private int hardResyncs, concealed, dropped, repeated, late;
     private long lastHardSeq = -1, lastHardErrorNs;
     private short[] work = new short[0];
     private final short[] prev;
@@ -90,6 +90,7 @@ public final class AudioPlayout {
     /** A decoded chunk: its frame sequence (unwrapped), its pts on the sender's clock (µs, unwrapped), its PCM. */
     public void push(long seq, long ptsUs, long delayUs, short[] pcm) {
         if (nextSeq >= 0 && seq < nextSeq) {
+            late++;
             // Too late: its time went by as silence. A second of them in a row (not a burst held by power save) means
             // D is too small for this receiver, until the sender raises it from this receiver's need: start again
             // from what arrives, with a hard resync.
@@ -447,6 +448,11 @@ public final class AudioPlayout {
 
     public int concealed() {
         return concealed;
+    }
+
+    /** Chunks that came after their time had gone by (played as silence meanwhile). */
+    public int late() {
+        return late;
     }
 
     public int dropped() {

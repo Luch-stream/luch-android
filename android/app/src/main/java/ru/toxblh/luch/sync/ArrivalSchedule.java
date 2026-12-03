@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch.sync;
+
+import java.util.Arrays;
+
+/**
+ * When to play sound that comes without a group (D = 0 in the packets, PROTOCOL.md 4): at {@code pts + D} as for a
+ * group (AudioPlayout), but with the sender's clock taken from the packets' arrival instead of clock exchanges, and D
+ * chosen here, from the jitter this receiver sees.
+ *
+ * <p>The arrival of a packet is its pts on the sender's clock, plus the way, plus how late this one is. The floor of
+ * {@code arrival − pts} (the fastest packets of each second) is the way; its slope is the sender's clock against this
+ * one (20 to 100 ppm on real crystals), which a fit over the last half minute follows. A packet's lateness is how far
+ * it came above that line. D is then what 99.5 % of the last ten seconds' packets need to be in time, plus the output's
+ * own path (the track's buffer and what is behind it) and a margin: the same rule as a group's {@code need_ms}
+ * (PROTOCOL.md 4k).
+ *
+ * <p>D rises at once when more is needed, also for the worst packet of the last half second (more jitter shows there
+ * before it reaches the percentile), and half as far again as it had to rise, since jitter that grows tends to grow on:
+ * one jump, which the playout takes with a fade (a chunk's new D). It falls slowly by itself: once it has been well over what is needed for ten seconds, the schedule glides
+ * back by 0.1 ms a second, which the playout follows with single dropped frames (inaudible), so a calmer network
+ * gives its latency back without a sound. More than 30 ms over the need (after a stall of the network or of the
+ * device) it goes down in one step instead, a fade, rather than minutes of glide. D never covers more than 100 ms of
+ * jitter, nor more than 50 ms for redundant copies and the decoder: later than that, a lost moment of sound is better
+ * than the sound that far behind the picture. Pure code:
+ * the simulator runs it against a drifting sender.
+ */
+public final class ArrivalSchedule {
+    static final long BUCKET_US = 1_000_000;
+    static final int BUCKETS = 30;
+    static final long WINDOW_US = 10_000_000, RECENT_US = 500_000;
+    static final double QUANTILE = 0.995;
+    /** Beyond the quantile and the output path: the loop's 2 ms wake-ups and a decoder's own time. */
+    static final long MARGIN_US = 3_000;
+    /** Put on top when D rises, so that the next small rise is no jump. */
+    static final long HEADROOM_US = 2_000;
+    /** D falls once it is this much over the need, for {@link #FALL_AFTER_US}, by {@link #GLIDE} a second. */
+    static final long FALL_SLACK_US = 4_000, FALL_AFTER_US = 10_000_000;
+    static final double GLIDE = 1e-4;
+    static final long STEP_DOWN_US = 30_000, MAX_JITTER_US = 100_000;
+    /** The most of the wait for copies and a decoder's lag that D covers. */
+    static final long MAX_EXTRA_US = 50_000;
+    /** Half a second of packets before the first D: what the session's start drops anyway. */
+    static final long READY_US = 500_000;
+    static final double MAX_SLOPE = 1e-3;
+    /** A packet this far off the line is from another timeline (a sender restarted): start again. */
+    static final long JUMP_US = 1_000_000;
+
+    private long lastPts = Long.MIN_VALUE;
+    private long firstArrival = -1;
+    // The line: arrival floor = pts + c + k·(pts − ref).
+    private double c = Double.MAX_VALUE, k;
+    private long ref;
+    private boolean haveLine;
+    private final long[] minRel = new long[BUCKETS], minPts = new long[BUCKETS];
+    private int buckets, head;
+    private long bucketStart = -1, curMinRel = Long.MAX_VALUE, curMinPts;
+    // Lateness of the last WINDOW_US of packets.
+    private long[] lateAt = new long[4096];
+    private int[] lateUs = new int[4096];
+    private int lateHead, lateCount;
+    private int[] sorted = new int[0];
+    private long delayUs = -1;
+    private double glideUs;
+    private long fallSince = -1, lastTick = -1;
+    private int rises, resets, steps;
+    private double quantileUs, medianUs, recentMaxUs;
+    private long needUs, pathUs, extraUs;
+    /** The output's path at its recent peak, forgetting 1 ms a second: a path that wobbles moves D once, not each time. */
+    private double pathHoldUs = -1;
+    static final double PATH_DECAY = 1e-3;
+
+    /**
+     * A packet of sound came: its pts (the header's 32 bits) and when it came (local µs). Returns its pts unwrapped
+     * to 64 bits, on the sender's clock.
+     */
+    public long onPacket(int pts32, long arrivalUs) {
+        long pts = lastPts == Long.MIN_VALUE ? pts32 & 0xffffffffL : lastPts + (int) (pts32 - (int) lastPts);
+        long rel = arrivalUs - pts;
+        if (haveLine && Math.abs(rel - lineUs(pts)) > JUMP_US) {
+            reset();
+            resets++;
+            pts = pts32 & 0xffffffffL;
+            rel = arrivalUs - pts;
+        }
+        if (lastPts == Long.MIN_VALUE || pts > lastPts) lastPts = pts;
+        if (firstArrival < 0) firstArrival = arrivalUs;
+        if (bucketStart < 0) bucketStart = arrivalUs;
+        if (arrivalUs - bucketStart >= BUCKET_US) {
+            closeBucket();
+            bucketStart = arrivalUs;
+        }
+        if (rel < curMinRel) {
+            curMinRel = rel;
+            curMinPts = pts;
+        }
+        if (!haveLine && rel < c) c = rel;   // until the first second is in: the floor so far, no slope
+        addLateness(arrivalUs, Math.round(rel - lineUs(pts)));
+        return pts;
+    }
+
+    /** Forgets everything (a new timeline): the next packets start over. */
+    public void reset() {
+        lastPts = Long.MIN_VALUE;
+        firstArrival = -1;
+        haveLine = false;
+        c = Double.MAX_VALUE;
+        k = 0;
+        buckets = head = 0;
+        bucketStart = -1;
+        curMinRel = Long.MAX_VALUE;
+        lateHead = lateCount = 0;
+        delayUs = -1;
+        glideUs = 0;
+        fallSince = lastTick = -1;
+        pathHoldUs = -1;
+    }
+
+    /** Whether the first half second is in: D and the line can be used. */
+    public boolean ready() {
+        return firstArrival >= 0 && lastTick >= 0 && delayUs >= 0;
+    }
+
+    /**
+     * Once per loop: works out the need from the lateness of the last seconds, {@code pathUs} (what the output adds:
+     * hearNs − now) and {@code extraUs} (a wait for redundant copies, when they repair losses), and moves D.
+     */
+    public void tick(long nowUs, long pathUs, long extraUs) {
+        if (firstArrival < 0 || nowUs - firstArrival < READY_US) return;
+        double dt = lastTick < 0 ? 0 : Math.min(1.0, (nowUs - lastTick) / 1e6);
+        lastTick = nowUs;
+        quantiles(nowUs);
+        pathHoldUs = Math.max(pathUs, pathHoldUs - PATH_DECAY * dt * 1e6);
+        pathUs = Math.round(pathHoldUs);
+        this.pathUs = pathUs;
+        this.extraUs = extraUs;
+        needUs = Math.min(MAX_JITTER_US, Math.round(Math.max(quantileUs, recentMaxUs))) + Math.max(0, pathUs) + MARGIN_US
+                + Math.min(MAX_EXTRA_US, Math.max(0, extraUs));
+        long effective = Math.round(delayUs - glideUs);
+        if (delayUs < 0 || needUs > effective) {
+            delayUs = needUs + HEADROOM_US + (delayUs < 0 ? 0 : Math.min((needUs - effective) / 2, 10_000));
+            glideUs = 0;
+            fallSince = -1;
+            if (effective >= 0) rises++;
+            return;
+        }
+        if (needUs + FALL_SLACK_US < effective) {
+            if (fallSince < 0) fallSince = nowUs;
+            if (nowUs - fallSince >= FALL_AFTER_US && effective - needUs > STEP_DOWN_US) {
+                delayUs = needUs + HEADROOM_US;
+                glideUs = 0;
+                fallSince = -1;
+                steps++;
+            } else if (nowUs - fallSince >= FALL_AFTER_US) {
+                glideUs = Math.min(delayUs - needUs - HEADROOM_US, glideUs + GLIDE * dt * 1e6);
+            }
+        } else {
+            fallSince = -1;
+        }
+    }
+
+    /** The D of the packets now (µs): steps up only; what it glides down by is in {@link #localUs}. */
+    public long delayUs() {
+        return Math.max(0, delayUs);
+    }
+
+    /** Local µs at which sender time {@code senderUs} arrives at the floor, less the glide: where pts + D is heard. */
+    public long localUs(long senderUs) {
+        return senderUs + Math.round(lineUs(senderUs) - glideUs);
+    }
+
+    /** The sender's clock against this one, for the playout's feed-forward (as ClockEstimator.skewPpm / 1e6). */
+    public double skew() {
+        return 1 / (1 + k) - 1;
+    }
+
+    private double lineUs(long pts) {
+        return c + k * (pts - ref);
+    }
+
+    private void closeBucket() {
+        if (curMinRel == Long.MAX_VALUE) return;
+        minRel[head] = curMinRel;
+        minPts[head] = curMinPts;
+        head = (head + 1) % BUCKETS;
+        buckets = Math.min(BUCKETS, buckets + 1);
+        curMinRel = Long.MAX_VALUE;
+        fit();
+    }
+
+    /**
+     * The line through the seconds' floors: least squares, then again without the seconds that sat more than a
+     * millisecond above it (a second without one fast packet: congestion, not the way).
+     */
+    private void fit() {
+        boolean[] use = new boolean[buckets];
+        Arrays.fill(use, true);
+        for (int pass = 0; pass < 2; pass++) {
+            double n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+            long x0 = minPts[(head - 1 + BUCKETS) % BUCKETS];
+            for (int i = 0; i < buckets; i++) {
+                if (!use[i]) continue;
+                double x = minPts[i] - x0, y = minRel[i];
+                n++;
+                sx += x;
+                sy += y;
+                sxx += x * x;
+                sxy += x * y;
+            }
+            if (n == 0) return;
+            double slope = 0;
+            double var = sxx - sx * sx / n;
+            // A slope only from five seconds on (their pts spread by over a second either way of their mean).
+            if (n >= 5 && var / n > 1e12) {
+                slope = Math.max(-MAX_SLOPE, Math.min(MAX_SLOPE, (sxy - sx * sy / n) / var));
+            }
+            double mean = sy / n - slope * sx / n;
+            k = slope;
+            ref = x0;
+            c = mean;
+            haveLine = true;
+            if (pass == 0) {
+                for (int i = 0; i < buckets; i++) use[i] = minRel[i] - lineUs(minPts[i]) <= 1000;
+            }
+        }
+        // The floor, not the middle of the floors: lowered to the lowest second's floor.
+        double lowest = Double.MAX_VALUE;
+        for (int i = 0; i < buckets; i++) lowest = Math.min(lowest, minRel[i] - lineUs(minPts[i]));
+        c += Math.min(0, lowest);
+    }
+
+    private void addLateness(long at, long lateness) {
+        if (lateCount == lateAt.length) {
+            // Full: older than the window goes; if it is all in the window, the ring grows.
+            int oldest = (lateHead - lateCount + lateAt.length) % lateAt.length;
+            if (at - lateAt[oldest] < WINDOW_US) grow();
+            else lateCount--;
+        }
+        lateAt[lateHead] = at;
+        lateUs[lateHead] = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, lateness));
+        lateHead = (lateHead + 1) % lateAt.length;
+        lateCount++;
+    }
+
+    private void grow() {
+        int n = lateAt.length;
+        long[] a = new long[2 * n];
+        int[] b = new int[2 * n];
+        for (int i = 0; i < lateCount; i++) {
+            int from = (lateHead - lateCount + i + n) % n;
+            a[i] = lateAt[from];
+            b[i] = lateUs[from];
+        }
+        lateAt = a;
+        lateUs = b;
+        lateHead = lateCount % (2 * n);
+    }
+
+    private void quantiles(long nowUs) {
+        int n = lateAt.length;
+        while (lateCount > 0 && nowUs - lateAt[(lateHead - lateCount + n) % n] > WINDOW_US) lateCount--;
+        if (lateCount == 0) return;
+        if (sorted.length < lateCount) sorted = new int[lateAt.length];
+        for (int i = 0; i < lateCount; i++) sorted[i] = lateUs[(lateHead - lateCount + i + n) % n];
+        Arrays.sort(sorted, 0, lateCount);
+        quantileUs = sorted[Math.min(lateCount - 1, (int) Math.ceil(QUANTILE * lateCount) - 1)];
+        medianUs = sorted[lateCount / 2];
+        recentMaxUs = Integer.MIN_VALUE;
+        for (int i = lateCount - 1; i >= 0; i--) {
+            int at = (lateHead - lateCount + i + n) % n;
+            if (nowUs - lateAt[at] > RECENT_US) break;
+            recentMaxUs = Math.max(recentMaxUs, lateUs[at]);
+        }
+    }
+
+    /** The lateness that D covers: the 99.5th percentile above the floor, ms. */
+    public double jitterMs() {
+        return quantileUs / 1000.0;
+    }
+
+    /** The playout delay in use now (D less the glide), ms. */
+    public double delayMs() {
+        return (delayUs - glideUs) / 1000.0;
+    }
+
+    /** What D must at least be now, ms. */
+    public double needMs() {
+        return needUs / 1000.0;
+    }
+
+    /** The sender's clock against this one from the arrivals' slope, ppm (positive: the sender's runs fast). */
+    public double driftPpm() {
+        return skew() * 1e6;
+    }
+
+    /** What the need is made of, for the log. */
+    public String explain() {
+        return String.format(java.util.Locale.US, "D %.1f ms: jitter p99.5 %.1f, worst of the last 0.5 s %.1f, output %.1f,"
+                + " copies and decoder %.1f, margin %.1f", delayMs(), quantileUs / 1000, recentMaxUs / 1000, pathUs / 1000.0,
+                extraUs / 1000.0, MARGIN_US / 1000.0);
+    }
+
+    /** How often D had to rise after the start (each a fade in the sound). */
+    public int rises() {
+        return rises;
+    }
+
+    /** How often D went down in one step (each a fade). */
+    public int steps() {
+        return steps;
+    }
+
+    /** Timelines started over: packets suddenly a second or more off the line. */
+    public int resets() {
+        return resets;
+    }
+}

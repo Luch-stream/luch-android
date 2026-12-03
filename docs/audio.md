@@ -1,51 +1,129 @@
-# How game streamers send sound, and what Luch takes from them
+# Sound on the Android receiver: how it is played, and how it was measured
+
+The wire format is in [PROTOCOL.md](../PROTOCOL.md), section 4 (audio, redundancy, playout, sound stats). This page is
+why the receiver plays sound the way it does, what other game streamers do, and the numbers.
+
+## What was wrong (December 2026)
+
+Read from the code, then measured (below):
+
+- **Nothing followed the clocks.** The sender's crystal and the TV's DAC differ by 20 to 100 ppm. Played "as soon as
+  decoded" into a 20 ms track, the difference had nowhere to go: a fast sender filled the track and the non-blocking
+  write cut the end off a frame without a fade; a slow one let it run dry. Each was a click.
+- **Out of order was lost.** A packet older than the last one was dropped, and its place had already been stood in
+  for. Wi-Fi reorders packets; under netem-like jitter of ±10 ms nearly a third of the frames went that way.
+- **The buffer sawed.** It grew 10 ms on each underrun and shrank back after 10 s quiet: each resize was a jump in
+  the sound, and an underrun came back once it was small again.
+- **The Opus decoder lost packets silently.** When `dequeueInputBuffer` gave no buffer, the packet was not decoded but
+  its metadata still went into the queue matched against outputs: every later chunk carried the previous packet's
+  number and pts.
+- **The decoder's delay was always 6.5 ms**, whatever the OpusHead said; libopus in RESTRICTED_LOWDELAY says 2.5 ms.
+- **The phone's sealed OpusHead took a frame number** every 500 ms, so the receiver saw a lost frame twice a second
+  and faded it out.
+- **LOW_LATENCY was asked for and never checked**, and the track was a fixed 20 ms however large the mixer's burst
+  (the TV emulator's mixer takes 1088 frames, 23 ms, at a time: a 20 ms track ran dry tens of times a second).
+
+## How it plays now
+
+All sound goes through the playout that groups already used (`sync/AudioPlayout`), at `pts + D`:
+
+- **Without a group** (`sync/ArrivalSchedule`) the sender's clock comes from the arrivals: the floor of
+  `arrival − pts` per second, a line fitted over the last 30 s (its slope is the drift; within 2 ppm of the truth in the
+  simulator). D is the 99.5th percentile of lateness above that floor over 10 s (and the worst of the last half
+  second), at most 100 ms, plus the output's path (`hearNs − now`: the track and what the platform reports behind it)
+  and 3 ms. It rises at once (one fade), and falls by gliding 0.1 ms a second (single dropped frames, inaudible), or in
+  one step after a large spike.
+- **The track is kept full and never overfilled**: nothing is dropped for want of room, and its buffer is at least two
+  mixer bursts when the system did not give the fast path.
+- **Clock drift** (sender against TV, DAC against TV) is followed by dropping or repeating single frames, at most
+  0.1 %, with a feed-forward of the drift already known (the arrival line's slope, the track's timestamps).
+- **Out of order is put back in order**: raw PCM by the playout's queue, Opus by `sync/InOrder` in front of the
+  decoder, which waits for a missing packet until its own deadline and no longer.
+- **Loss**: redundant copies of earlier frames in each packet (`AudioRed`, flags bit5, only to receivers that list
+  `hw.audio_red`): n−2 and n−4 with 5 ms frames, n−1 with the phone's 20 ms. What is still missing when its time comes is
+  the frame before it played backwards and faded out (`sync/Conceal`), the next faded in. Raw PCM frames (960 bytes)
+  are too large for a copy to fit a datagram: PCM has no repair.
+- **Output**: the track opens at the output's own rate (44.1 kHz on some TVs, resampled by `sync/Resampler`, a 32-tap
+  Kaiser sinc), so the fast mixer can take it; whether it did (`fast`), the burst and the route are logged.
+
+## Measuring it
+
+- `AudioTap` (debug builds, the `-PluchDev` one included) copies everything written into the track into
+  `files/audio-tap.wav` while `files/audio_tap_on` exists:
+  `adb shell run-as ru.toxblh.luch.dev touch files/audio_tap_on`.
+- `AudioQualityTest` (androidTest, skipped unless `audioSeconds` is given) sends a 997 Hz sine at −12 dBFS from a
+  sender whose clock runs `driftPpm` fast, over a path that loses `lossPct`, holds packets `delayMs` ± `jitterMs`
+  (uniform, so they reorder: netem's `delay 5ms 10ms`), raw PCM or libopus 5 ms packets (`tools/audio_check.py opus`,
+  then `adb push` to `/data/local/tmp/luch-sine.opus`), with `red` 1 for copies. It turns the media volume to zero for
+  the run and logs the session's `audio` stats.
+- `tools/audio_check.py check tap.wav` counts discontinuities: per 1 ms block a fitted sine; a phase jump over 0.2 rad, a
+  dip over 1 dB, or THD+N 20 dB over the file's floor is one, joined blocks are one event. The playout's single-frame
+  slips (0.13 rad at 997 Hz, the mean of two frames at the join) are recognised and counted apart. `selftest` checks it
+  against cuts, concealed frames, underruns and 0.1 % slips.
+
+```
+ANDROID_SERIAL=<emulator> ./gradlew connectedGithubDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=ru.toxblh.luch.AudioQualityTest \
+  -Pandroid.testInstrumentationRunnerArguments.audioSeconds=600 \
+  -Pandroid.testInstrumentationRunnerArguments.audioFormat=opus \
+  -Pandroid.testInstrumentationRunnerArguments.red=1
+adb exec-out run-as ru.toxblh.luch cat files/audio-tap.wav > tap.wav
+tools/audio_check.py check tap.wav
+```
+
+## Results
+
+On the Android TV 14 emulator (x86_64, 48 kHz output, 1088 frames a burst, no fast path), `AudioQualityTest` with
+the sender's clock 200 ppm fast. "Lossy" is 1 % loss and 5 ± 10 ms (packets reorder); "drift" is no loss and 2 ms
+flat. Before is `main` at the start of this work; after is this branch. Clicks are `audio_check.py` discontinuities
+(single-frame slips counted apart: they are the drift being followed).
+
+| run | clicks/min | stood in for (lost on the path) | underruns | resyncs | arrival to ear, ms |
+|---|---|---|---|---|---|
+| PCM, drift, before | 5.2 | 0 (0) | 60 | | 88 |
+| PCM, drift, after | **0** | 0 (0) | 0 | 1 (start) | 147 |
+| PCM, lossy, before | 2036 | 17253 (579) | 71 | | 95 |
+| PCM, lossy, after | 116 | 585 (579) | 1 | 21 | 195 |
+| Opus, lossy, before | 2099 | 17250 (579) | 48 | | 116 |
+| Opus, lossy, after | 140 (118 in the first 215 s) | 3035 (579) | 8 | 38 | 418 |
+| Opus + copies, lossy, 10 min, after | **1.0** | 14 (1188; 1192 played from copies) | 1 | 18 | 176 |
+
+- Before, about a third of all frames were stood in for on a path that lost 1 %: reordered packets were dropped.
+  After, PCM stands in for what was lost and nothing else; its remaining clicks are those frames (PCM has no copies).
+- With copies, of 1188 lost packets 14 were still missing at their time: 1 click a minute, all ten in the first
+  40 s while D settled, or at a resync.
+- The delay is higher. Most of it is the emulator's output: two 23 ms bursts of track and ~90 ms the platform reports
+  behind it (≈ 130 ms of the 147 on a clean path); on the TV it is what its own timestamps say. The rest is D
+  covering the jitter (±10 ms) and, for Opus, the decoder.
+- The host was overloaded (load 30 to 70 on 15 cores, other agents' builds): in the Opus lossy run the emulator's
+  software Opus decoder fell 110 ms behind at minute four, D followed it to 428 ms, and most of that run's clicks
+  are from then. Since then what D adds for copies and the decoder is capped at 50 ms (not yet measured again).
+- In the simulator (`ArrivalSimTest`, 10 minutes, ±20 ms jitter, 1 % loss, sender +200 ppm, DAC −100 ppm): no
+  resync, no underrun, nothing late, exactly the lost frames stood in for, the drift seen within 2 ppm.
+
+Not yet measured on a real TV.
+
+## How others do it (November 2026)
 
 Read from the source of Sunshine `738edb6` (host), moonlight-common-c `b618ef2`, moonlight-android `b48494c` and
-moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset), November 2026. Paths are in each project.
+moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset). Paths are in each project.
 
-## Side by side
-
-| | Sunshine → Moonlight | ALVR | Luch now |
+| | Sunshine → Moonlight | ALVR | Luch |
 |---|---|---|---|
 | Capture, Windows | WASAPI loopback, shared, event driven, F32 48 kHz; a virtual sink (Steam Streaming Speakers) made the default device so the host can be muted and offer 5.1/7.1 (`platform/windows/audio.cpp:395-403, 1119-1151`) | cpal over WASAPI loopback of the default output; mutes the endpoint while streaming (`alvr/audio/src/lib.rs:281, 318-338`) | WASAPI loopback, shared, event driven, F32 48 kHz (luch-win `win/audio.rs`) |
-| Silence | nothing sent; or, if the client asks, one zero frame per wait timeout (`audio.cpp:580-583`) | nothing sent | zeros in 5 ms steps (luch-win, since bac8d1b) |
-| Codec | Opus multistream, RESTRICTED_LOWDELAY, CBR; stereo 96 kbit/s (512 high quality); no in-band FEC, no DTX (`src/audio.cpp:52-132`) | none: raw 16-bit PCM, ~1.5 Mbit/s (`lib.rs:288-305`) | Opus RESTRICTED_LOWDELAY, CBR 128 kbit/s; or raw 16-bit PCM in 5 ms frames (`audio/pcm`), what the receiver lists first |
-| Frame | 5 ms by default, 10 ms at low bitrate or a slow decoder (`moonlight-common-c SdpGenerator.c:506-541`) | one packet per capture callback (≈10 ms) | 5 ms |
-| Loss | Reed-Solomon over blocks of 4 packets + 2 parity (`RtpAudioQueue.h:13-14`); an unrecoverable gap is played as libopus PLC (`AudioStream.c:163-168`) | none: a lost packet is a gap; the buffer is cut to one batch and cross-faded (`lib.rs:401-445`) | the frame before played backwards, faded out over 3 ms, then silence; the next faded in (`sync/Conceal`) |
-| Jitter wait | none for packets in order; around a gap at most one FEC block, ~20 ms (`RtpAudioQueue.c:540-547, 604-621`) | the playout buffer itself | none |
-| Playback | AudioTrack LOW_LATENCY, 2 frames (10 ms) (`AndroidAudioRenderer.java:104-148`); SDL 15 ms on desktop | AAudio LowLatency, 10 ms callbacks, refuses any other size (`client_core/src/audio.rs:117-158`) | AudioTrack LOW_LATENCY, 20 ms of the buffer used |
-| Keeping latency down | decoded frames dropped while ≥ 40 ms waits (Android) or > 30 ms (desktop); a full 30-packet queue is flushed whole (`AndroidAudioRenderer.java:191`, `AudioStream.c:151-155`) | refills to 60 ms after an underrun, trims back to 50 ms past 110 ms, every jump cross-faded (`lib.rs:421-472`) | on an underrun the track buffer grows 10 ms, up to 200 ms, and **never shrinks** |
-| Start | first 500 ms dropped (`AudioStream.c:258, 322-328`) | streaming starts before capture | first 500 ms dropped (taken from Moonlight) |
-| QoS | DSCP CS6 / qWAVE Voice on the host; SO_PRIORITY 6 on the client socket | DSCP off by default | qWAVE Voice on Windows, DSCP 48 from Mac and luchd; nothing on the receiver's audio socket |
-| A/V sync | none: each plays as soon as it can | none | optional (`sync`), and scheduled playout for groups |
+| Silence | nothing sent; or, if the client asks, one zero frame per wait timeout (`audio.cpp:580-583`) | nothing sent | zeros in 5 ms steps |
+| Codec | Opus multistream, RESTRICTED_LOWDELAY, CBR; stereo 96 kbit/s; no in-band FEC, no DTX (`src/audio.cpp:52-132`) | none: raw 16-bit PCM, ~1.5 Mbit/s (`lib.rs:288-305`) | Opus RESTRICTED_LOWDELAY, CBR 128 kbit/s, or raw 16-bit PCM in 5 ms frames |
+| Frame | 5 ms by default, 10 ms at low bitrate or a slow decoder (`SdpGenerator.c:506-541`) | one packet per capture callback (≈10 ms) | 5 ms (the phone: Opus 20 ms) |
+| Loss | Reed-Solomon over blocks of 4 packets + 2 parity (`RtpAudioQueue.h:13-14`); an unrecoverable gap is libopus PLC (`AudioStream.c:163-168`) | none: a gap; the buffer is cut to one batch and cross-faded (`lib.rs:401-445`) | copies of n−2 and n−4 in each packet; what is still lost faded out and in |
+| Jitter | none for packets in order; around a gap at most one FEC block, ~20 ms (`RtpAudioQueue.c:540-547, 604-621`) | the playout buffer itself | D from the 99.5th percentile of lateness, up to 100 ms |
+| Playback | AudioTrack LOW_LATENCY, 2 frames (10 ms) (`AndroidAudioRenderer.java:104-148`); SDL 15 ms on desktop | AAudio LowLatency, 10 ms callbacks (`client_core/src/audio.rs:117-158`) | AudioTrack LOW_LATENCY at the output's rate, at least two bursts, kept full by the playout |
+| Clock drift | decoded frames dropped while ≥ 40 ms waits (Android) or > 30 ms (desktop); a full queue is flushed (`AndroidAudioRenderer.java:191`, `AudioStream.c:151-155`) | refills to 60 ms after an underrun, trims back to 50 ms past 110 ms, every jump cross-faded (`lib.rs:421-472`) | single frames dropped or repeated, ≤ 0.1 %, from the arrivals' slope and the track's timestamps |
+| A/V sync | none | none | optional (`sync`), and scheduled playout for groups |
 
-## What this says about Luch
+## Still to do
 
-1. **The buffer that only grows is the problem seen on the Pixel.** One late packet makes the track 10 ms longer for
-   the rest of the session; a phone on Wi-Fi ended at 90-100 ms (`audio_latency_ms` in its stats) where Moonlight
-   stays near 10-40 ms. Every other player bounds it: Moonlight drops decoded frames over 40 ms, ALVR trims back to its
-   target. Luch should grow on underruns as now, and **shrink a step back** after a quiet while (say 10 s without an
-   underrun), never below the 20 ms start; and **drop** what arrives while the track is already over the target, as
-   Moonlight does, rather than let the write sit in the buffer.
-2. **Loss has no repair at all.** Sunshine's answer is cheap for audio: Reed-Solomon over 4 packets + 2 parity. A 5 ms
-   Opus frame at 128 kbit/s is 80 bytes, so 50% overhead is 64 kbit/s, nothing next to the picture. Luch's packet header
-   already has the parity-shard field ("0 for now; Reed-Solomon FEC later", PROTOCOL.md 4); audio is the place to start.
-   What still gets lost should be concealed, not left as a click: libopus PLC needs libopus on the receiver (MediaCodec
-   cannot), so a fade to silence over the missing 5 ms is the first step and PLC the second.
-3. **Silence as zeros is right.** Neither Sunshine nor ALVR sends silence, and both clients then treat the gap as an
-   underrun. Luch's Windows sender keeps the stream even (the Mac sends 20 ms frames continuously); keep it, and do the
-   same in luchd if PipeWire stops delivering on idle.
-4. **5 ms CBR Opus with RESTRICTED_LOWDELAY is what Sunshine does too.** Nothing to change; 128 kbit/s is above
-   Sunshine's 96 for stereo, which is fine on a LAN.
-5. **Small things to take:** SO_PRIORITY 6 (or the traffic class) on the receiver's audio socket, as Moonlight; a fade
-   over any jump in the buffer (ALVR cross-fades every one), so a trim or a refill is not a click.
-6. **Where Luch is ahead:** sealed audio (AES-GCM per frame, Sunshine uses AES-CBC per packet), one clock for picture
-   and sound with an optional sync and scheduled playout across several receivers; neither project syncs at all.
-
-## Order of work
-
-1. Receiver: shrink back after a quiet while, and drop over the target (bounded latency) — small, and fixes what the
-   Pixel shows.
-2. Wire: Reed-Solomon 4 + 2 for audio, both sides (luchd, the Mac app, luch-win; the receiver).
-3. Receiver: conceal a missing frame (fade first, libopus PLC later). The fade is done, for Opus and PCM alike.
-4. Receiver: SO_PRIORITY / traffic class on the audio socket.
+- libopus PLC instead of the fade (MediaCodec cannot; it needs libopus in the APK, which F-Droid's build would have
+  to build from source).
+- AAudio (MMAP where the TV has it) for the last few milliseconds: needs NDK code; the APK has none.
+- The senders: luchd's capture (pipewiresrc on the sink's monitor, 48 kHz, pre-skip 120), the Mac's, Windows' and
+  the browser's receivers: the same playout, copies and fades.

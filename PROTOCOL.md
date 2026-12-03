@@ -250,7 +250,7 @@ receiver → {"t":"ready","video_port":P,"audio_port":Q,       or {"t":"error","
 receiver → {"t":"keyframe"}                                 an IDR is needed (start, or after a loss)
 either   → {"t":"stop"} / receiver → {"t":"stop","by":"receiver","reason":"back"|"screen_closed"|"screen_not_shown"}
 receiver → {"t":"stats","decode_ms":..,"host_ms":..,"fps":..,"lost":..,"dropped":..,"shown_seq":N,"decoder":"..",
-            "audio_latency_ms":N,"video_hold_ms":N}
+            "audio_latency_ms":N,"video_hold_ms":N,"audio":{...}}   "audio": how the sound fares, below
            may also carry "battery" (percent), "charging", "thermal"
            ("none|light|moderate|severe|critical|emergency|shutdown"), "power_save", "interactive"
 sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH"}
@@ -275,7 +275,7 @@ after Home on older Android, or without the "display over other apps" permission
 second and after 8 s ends the session with `screen_not_shown`.
 
 **Audio modes.** No `audio`: picture only, the lowest latency. `audio` without `sync`: the sound plays as soon as
-it is decoded, `audio_latency_ms` (stats) after the picture. `"sync":true`: the receiver holds each picture back by
+its jitter allows (the playout, below), `audio_latency_ms` (stats) after the picture. `"sync":true`: the receiver holds each picture back by
 that much (`video_hold_ms` in stats), so both come out together, at the cost of that much picture latency. On
 Android 7+ the receiver cuts the audio buffer to about 20 ms and `sync` is not worth it; on Android 5 and 6 it
 cannot (`limits` in the welcome, section 5), and the sender should let its user choose between the three.
@@ -297,7 +297,7 @@ the sequence never repeats under one key.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | u8 | kind: 1 video, 2 audio, 3 clock (section 4k) |
-| 1 | u8 | flags: bit0 IDR, bit1 codec config, bit2 parity shard, bit3 new timeline, bit4 clock reply (4k) |
+| 1 | u8 | flags: bit0 IDR, bit1 codec config, bit2 parity shard, bit3 new timeline, bit4 clock reply (4k), bit5 redundant sound copies follow (audio) |
 | 2 | u16 | shard index |
 | 4 | u16 | data shards in the frame |
 | 6 | u16 | parity shards (0 for now; Reed-Solomon FEC later) |
@@ -330,7 +330,10 @@ carries one whole frame in one datagram, under the same 24-byte header (kind 2, 
 same `pts` (the frame's first sample, on the video's clock), the same playout delay D and the same sealing as any frame.
 
 - `audio/opus`: one Opus packet per datagram. A codec-config packet (flags bit1) carries the 19-byte OpusHead; it
-  comes first and again with every video IDR.
+  comes first and again with every video IDR. The receiver takes its pre-skip as the decoder's delay once, for the
+  stream: a repeated OpusHead is not applied again (that would cut the pre-skip out of the sound each time). Sealed,
+  an OpusHead needs a sequence number of its own (the nonce); it takes it from the top half (bit 31 set, counting up),
+  so that the frames' own numbers run on without a gap: a gap is a lost frame to the receiver.
 - `audio/pcm`: raw PCM, signed 16-bit little-endian, interleaved (left, right), 48000 Hz, 2 channels (`rate` 48000,
   `channels` 2), frames of at most 5 ms: 240 samples per channel, 960 bytes, `frame_ms` 5. No codec-config packet and
   no OpusHead: the first packet is sound. The frame is played as it is; a length that is no whole number of samples
@@ -345,10 +348,54 @@ Wi-Fi. A receiver lists the formats it plays best first, and a sender sends the 
 A receiver refuses a start whose sound it does not play with `{"t":"error","code":"codec","detail":"<the codec>",
 "for":"start"}`; the sender may start again without `audio`, and the picture then goes on silent.
 
-**Loss.** A sound frame that never comes (a gap in the sequence) is stood in for, never left as a click: the end of
-the frame before it played backwards under a short fade (3 ms, raised cosine) to silence, for the lost frame's length
-(up to 20 ms), and the frame after it faded in. The same for both formats (Opus after its decoder); the count is
-`out.audio_concealed` in stats (section 4k).
+**Redundancy.** To a receiver whose welcome has `hw.audio_red` (section 5), a sender may put copies of earlier
+frames into each sound packet, so that a frame lost on the way is still played from a later packet. Flags bit5 set;
+after the frame's `frame length` bytes come a u8 count, then each copy: the earlier packet's 24-byte header as it was
+sent, then its payload as it was sent (sealed, with its tag: the same bytes under the same nonce, nothing new), that
+header's `frame length` long. Which frames: Luch's senders copy n−2 and n−4 with 5 ms frames (two lost in a row are
+repaired too), n−1 and n−2 with 10 ms frames, n−1 with longer ones, so each repair comes 10 to 20 ms after the frame.
+The datagram stays within the header and one shard (1400 bytes): a copy that does not fit is left out, so raw PCM's
+960-byte frames never carry one. A receiver opens each copy with its own header as associated data, plays a copy of a
+frame it has not had, and ignores the rest; while losses come, its playout delay also covers the copies' wait. An older
+receiver reads `frame length` bytes and never looks past them.
+
+**Playout.** Every sound frame is played at its `pts + D`. With a group (4k) D is the group's, on the group's clock.
+Otherwise (D = 0 in the header, what senders without a group send) the receiver chooses D itself: it reads the
+sender's clock from the arrivals (the floor of arrival − pts over the last half minute, whose slope is the two
+clocks' drift), and takes for D the 99.5th percentile of how late packets came above that floor over the last 10 s
+(at most 100 ms), plus its output's own path (at its recent peak), its decoder's lag and a 3 ms margin. D rises at once when more is needed; it falls by
+gliding 0.1 ms a second once it has been 4 ms over the need for 10 s, in one step if more than 30 ms over. The
+playout keeps the track filled to its buffer and nothing beyond, so nothing is ever dropped for want of room; the
+sender's and the DAC's clocks are followed by dropping or repeating single frames (at most 0.1 %, each folded into its
+neighbours), and anything more than 20 ms off is set right at once behind a 3 ms fade. The receiver measures the first
+half second before it plays.
+
+**Loss.** A sound frame that never comes (a gap in the sequence, no copy in time) is stood in for when its time comes,
+never left as a click: the end of the frame before it played backwards under a short fade (3 ms, raised cosine) to
+silence, for the lost frame's length, and the frame after it faded in. A frame that comes late or out of order is
+played in its place if its time has not come (Opus is decoded in sequence: the decoder waits for a missing packet until
+its time, then goes on without it). The same for both formats (Opus after its decoder).
+
+**Sound stats.** `stats` carries `"audio"` in every session with sound, the same names on every receiver, counted
+from the session's start:
+
+| Field | |
+|---|---|
+| `underruns` | the output ran dry (Android: `AudioTrack.getUnderrunCount`) |
+| `overflow_dropped` | frames dropped because the output was full (0 where the playout never overfills) |
+| `plc` | frames stood in for (lost, or not in time) |
+| `late` | frames that came after their time had gone by |
+| `dropped`, `repeated` | single frames dropped or repeated to follow the clocks |
+| `resyncs` | jumps of more than 20 ms set right behind a fade (and each change of D taken at once) |
+| `rate_ppm` | the drop (+) or repeat (−) rate in use now |
+| `target_ms` | D now |
+| `audio_ms_p50`, `audio_ms_p99` | arrival to the ear, ms, over the last frames |
+
+A receiver may add its own fields; Android adds `repaired` (frames played from a redundant copy), `decoder_full`
+(packets the Opus decoder had no room for), `decode_ms` (the Opus decoder's lag, p99, which D also covers), `track_rate` (the rate the track runs at: the output's own, 44100 on some
+TVs, the sound resampled to it), `fast` (the track got the system's low-latency path, Android 8+), and without a group
+`jitter_ms` (the lateness D covers), `sender_ppm` (the sender's clock against this one) and `target_rises`.
+`out.audio_concealed` (section 4k) is `plc` again, for older senders.
 
 **Receiver rules**: a frame goes to the decoder the moment its last shard arrives. A frame is lost when a packet of a
 later frame arrives; after a loss everything is dropped until an IDR, which is asked for once a frame completes
@@ -907,7 +954,8 @@ the card or used for discovery.
 - `hw`: read from the hardware, instant. `video`: per MIME type with a hardware decoder, `decoder`, `max` (WxH),
   `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans). `audio`: the sound formats the
   receiver plays, best first: first the two a session's sound may come in (section 4), then every other MIME type it
-  has a decoder for (for cast media, 4b; a session never sends those). The Android receiver lists
+  has a decoder for (for cast media, 4b; a session never sends those). `audio_red`: true when it reads redundant
+  copies in sound packets (section 4, audio). The Android receiver lists
   `["audio/opus","audio/pcm",...]`: Opus first, a twelfth of PCM's bits over Wi-Fi; `audio/opus` only with a decoder for
   it. Its "Sound format: PCM" setting puts `audio/pcm` first, for a person who wants no codec. A receiver without
   Opus (the iOS app) lists `["audio/pcm"]`. A welcome without the list is from an older receiver: it plays Opus only. `display`: `modes` ("WxH@Hz"), `hdr`, `game_mode` (minimal post-processing / ALLM). `device`: a snapshot

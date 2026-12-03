@@ -409,6 +409,98 @@ final class TestSender {
     }
 
     /**
+     * What {@link #streamPackets} does to the packets on their way: a sender's clock {@code driftPpm} fast (its frames
+     * come that much more often, their pts on its own clock), each packet lost with {@code loss}, held for
+     * {@code delayMs} ± {@code jitterMs} (uniform, never below zero, so some come out of order: netem's
+     * "delay 5ms 10ms"). A fixed seed: the same run twice loses the same packets.
+     */
+    static final class Path {
+        double driftPpm, loss, delayMs, jitterMs;
+        long seed = 1;
+        /** Copies of earlier frames in each packet (AudioRed), as luchd sends to a receiver that reads them. */
+        boolean red;
+    }
+
+    /** Packets sent and lost on the way by the last {@link #streamPackets}. */
+    volatile int packetsSent, packetsLost;
+
+    /**
+     * {@code frames}, each {@code frameUs} of sound (the first may be an OpusHead, {@code config}), to {@code port}
+     * over {@code path}, on a thread of their own: as a sender's pump with a network in between. Each packet's payload
+     * is sealed as a real sender's.
+     */
+    Thread streamPackets(int port, List<byte[]> frames, boolean config, long frameUs, Path path) {
+        Thread t = new Thread(() -> {
+            try {
+                DatagramSocket udp = udp(true);
+                InetAddress to = InetAddress.getByName("127.0.0.1");
+                java.util.Random r = new java.util.Random(path.seed);
+                java.util.PriorityQueue<Object[]> due = new java.util.PriorityQueue<>(
+                        (a, b) -> Long.compare((Long) a[0], (Long) b[0]));
+                double rate = 1 + path.driftPpm * 1e-6;
+                long start = System.nanoTime() + 20_000_000L;
+                long pts0 = senderUs() + 20_000;
+                int s = 0, i = 0;
+                AudioRed red = path.red ? new AudioRed((int) (frameUs / 1000)) : null;
+                if (config) {
+                    due.add(new Object[]{start, packet(frames.get(0), 2, s++, pts0, null)});
+                    i = 1;
+                }
+                long seqBase = s;
+                int sent = 0, lost = 0;
+                while (i < frames.size() || !due.isEmpty()) {
+                    long now = System.nanoTime();
+                    // Every packet whose time has come on the sender's (drifting) clock is put on the way.
+                    while (i < frames.size()) {
+                        long k = s - seqBase;
+                        long at = start + Math.round(k * frameUs * 1000 / rate);
+                        if (at > now + 1_000_000) break;
+                        long pts = pts0 + k * frameUs;
+                        byte[] b = packet(frames.get(i), 0, s, pts, red);   // made (and kept for copies) even if lost
+                        if (r.nextDouble() < path.loss) {
+                            lost++;
+                        } else {
+                            double hold = path.delayMs + (r.nextDouble() * 2 - 1) * path.jitterMs;
+                            due.add(new Object[]{at + Math.round(Math.max(0, hold) * 1e6), b});
+                        }
+                        s++;
+                        i++;
+                    }
+                    while (!due.isEmpty() && (Long) due.peek()[0] <= now) {
+                        byte[] b = (byte[]) due.poll()[1];
+                        udp.send(new DatagramPacket(b, b.length, to, port));
+                        sent++;
+                    }
+                    long next = due.isEmpty() ? now + 1_000_000 : Math.min(now + 1_000_000, (Long) due.peek()[0]);
+                    java.util.concurrent.locks.LockSupport.parkNanos(Math.max(50_000, next - System.nanoTime()));
+                }
+                packetsSent = sent;
+                packetsLost = lost;
+            } catch (IOException ignored) {
+                // the session ended
+            }
+        }, "test-sender-audio");
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    /** One sound packet as it goes on the wire: the header, the payload sealed, and copies when {@code red} is given. */
+    private byte[] packet(byte[] f, int flags, int s, long pts, AudioRed red) throws IOException {
+        int wireLen = crypt == null ? f.length : f.length + MediaCrypt.TAG_BYTES;
+        if (red != null) flags |= AudioRed.FLAG;
+        byte[] head = ByteBuffer.allocate(MirrorSession.HEADER).put((byte) 2).put((byte) flags).putShort((short) 0)
+                .putShort((short) 1).putShort((short) 0).putInt(s).putInt((int) pts).putInt(wireLen)
+                .putShort((short) 0).putShort((short) delayUnits).array();
+        byte[] w = seal(2, s, head, f);
+        if (red == null) return ByteBuffer.allocate(MirrorSession.HEADER + w.length).put(head).put(w).array();
+        byte[] p = new byte[AudioRed.MAX_DATAGRAM];
+        System.arraycopy(head, 0, p, 0, head.length);
+        System.arraycopy(w, 0, p, head.length, w.length);
+        return java.util.Arrays.copyOf(p, red.append(p, head.length + w.length, s));
+    }
+
+    /**
      * The bench clip of {@link #codec} (one access unit per AUD; AV1: one temporal unit per IVF frame, the sequence
      * header in the key frame's), looped at 30 fps for {@code ms}.
      */
