@@ -1869,12 +1869,12 @@ public class StatusActivity extends Activity {
         content.addView(galleryRow(), Ui.below(this, 16));
     }
 
-    /** One TV: its name and address, its photos (the gallery, on it), and its screen button. */
+    /** One TV: its name and address, its photos (the gallery, on it), its screen button, and the way to it. */
     private View tvRow(Luch.Receiver r, CastService.Now n) {
         boolean showing = n != null && r.id.equals(n.receiverId);
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(16), dp(14), dp(12), dp(14));
+        row.setPadding(dp(16), dp(14), dp(12), dp(4));
         row.addView(Ui.tile(this, Ui.receiverIcon(r.name), showing ? Ui.AMBER_CONTAINER : Ui.TILE, showing ? Ui.AMBER : Ui.TEXT, 48));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -1883,8 +1883,7 @@ public class StatusActivity extends Activity {
         nm.setSingleLine(true);
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(nm);
-        if (showing) col.addView(Ui.text(this, getString(R.string.tv_showing), 14, Ui.AMBER, false));
-        addWays(row, col, r, showing ? null : r.address);
+        col.addView(Ui.text(this, showing ? getString(R.string.tv_showing) : r.address, 14, showing ? Ui.AMBER : Ui.MUTED, false));
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         ImageButton photos = new ImageButton(this);
         photos.setImageResource(R.drawable.ic_gallery);
@@ -1907,7 +1906,17 @@ public class StatusActivity extends Activity {
             else if (!getIntent().getBooleanExtra("demo", false)) startSend(r);
         });
         row.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
-        return row;
+        // The way to it and Other ways… under the buttons, from below the name to the card's edge: a phone's row is
+        // too narrow beside them for the way's name and its badges.
+        LinearLayout tv = new LinearLayout(this);
+        tv.setOrientation(LinearLayout.VERTICAL);
+        tv.addView(row);
+        LinearLayout ways = new LinearLayout(this);
+        ways.setOrientation(LinearLayout.VERTICAL);
+        ways.setPadding(dp(16 + 48 + 14), 0, dp(12), dp(14));
+        addWays(tv, ways, r, null);
+        tv.addView(ways);
+        return tv;
     }
 
     /** The gallery's show going on: on which TV, what is up, Stop; a tap opens the gallery on it. */

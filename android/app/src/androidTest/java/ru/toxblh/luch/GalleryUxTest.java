@@ -47,18 +47,21 @@ public class GalleryUxTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context context = instrumentation.getTargetContext();
     private final List<Activity> opened = new ArrayList<>();
-    private String seeded;
+    private final List<String> seeded = new ArrayList<>();
 
     @After
     public void tearDown() throws Exception {
         for (Activity a : opened) instrumentation.runOnMainSync(a::finish);
-        if (seeded != null) {
-            shell("rm -r " + new File(seeded).getParent());
-            shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://" + seeded);   // its row goes too
+        for (String path : seeded) {
+            shell("rm -r " + new File(path).getParent());
+            shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://" + path);   // its row goes too
         }
     }
 
-    /** A photo put in the phone's Pictures (as a camera would) shows in the gallery under Today. */
+    /**
+     * Photos put in the phone's Pictures (as a camera would) show in the gallery under Today, with their albums. Two
+     * albums, as the chips show only when there is a choice: a new emulator has no other pictures.
+     */
     @Test
     public void thePhonesGalleryListsItsMediaLibrary() throws Exception {
         assumeTrue("a phone's screen", !DeviceClass.tv(context));
@@ -72,14 +75,20 @@ public class GalleryUxTest {
             b.compress(Bitmap.CompressFormat.JPEG, 85, out);
         }
         // the shell may write in the shared storage; this app may not, before Android 10
-        seeded = "/sdcard/Pictures/LuchUxTest/LuchUxTest.jpg";
-        shell("mkdir -p /sdcard/Pictures/LuchUxTest");
-        shell("cp " + mine.getPath() + " " + seeded);
-        shell("chmod 644 " + seeded);
-        shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://" + seeded);
-        waitFor("the library has it", 15_000, () -> {
-            for (GalleryList.Item it : GalleryStore.library(context)) if ("LuchUxTest.jpg".equals(it.name)) return true;
-            return false;
+        for (String album : new String[] {"LuchUxTest", "LuchUxOther"}) {
+            String path = "/sdcard/Pictures/" + album + "/" + album + ".jpg";
+            seeded.add(path);
+            shell("mkdir -p /sdcard/Pictures/" + album);
+            shell("cp " + mine.getPath() + " " + path);
+            shell("chmod 644 " + path);
+            shell("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://" + path);
+        }
+        waitFor("the library has them", 15_000, () -> {
+            int found = 0;
+            for (GalleryList.Item it : GalleryStore.library(context)) {
+                if ("LuchUxTest.jpg".equals(it.name) || "LuchUxOther.jpg".equals(it.name)) found++;
+            }
+            return found == 2;
         });
 
         Activity a = open(new Intent(context, GalleryActivity.class));
