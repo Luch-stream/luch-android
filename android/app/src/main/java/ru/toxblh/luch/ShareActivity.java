@@ -100,14 +100,39 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         picking = true;
-        String[] names = new String[found.size()];
-        for (int i = 0; i < names.length; i++) {
-            Luch.Receiver r = found.get(i);
-            names[i] = r.id.equals(last()) ? getString(R.string.share_last, r.name) : r.name;
-        }
+        // Each TV with the way it is reached and what that can do (Ways).
+        android.widget.BaseAdapter rows = new android.widget.BaseAdapter() {
+            @Override
+            public int getCount() {
+                return found.size();
+            }
+
+            @Override
+            public Object getItem(int i) {
+                return found.get(i);
+            }
+
+            @Override
+            public long getItemId(int i) {
+                return i;
+            }
+
+            @Override
+            public android.view.View getView(int i, android.view.View old, android.view.ViewGroup parent) {
+                Luch.Receiver r = found.get(i);
+                android.widget.LinearLayout col = new android.widget.LinearLayout(ShareActivity.this);
+                col.setOrientation(android.widget.LinearLayout.VERTICAL);
+                int p = Ui.dp(ShareActivity.this, 24);
+                col.setPadding(p, p / 2, p, p / 2);
+                String name = r.id.equals(last()) ? getString(R.string.share_last, r.name) : r.name;
+                col.addView(Ui.text(ShareActivity.this, name, 17, Ui.TEXT, false));
+                col.addView(WayViews.line(ShareActivity.this, Ways.chosen(Ways.forReceiver(r), null), true, null));
+                return col;
+            }
+        };
         dialog = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.share_pick)
-                .setItems(names, (d, which) -> go(found.get(which)))
+                .setAdapter(rows, (d, which) -> go(found.get(which)))
                 .setOnCancelListener(d -> finish())
                 .show();
     }
