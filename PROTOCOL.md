@@ -350,6 +350,7 @@ A sender shows pictures full screen, one at a time, in a list the person can go 
 sender   → {"t":"photo","index":0,"items":[{"url":"http://<sender>:<port>/<token>/0","mime":"image/jpeg","name":"IMG_1.jpg"}, ...]}
 receiver → {"t":"photo_ready"}            or {"t":"error","code":"photo_failed"|"busy","detail":"..."}
 either   → {"t":"photo_index","index":n}  the receiver after every turn, the sender to turn to another photo
+either   → {"t":"photo_view","index":n,"zoom":z,"cx":x,"cy":y}   how far into photo n the TV looks
 either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back" when the person leaves
 ```
 
@@ -361,6 +362,15 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   shows which one is up from the receiver's. An older receiver answers it `unknown`; a sender then sends the whole
   `photo` again with the new `index` (and takes the `stop` with `reason` `replaced` that the receiver sends to the
   same connection for the old list as part of it).
+- `photo_view` zooms: `zoom` 1 is the whole photo fitted on the screen (at most 8), `cx`, `cy` the centre of what is
+  seen as fractions (0 to 1) of the upright photo's width and height, so both ends mean the same part whatever their
+  screens. The receiver says it after each change made with its remote (OK goes to 2×, 4×, then back to 1; the
+  arrows move a third of the screen while zoomed, and turn photos only at 1; Back first goes back to 1); the sender
+  sends it as the person pinches and drags, as often as the connection takes, the last one always. Neither says the
+  other's back. Each keeps the view inside the photo and ignores one whose `index` is not the photo up; a turn
+  starts the next photo at 1. The receiver draws the part seen from the original file at the screen's sharpness
+  (Android: BitmapRegionDecoder), not from a picture decoded whole. An older receiver answers `unknown`, and the
+  sender stops sending it.
 - `image_types` (welcome, optional): the picture formats this receiver decodes, as MIME types, for example
   `["image/jpeg","image/png","image/webp","image/gif","image/bmp","image/heif","image/avif"]`. JPEG, PNG, WebP, GIF
   and BMP are always there; `image/heif` (HEIC included) and `image/avif` only when the receiver's own decoder read a

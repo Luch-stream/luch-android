@@ -41,7 +41,9 @@ public class PhotoActivity extends Activity {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
-    private ImageView image;
+    private ZoomImage.Base image;
+    /** The photo up, zoomed into from the remote or the sender (photo_view, PROTOCOL.md 4a). */
+    private ZoomImage zoom;
     private TextView badge, message;
     /** The presenter's pointer and ink over the photo, one layer per photo (PROTOCOL.md 4h). */
     private InkView ink;
@@ -87,9 +89,11 @@ public class PhotoActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        image = new ImageView(this);
-        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image = new ZoomImage.Base(this);
         root.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ImageView detail = new ImageView(this);
+        root.addView(detail, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        zoom = new ZoomImage(image, detail);
         badge = Ui.text(this, "", 16, Ui.TEXT, false);
         badge.setBackground(Ui.round(this, 0xB0121318, 20, 0));
         badge.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
@@ -119,7 +123,7 @@ public class PhotoActivity extends Activity {
         swipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
-                if (a == null || b == null || Math.abs(vx) < 600 || Math.abs(b.getX() - a.getX()) < Ui.dp(PhotoActivity.this, 80)) {
+                if (a == null || b == null || !zoom.view().fitted() || Math.abs(vx) < 600 || Math.abs(b.getX() - a.getX()) < Ui.dp(PhotoActivity.this, 80)) {
                     return false;
                 }
                 go(vx < 0 ? 1 : -1);
@@ -160,6 +164,10 @@ public class PhotoActivity extends Activity {
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Override
     public void onBackPressed() {
+        if (!zoom.view().fitted()) {   // Back first leaves the zoom
+            look(PhotoView.FIT);
+            return;
+        }
         if (!backGuard.confirm(this)) return;
         PhotoSession s = PhotoSession.current;
         if (s != null) {
@@ -177,6 +185,21 @@ public class PhotoActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int key, KeyEvent e) {
+        // OK zooms in, twice, then back to the whole photo; zoomed, the arrows look around it
+        if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || key == KeyEvent.KEYCODE_BUTTON_A) {
+            look(zoom.view().next());
+            return true;
+        }
+        if (!zoom.view().fitted()) {
+            int dx = key == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 0;
+            int dy = key == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : key == KeyEvent.KEYCODE_DPAD_UP ? -1 : 0;
+            if (dx != 0 || dy != 0) {
+                int[] size = zoom.size();
+                if (size[0] > 0) look(zoom.view().pan(dx / 3.0, dy / 3.0, size[0], size[1], image.getWidth(), image.getHeight()));
+                return true;
+            }
+        }
         if (key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_PAGE_DOWN || key == KeyEvent.KEYCODE_MEDIA_NEXT) {
             go(1);
             return true;
@@ -186,6 +209,37 @@ public class PhotoActivity extends Activity {
             return true;
         }
         return super.onKeyDown(key, e);
+    }
+
+    /** The remote moved the view: drawn, and said to the sender, whose phone follows. */
+    private void look(PhotoView v) {
+        PhotoView was = zoom.view();
+        PhotoView now = zoom.set(v);
+        PhotoSession s = PhotoSession.current;
+        if (s == null || now.same(was)) return;
+        try {
+            s.control.send(now.message(shown));
+        } catch (org.json.JSONException ignored) {
+            // cannot happen
+        }
+    }
+
+    /** The photo screen's zoom, null while it is not up (for the tests). */
+    static ZoomImage zoomShown() {
+        PhotoActivity a = instance;
+        return a == null ? null : a.zoom;
+    }
+
+    /** The sender's view of the photo up ({"t":"photo_view"}): only the sender shown is obeyed, and not said back. */
+    static void viewFrom(MirrorSession.Control control, org.json.JSONObject msg) {
+        PhotoSession s = PhotoSession.current;
+        PhotoActivity a = instance;
+        if (s == null || a == null || s.control != control) return;
+        int index = msg.optInt("index", -1);
+        PhotoView v = PhotoView.of(msg);
+        a.runOnUiThread(() -> {
+            if (index == a.shown && s == a.inked) a.zoom.set(v);
+        });
     }
 
     private void go(int step) {
@@ -223,6 +277,18 @@ public class PhotoActivity extends Activity {
             badge.animate().alpha(0f).setStartDelay(1800).setDuration(500).start();
         }
         final PhotoSession.Item item = s.items.get(index);
+        final File original = cached(item);
+        zoom.picture(new ZoomImage.Original() {
+            @Override
+            public InputStream open() throws java.io.IOException {
+                return new java.io.FileInputStream(original);
+            }
+
+            @Override
+            public int rotation() {
+                return PhotoActivity.rotation(original);
+            }
+        });
         loader.execute(() -> {
             Bitmap bmp = null;
             String why = null;
@@ -303,9 +369,9 @@ public class PhotoActivity extends Activity {
 
     /** Downloads one item (kept in the cache for the next look), decodes it no larger than the screen can use, and turns it upright. */
     private Bitmap fetch(PhotoSession.Item item) throws Exception {
-        File dir = new File(getCacheDir(), "photos");
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
-        File file = new File(dir, Integer.toHexString(item.url.hashCode()) + ".img");
+        File file = cached(item);
+        File dir = file.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
         if (!file.isFile() || file.length() == 0) {
             download(item.url, file);
         }
@@ -334,18 +400,28 @@ public class PhotoActivity extends Activity {
             }
         }
         if (bmp == null) throw new java.io.IOException("too big for this TV's memory");
-        int rotate = 0;
-        try {
-            int ori = new android.media.ExifInterface(file.getPath()).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
-            rotate = ori == 6 ? 90 : ori == 3 ? 180 : ori == 8 ? 270 : 0;
-        } catch (Exception ignored) {
-        }
+        int rotate = rotation(file);
         if (rotate != 0) {
             Matrix m = new Matrix();
             m.postRotate(rotate);
             bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
         }
         return bmp;
+    }
+
+    /** Where an item is kept once downloaded: the zoom reads the original from there. */
+    private File cached(PhotoSession.Item item) {
+        return new File(new File(getCacheDir(), "photos"), Integer.toHexString(item.url.hashCode()) + ".img");
+    }
+
+    /** How far the file is turned to stand upright, by its EXIF orientation. */
+    static int rotation(File file) {
+        try {
+            int ori = new android.media.ExifInterface(file.getPath()).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+            return ori == 6 ? 90 : ori == 3 ? 180 : ori == 8 ? 270 : 0;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     @Override

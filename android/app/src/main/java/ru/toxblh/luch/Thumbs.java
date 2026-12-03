@@ -185,7 +185,7 @@ final class Thumbs {
     }
 
     /** EXIF's orientation in degrees, read from the stream (Android 7+); 0 before it, or when it says nothing. */
-    private static int exif(ContentResolver cr, Uri u) {
+    static int exif(ContentResolver cr, Uri u) {
         if (Build.VERSION.SDK_INT < 24) return 0;
         try (InputStream in = cr.openInputStream(u)) {
             if (in == null) return 0;

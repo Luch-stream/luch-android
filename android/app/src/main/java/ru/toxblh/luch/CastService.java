@@ -100,6 +100,9 @@ public class CastService extends Service {
         final MediaTracks tracks;
         /** Photos turn by themselves (the phone turns the TV every {@link #SLIDE_MS}). */
         final boolean slideshow;
+        /** How far into the photo up the TV looks (photo_view); {@code tvViews}: how many times the TV moved it. */
+        final PhotoView view;
+        final int tvViews;
         /** What it waits for (the TV's Allow, the pairing code), null when nothing. */
         final String status;
 
@@ -129,6 +132,8 @@ public class CastService extends Service {
             atMs = s.posAt;
             tracks = s.tracks;
             slideshow = s.slideshow;
+            view = s.view;
+            tvViews = s.tvViews;
         }
 
         /** Where a video is now, moved on by the time since the TV said. */
@@ -236,6 +241,12 @@ public class CastService extends Service {
     static void track(String what, String id) {
         Session s = current;
         if (s != null) s.media(what, 0, id);
+    }
+
+    /** The gallery's pinch on the photo up: the TV looks there too (photo_view, PROTOCOL.md 4a). */
+    static void view(PhotoView v) {
+        Session s = current;
+        if (s != null) s.view(v);
     }
 
     /** How long each photo stays up in a slideshow. */
@@ -487,6 +498,11 @@ public class CastService extends Service {
         private volatile long posAt;
         private volatile MediaTracks tracks = MediaTracks.NONE;
         private volatile boolean slideshow;
+        private volatile PhotoView view = PhotoView.FIT, wantView;
+        private volatile int tvViews;
+        /** The receiver answered photo_view unknown (older than zoom): the phone stops asking. */
+        private volatile boolean noZoom;
+        private boolean viewQueued;
         private final Runnable slide = this::slideOn;
         /** One thread sends the gallery's turns, in order. */
         private final java.util.concurrent.ExecutorService sends = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -602,6 +618,7 @@ public class CastService extends Service {
                     case "photo_index": {
                         PhotoTurns.Heard heard = turns.heard(m.optInt("index"), SystemClock.uptimeMillis());
                         if (heard == PhotoTurns.Heard.STALE) break;   // the phone's turn after it is said back next
+                        if (turns.index() != index) view = PhotoView.FIT;   // another photo: seen whole
                         index = turns.index();
                         if (heard == PhotoTurns.Heard.TV) {
                             turnedOnTv = true;
@@ -611,6 +628,12 @@ public class CastService extends Service {
                         notifyState();
                         break;
                     }
+                    case "photo_view":
+                        if (m.optInt("index", -1) != index) break;   // said of a photo no longer up
+                        view = PhotoView.of(m);
+                        tvViews++;
+                        notifyState();
+                        break;
                     case "photo_ready":
                     case "media_ready":
                     case "doc_ready":
@@ -643,7 +666,9 @@ public class CastService extends Service {
                         return;
                     case "error": {
                         String code = m.optString("code"), what = m.optString("for");
-                        if ("unknown".equals(code) && "photo_index".equals(what)) {
+                        if ("unknown".equals(code) && "photo_view".equals(what)) {
+                            noZoom = true;
+                        } else if ("unknown".equals(code) && "photo_index".equals(what)) {
                             oldPhotos = true;
                             turnPhotos();
                         } else if (awaiting > 0 && ("photo".equals(what) || "media".equals(what) || what.isEmpty())) {
@@ -683,6 +708,7 @@ public class CastService extends Service {
                         int to = Math.max(0, Math.min(count - 1, index + step));
                         if (to == index) return;
                         index = to;
+                        view = PhotoView.FIT;
                         turnedOnTv = true;   // for the gallery, as if turned on the TV: it follows
                         tvTurns++;
                         turns.sent(to, SystemClock.uptimeMillis());
@@ -753,6 +779,7 @@ public class CastService extends Service {
                 dur = 0;
                 rate = 1;
                 tracks = MediaTracks.NONE;
+                view = PhotoView.FIT;
                 if (next.kind != SharePlan.Kind.PHOTOS) stopSlides();
                 posAt = android.os.SystemClock.elapsedRealtime();
                 turnedOnTv = false;
@@ -775,6 +802,7 @@ public class CastService extends Service {
                     if (link == null || !showing || ended || plan.kind != SharePlan.Kind.PHOTOS) return;
                     if (to < 0 || to >= count || to == index) return;
                     index = to;
+                    view = PhotoView.FIT;
                     turnedOnTv = false;
                     turns.sent(to, SystemClock.uptimeMillis());
                     turnPhotos();
@@ -811,6 +839,30 @@ public class CastService extends Service {
             });
         }
 
+        /** The last view asked for goes, from the sending thread: a pinch's many steps are sent as fast as they go. */
+        void view(PhotoView v) {
+            synchronized (this) {
+                wantView = v;
+                if (viewQueued) return;
+                viewQueued = true;
+            }
+            later(() -> {
+                PhotoView next;
+                synchronized (this) {
+                    next = wantView;
+                    viewQueued = false;
+                }
+                try {
+                    if (link == null || !showing || ended || noZoom || plan.kind != SharePlan.Kind.PHOTOS) return;
+                    if (next.same(view)) return;
+                    view = next;
+                    link.send(next.message(index));
+                } catch (IOException | JSONException e) {
+                    Log.i(TAG, "gallery view: " + e);
+                }
+            });
+        }
+
         void slideshow(boolean on) {
             main.post(() -> {
                 if (on == slideshow || ended) return;
@@ -841,6 +893,7 @@ public class CastService extends Service {
                     if (link == null || !showing || ended || plan.kind != SharePlan.Kind.PHOTOS || count < 2) return;
                     int to = (index + 1) % count;
                     index = to;
+                    view = PhotoView.FIT;
                     turns.sent(to, SystemClock.uptimeMillis());
                     tvTurns++;
                     turnPhotos();

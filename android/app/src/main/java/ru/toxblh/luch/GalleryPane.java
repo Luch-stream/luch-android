@@ -15,7 +15,9 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.DateUtils;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AbsListView;
@@ -87,6 +89,8 @@ final class GalleryPane implements CastService.Watcher {
     private int cellPx, columns = 3;
     private TextView nowTitle, nowSub;
     private String lastUp;
+    /** The TV's last move of the view the full screen view followed (CastService.Now.tvViews). */
+    private int tvViews;
 
     private FrameLayout pagerLayer;
     private SwipePager pager;
@@ -778,7 +782,13 @@ final class GalleryPane implements CastService.Watcher {
                 pager.show(p, false);
                 if (shown != null && shownList == items && shown.indexOf(p) >= 0) shown = moved(shown, shown.indexOf(p));
             }
+            // the remote zoomed or looked around: the phone shows the same part
+            ZoomImage z = zoomShown();
+            if (n.tvViews != tvViews && z != null && up != null && up.equals(items.get(pager.position()).uri)) {
+                z.set(n.view);
+            }
         }
+        if (n != null) tvViews = n.tvViews;
         renderHeader();
         chrome();
     }
@@ -893,9 +903,11 @@ final class GalleryPane implements CastService.Watcher {
             @Override
             public View make(Context c) {
                 FrameLayout page = new FrameLayout(c);
-                ImageView img = new ImageView(c);
-                img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                ZoomImage.Base img = new ZoomImage.Base(c);
                 page.addView(img, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ImageView sharp = new ImageView(c);
+                page.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                page.setTag(new ZoomImage(img, sharp));
                 ImageView play = new ImageView(c);
                 play.setImageResource(R.drawable.ic_play);
                 play.setColorFilter(Color.WHITE);
@@ -914,8 +926,9 @@ final class GalleryPane implements CastService.Watcher {
                 android.util.DisplayMetrics dm = a.getResources().getDisplayMetrics();
                 int w = pager.getWidth() > 0 ? pager.getWidth() : dm.widthPixels;
                 int h = pager.getHeight() > 0 ? pager.getHeight() : dm.heightPixels;
+                ((ZoomImage) f.getTag()).picture(it.video ? null : original(it));
                 thumbs.full((ImageView) f.getChildAt(0), it, w, h, Math.max(1, cellPx));
-                f.getChildAt(1).setVisibility(it.video ? View.VISIBLE : View.GONE);
+                f.getChildAt(2).setVisibility(it.video ? View.VISIBLE : View.GONE);
             }
         }, new SwipePager.Listener() {
             @Override
@@ -929,6 +942,7 @@ final class GalleryPane implements CastService.Watcher {
                 chrome();
             }
         });
+        pager.setZoomer(zoomer());
         pagerLayer.addView(pager, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         pagerTop = new LinearLayout(a);
@@ -978,6 +992,100 @@ final class GalleryPane implements CastService.Watcher {
         pagerLayer.addView(pagerBottom, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         pagerLayer.setVisibility(View.GONE);
+    }
+
+    /** The photo's file, for the zoom to decode the part seen from. */
+    private ZoomImage.Original original(GalleryList.Item it) {
+        Uri u = Uri.parse(it.uri);
+        return new ZoomImage.Original() {
+            @Override
+            public java.io.InputStream open() throws java.io.IOException {
+                java.io.InputStream in = a.getContentResolver().openInputStream(u);
+                if (in == null) throw new java.io.IOException("gone");
+                return in;
+            }
+
+            @Override
+            public int rotation() {
+                return it.orientation != 0 ? it.orientation : Thumbs.exif(a.getContentResolver(), u);
+            }
+        };
+    }
+
+    /** The zoom of the photo shown, null on a video's page. */
+    private ZoomImage zoomShown() {
+        int p = pager.position();
+        if (p >= items.size() || items.get(p).video) return null;
+        return (ZoomImage) pager.current().getTag();
+    }
+
+    /**
+     * Two fingers zoom into the photo shown, one drags it about once zoomed, a double tap goes in twice as far or
+     * back to the whole; while the TV shows this photo it looks at the same part.
+     */
+    private SwipePager.Zoomer zoomer() {
+        final boolean[] pinched = new boolean[1];
+        android.view.ScaleGestureDetector pinch = new android.view.ScaleGestureDetector(a,
+                new android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override
+                    public boolean onScale(android.view.ScaleGestureDetector d) {
+                        ZoomImage z = zoomShown();
+                        int[] size = z == null ? null : z.size();
+                        if (size == null || size[0] <= 0) return false;
+                        look(z, z.view().zoomAt(d.getScaleFactor(), d.getFocusX(), d.getFocusY(), size[0], size[1],
+                                pager.getWidth(), pager.getHeight()));
+                        return true;
+                    }
+                });
+        GestureDetector drag = new GestureDetector(a, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onScroll(MotionEvent e1, MotionEvent e2, float dx, float dy) {
+                ZoomImage z = zoomShown();
+                int[] size = z == null ? null : z.size();
+                if (size == null || size[0] <= 0 || z.view().fitted() || pinched[0]) return false;
+                look(z, z.view().by(dx, dy, size[0], size[1], pager.getWidth(), pager.getHeight()));
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapConfirmed(MotionEvent e) {
+                ZoomImage z = zoomShown();
+                if (z == null || z.view().fitted()) return false;   // the pager's own tap shows the buttons
+                chromeShown = !chromeShown;
+                chrome();
+                return true;
+            }
+
+            @Override
+            public boolean onDoubleTap(MotionEvent e) {
+                ZoomImage z = zoomShown();
+                int[] size = z == null ? null : z.size();
+                if (size == null || size[0] <= 0) return false;
+                look(z, z.view().fitted() ? PhotoView.FIT.zoomAt(2, e.getX(), e.getY(), size[0], size[1],
+                        pager.getWidth(), pager.getHeight()) : PhotoView.FIT);
+                return true;
+            }
+        });
+        return e -> {
+            ZoomImage z = zoomShown();
+            if (z == null) return false;
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) pinched[0] = false;
+            pinch.onTouchEvent(e);
+            drag.onTouchEvent(e);
+            if (e.getPointerCount() > 1 || pinch.isInProgress()) pinched[0] = true;
+            return pinched[0] || !z.view().fitted();
+        };
+    }
+
+    /** The photo shown looked at as {@code v}, and the TV with it when it shows this photo. */
+    private void look(ZoomImage z, PhotoView v) {
+        PhotoView now = z.set(v);
+        CastService.Now n = CastService.now();
+        int p = pager.position();
+        if (n != null && n.kind == SharePlan.Kind.PHOTOS && n.up != null && p < items.size()
+                && n.up.toString().equals(items.get(p).uri)) {
+            CastService.view(now);
+        }
     }
 
     /** A video's buttons: the seek bar and its time, back 10 s, play, forward 10 s, then speed, sound, subtitles. */

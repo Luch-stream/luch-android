@@ -26,6 +26,12 @@ final class SwipePager extends FrameLayout {
         View make(Context c);
     }
 
+    /** Takes a page's touches while it is pinched or zoomed into, before they can turn the page. */
+    interface Zoomer {
+        /** Whether this event (and the rest of its gesture) is the zoom's. Sees every event while pages rest. */
+        boolean touch(MotionEvent e);
+    }
+
     interface Listener {
         /** The page at {@code position} is the one shown now, after a swipe or a jump. */
         void settled(int position);
@@ -42,6 +48,8 @@ final class SwipePager extends FrameLayout {
     private boolean dragging, tracking;
     private VelocityTracker velocity;
     private ValueAnimator settle;
+    private Zoomer zoomer;
+    private boolean zoomTook;
 
     SwipePager(Context c) {
         super(c);
@@ -62,6 +70,34 @@ final class SwipePager extends FrameLayout {
 
     int position() {
         return position;
+    }
+
+    /** The page shown now. */
+    View current() {
+        return pages[1];
+    }
+
+    void setZoomer(Zoomer z) {
+        zoomer = z;
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int action = e.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) zoomTook = false;
+        if (zoomer != null && !dragging && zoomer.touch(e)) {
+            if (!zoomTook) {
+                // the page's own handling of this gesture so far is called off
+                zoomTook = true;
+                MotionEvent cancel = MotionEvent.obtain(e);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            return true;
+        }
+        if (zoomTook) return true;   // the rest of a gesture the zoom took
+        return super.dispatchTouchEvent(e);
     }
 
     /** A finger is moving the pages, or they are still sliding to rest. */

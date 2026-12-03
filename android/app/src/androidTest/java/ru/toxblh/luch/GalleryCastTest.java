@@ -222,6 +222,60 @@ public class GalleryCastTest {
     }
 
     /**
+     * A 50 MP photo zoomed into from the remote and from the phone: OK on the remote zooms in and the phone hears it,
+     * an arrow looks right, the phone's view is taken on the TV, and the part seen is decoded sharp from the original
+     * (no finer than the screen, no whole 50 MP picture: this would run out of memory).
+     */
+    @Test
+    public void aBigPhotoZoomsFromTheRemoteAndFromThePhone() throws Exception {
+        File big = new File(context.getCacheDir(), "gallery-test/IMG_50MP.jpg");
+        try (InputStream in = instrumentation.getContext().getAssets().open("media/photo50.jpg");
+             OutputStream out = new FileOutputStream(big)) {
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        }
+        List<Uri> two = new ArrayList<>();
+        two.add(Uri.fromFile(big));
+        two.add(photos.get(0));
+        List<SharePlan.Shared> types = new ArrayList<>();
+        types.add(new SharePlan.Shared("image/jpeg", big.getName()));
+        types.add(photoTypes.get(0));
+        CastService.start(context, me(), two, null, CastService.share(context, two, types, 0, false));
+        waitFor("the photo on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        long until = SystemClock.uptimeMillis() + 10_000;
+        while (!shellOut("dumpsys activity activities").matches("(?s).*mResumedActivity[^\\n]*PhotoActivity.*")
+                && SystemClock.uptimeMillis() < until) {
+            SystemClock.sleep(200);
+        }
+        waitFor("the photo drawn", 20_000, () -> PhotoActivity.zoomShown() != null && PhotoActivity.zoomShown().size()[0] > 0);
+
+        int views = CastService.now().tvViews;
+        shell("input keyevent KEYCODE_DPAD_CENTER");
+        waitFor("zoomed on the TV, the phone told", 5_000, () -> CastService.now().tvViews > views
+                && Math.abs(CastService.now().view.zoom - 2) < 1e-3);
+        shell("input keyevent KEYCODE_DPAD_RIGHT");
+        waitFor("looked right", 5_000, () -> CastService.now().view.cx > 0.5);
+        assertEquals("an arrow while zoomed is no turn", 0, PhotoSession.current.index);
+
+        CastService.view(new PhotoView(8, 0.3, 0.4));
+        waitFor("the phone's view on the TV", 5_000, () -> PhotoActivity.zoomShown().view().same(new PhotoView(8, 0.3, 0.4)));
+        waitFor("the part seen decoded sharp", 10_000, () -> PhotoActivity.zoomShown().sharpPart() != null);
+        Bitmap part = PhotoActivity.zoomShown().sharpPart();
+        android.util.DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        int screen = Math.max(dm.widthPixels, dm.heightPixels);
+        assertTrue("the part, not the whole: " + part.getWidth() + "x" + part.getHeight(),
+                part.getWidth() <= 2 * screen && part.getHeight() <= 2 * screen);
+        // 8x into 8160 px fitted on this screen: each of its pixels drawn at least as big as one of the screen's
+        double drawn = PhotoView.scale(new PhotoView(8, .5, .5), 8160, 6120, dm.widthPixels, dm.heightPixels);
+        assertTrue("sharp: " + drawn, drawn >= 1 || part.getWidth() >= dm.widthPixels / 2);
+
+        CastService.turn(1);
+        waitFor("the next photo whole", 5_000, () -> PhotoSession.current.index == 1
+                && PhotoActivity.zoomShown().view().fitted() && CastService.now().view.fitted());
+    }
+
+    /**
      * A HEIC photo: this receiver says HEIF among its image_types once its decoder read the sample, and then gets the
      * file itself; for a receiver without HEIF the phone makes a JPEG of it, upright and at its size.
      */

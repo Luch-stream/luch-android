@@ -448,6 +448,9 @@ final class ControlServer {
                     case "photo_index":
                         PhotoActivity.turnTo(control, msg.optInt("index"));
                         break;
+                    case "photo_view":
+                        PhotoActivity.viewFrom(control, msg);
+                        break;
                     case "pointer":
                     case "ink":
                     case "blank":
