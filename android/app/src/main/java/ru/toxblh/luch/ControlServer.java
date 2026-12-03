@@ -448,6 +448,9 @@ final class ControlServer {
                     case "photo_index":
                         PhotoActivity.turnTo(control, msg.optInt("index"));
                         break;
+                    case "photo_view":
+                        PhotoActivity.viewFrom(control, msg);
+                        break;
                     case "pointer":
                     case "ink":
                     case "blank":
@@ -984,6 +987,8 @@ final class ControlServer {
                 .put("apps", Remote.apps(context))
                 // What "media" plays here (PROTOCOL.md, section 4b).
                 .put("media_types", new JSONArray(java.util.Arrays.asList(MediaLink.TYPES)))
+                // The picture formats "photo" shows here, read from samples by this decoder (PROTOCOL.md 4a, 5).
+                .put("image_types", new JSONArray(ImageProbe.types(context)))
                 // Whether {"t":"sleep"} works here: "on", "off" (not turned on in Accessibility), "no" (Android < 9).
                 .put("sleep", SleepService.state(context))
                 // The music volume, when apps may set it (4e).

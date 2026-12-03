@@ -50,19 +50,24 @@ android {
     // Where the APK is published decides whether it may update itself:
     //  - github: the release APK on GitHub, updates itself from GitHub releases (docs/updates.md);
     //  - fdroid, play: the store updates the app; a self-updater there is against both stores' rules.
+    // GALLERY_LIBRARY: the gallery reads the phone's photos and videos itself (with the permission); Play's build only
+    // takes what the system's photo picker gives it (src/play/AndroidManifest.xml).
     flavorDimensions = ['store']
     productFlavors {
         github {
             dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'true'
+            buildConfigField 'boolean', 'GALLERY_LIBRARY', 'true'
         }
         fdroid {
             dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
+            buildConfigField 'boolean', 'GALLERY_LIBRARY', 'true'
         }
         play {
             dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
+            buildConfigField 'boolean', 'GALLERY_LIBRARY', 'false'
         }
     }
 

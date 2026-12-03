@@ -65,6 +65,27 @@ sides together.
     pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
     sound's format (`AudioFeed`: Opus, or raw PCM in 5 ms frames). `Link`, `SharePlan`, `ShareServer`,
     `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit`, `Sender.chooseCodec` and `Sender.chooseSound` have JVM tests.
+  - The phone's gallery: `GalleryPane` (day headings, albums, picking several, the TV chip, `SwipePager` full
+    screen with what is on the TV: turns, play, seek, speed, sound, subtitles, slideshow), hosted by the phone's
+    Gallery tab and by `GalleryActivity` alone. `GalleryStore` (MediaStore with the photo and video permission in the
+    github and fdroid builds; only the system photo picker in the play build, which declares no such permission:
+    `src/play`), `Thumbs` (the phone's own thumbnails, never sent). It feeds the share machinery: the first tap goes
+    through `ShareActivity` (`CastService.share`, `EXTRA_TO` for the TV the chip names), the next ones over the same
+    connection (`CastService.replace`, `turn`, `media`, `track`, `slideshow`), and `CastService.Now` with its
+    watchers says what is up. Plain Java with JVM tests: `GalleryList` (order, albums, day rows), `GalleryShow` (the
+    photos around the one tapped, at most `PhotoSession.MAX_ITEMS`; a video alone), `GallerySelection`, `MediaTracks`
+    (a video's tracks and size from media_state), `PhotoView` (photo_view's zoom and the sums for drawing and decoding
+    the part seen; `ZoomImage` draws it on both ends with BitmapRegionDecoder), `ImageTypes` (the welcome's
+    image_types; `ImageProbe` decodes a HEIC and an AVIF sample on the receiver), `PhotoTurns` (which photo is up when the phone's and the remote's
+    turns cross) and `GalleryFollow` (when the full screen view follows the TV). `GalleryCastTest` runs a show
+    against this device's own receiver over loopback (the original byte for byte, the video at its size).
+  - Two faces: `DeviceClass` (TV, phone, tablet; JVM test) decides. A TV gets `StatusActivity`'s receiver-first
+    screen for the remote (`tvTop`, the panel on the right scrolling alone); a phone or tablet its home of three
+    pages under a bar or rail (`phoneShell`: TVs, Gallery, Settings; the receiver is in Settings). Each TV on the TVs
+    page says how it is reached and what that can do (`Ways`, JVM-tested; `WayViews`), with "Other ways…";
+    `WaysScreenTest` checks it. `Ui` holds the
+    palette, dark or light (`Ui.theme`, the "look" setting; a TV and the picture screens are always dark).
+    `GalleryUxTest` checks both on an emulator of each kind.
 - `android/app/src/androidTest/`: on-device tests; `MirrorStartTest` plays the sender over localhost.
 - `tools/testsend.py`: a test sender (ffmpeg's test pattern) for checking a receiver by hand.
 

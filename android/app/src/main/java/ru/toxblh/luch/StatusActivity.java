@@ -14,10 +14,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.GestureDetector;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -54,10 +52,18 @@ public class StatusActivity extends Activity {
     private boolean backOn;
     /** 0 receive, 1 send. */
     private int tab;
-    /** The settings page (the gear), a phone's: groups of rows instead of one list under the receiver. */
-    private boolean settingsOpen;
+    /**
+     * A phone's (and a tablet's) home: three pages under a bar of three, the TVs around first (the phone is mostly a
+     * sender), then its photos and videos, then the settings, where the phone as a receiver is too.
+     */
+    private static final int PAGE_TVS = 0, PAGE_GALLERY = 1, PAGE_SETTINGS = 2;
+    private int page;
+    private ScrollView scroll;
+    private FrameLayout pageArea;
+    private LinearLayout navBar;
+    private GalleryPane gallery;
+    private boolean started, browsing;
     private boolean receivingNow, sendingNow;
-    private GestureDetector swipe;
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
     private final Luch.Listener listener = () -> runOnUiThread(this::render);
@@ -67,9 +73,9 @@ public class StatusActivity extends Activity {
     /** On a TV the text is a fifth larger: it is read from the sofa. */
     @Override
     protected void attachBaseContext(Context base) {
-        // not Ui.isTv(base): the context is not attached yet and its system services fail on some Android versions
-        int type = base.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK;
-        if (type == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
+        // DeviceClass reads the configuration and the package manager, not a system service: the context is not
+        // attached yet, and system services fail then on some Android versions
+        if (DeviceClass.tv(base)) {
             android.content.res.Configuration c = new android.content.res.Configuration(base.getResources().getConfiguration());
             c.fontScale = 1.1f;
             base = base.createConfigurationContext(c);
@@ -80,19 +86,22 @@ public class StatusActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("settings", settingsOpen);
+        out.putInt("page", page);
+        if (gallery != null) gallery.save(out);
     }
 
     @Override
     protected void onCreate(Bundle state) {
+        Ui.theme(this, false);
+        setTheme(Ui.windowTheme());
         super.onCreate(state);
         tvMode = Ui.isTv(this);
-        // Made again after a language choice (or a rotation): stay on the settings page if it was open.
-        settingsOpen = state != null && state.getBoolean("settings", false);
+        // Made again after a language choice (or a rotation): stay on the page that was open.
+        page = state != null ? state.getInt("page", PAGE_TVS)
+                : getSharedPreferences("luch", MODE_PRIVATE).getInt("phone_page", PAGE_TVS);
         if (Luch.enabled(this)) LuchService.start(this);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.BG);
-        ScrollView scroll = new ScrollView(this);
+        Ui.bars(this, Ui.BG);
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
         scroll.setFillViewport(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -105,22 +114,34 @@ public class StatusActivity extends Activity {
         else content.setPadding(pad, dp(20), pad, dp(20));
         root = content;
         outer.addView(content, new FrameLayout.LayoutParams(tvMode ? ViewGroup.LayoutParams.MATCH_PARENT
-                : Math.min(dp(wide() ? 1040 : 560), getResources().getDisplayMetrics().widthPixels),
+                : Math.min(dp(640), getResources().getDisplayMetrics().widthPixels),
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
-        scroll.addView(outer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        setContentView(scroll);
+        // A TV's screen is the size of the screen: the receiver's card always whole in the middle of the left half, the
+        // panel on the right scrolling by itself as the remote's focus goes down it. A phone's pages scroll.
+        View top;
+        if (tvMode) {
+            outer.setBackgroundColor(Ui.BG);
+            top = outer;
+        } else {
+            scroll.addView(outer, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            top = phoneShell(state);
+        }
+        setContentView(top);
         // Android 15+ lays the window out under the status and navigation bars (and the cutout): the page keeps clear
         // of them, its background showing through.
         if (Build.VERSION.SDK_INT >= 35) {
-            scroll.setClipToPadding(false);
-            scroll.setOnApplyWindowInsetsListener((v, in) -> {
+            View inset = tvMode ? outer : ((ViewGroup) top).getChildAt(0);
+            ((ViewGroup) inset).setClipToPadding(false);
+            inset.setOnApplyWindowInsetsListener((v, in) -> {
                 android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars()
                         | android.view.WindowInsets.Type.displayCutout());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                 return in;
             });
         }
+        // the store screenshots' TVs, in the gallery's list too
+        if (getIntent().getBooleanExtra("demo", false)) for (Luch.Receiver r : DEMO_TVS) Luch.receiver(r.id, r);
         scroll.post(() -> openLink(getIntent()));
         // A sender's offer to open the screen comes as a notification (Android 13+ asks once).
         if (Build.VERSION.SDK_INT >= 33
@@ -155,6 +176,7 @@ public class StatusActivity extends Activity {
         for (Luch.Receiver r : Luch.receivers()) if (host.equals(r.address)) known = r;
         final Luch.Receiver target = known != null ? known : new Luch.Receiver(host, name, "", host, port, "");
         tab = 1;
+        page = PAGE_TVS;
         render();
         new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.link_title, target.name))
@@ -170,8 +192,14 @@ public class StatusActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.theme(this, false);
         inFront = true;
         Luch.addListener(listener);
+        // A phone whose receiver is off keeps no list of TVs: it looks for them while its home is in front.
+        if (!tvMode && !Luch.enabled(this) && !browsing) {
+            ReceiverBrowse.hold(this);
+            browsing = true;
+        }
         render();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
@@ -180,6 +208,26 @@ public class StatusActivity extends Activity {
             updateAfterAllow = false;
             installUpdate();
         }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        if (gallery != null && page == PAGE_GALLERY) gallery.start();
+    }
+
+    @Override
+    protected void onStop() {
+        started = false;
+        if (gallery != null) gallery.stop();
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (gallery != null) gallery.destroy();
+        super.onDestroy();
     }
 
     /**
@@ -202,6 +250,10 @@ public class StatusActivity extends Activity {
     @Override
     protected void onPause() {
         inFront = false;
+        if (browsing) {
+            ReceiverBrowse.release(true);
+            browsing = false;
+        }
         updateAnswer = null;
         Luch.removeListener(listener);
         for (android.animation.Animator a : pulses) a.pause();
@@ -227,22 +279,20 @@ public class StatusActivity extends Activity {
         pairFocus = null;
         root.removeAllViews();
         content = root;
-        if (settingsOpen && !tvMode) {
-            pairCard();   // a request is answered here too, not hidden behind the settings
-            settingsPage(enabled);
-            updateButton(demo);
+        if (!tvMode) {
+            renderPhone(demo, name, connected, nearby, live, enabled);
+            rings(root);
             restoreFocus(focusAt);
             syncBack();
             return;
         }
-        if (!tvMode) header();
         pairCard();
         boolean sending = Sender.active();
         if (live != null) tab = 0;
         else if (sending) tab = 1;
         receivingNow = live != null;
         sendingNow = sending;
-        if (tvMode) tvTop(name); else tabs(live != null, sending);
+        tvTop(name);
         wide = wide();
         if (wide) {
             LinearLayout body = new LinearLayout(this);
@@ -252,7 +302,15 @@ public class StatusActivity extends Activity {
             right.setOrientation(LinearLayout.VERTICAL);
             right.setPadding(dp(tvMode ? 14 : 20), 0, 0, 0);
             body.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-            body.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            ScrollView panel = new ScrollView(this);
+            panel.setFillViewport(true);
+            panel.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            panel.setVerticalScrollBarEnabled(false);
+            panel.setFocusable(false);   // the first press of the remote goes to a row, not to the scroll view
+            panel.setClipToPadding(false);
+            panel.addView(right, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            body.addView(panel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
             if (tvMode) bp.topMargin = dp(24);
             root.addView(body, bp);
@@ -313,6 +371,9 @@ public class StatusActivity extends Activity {
             // The request's card is the first thing on the screen: all of it in view, its name and code too.
             if (ask != null && root.getParent() != null && root.getParent().getParent() instanceof ScrollView) {
                 ((ScrollView) root.getParent().getParent()).scrollTo(0, 0);
+            }
+            if (ask != null && right != null && right.getParent() instanceof ScrollView) {
+                ((ScrollView) right.getParent()).scrollTo(0, 0);
             }
             if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
         });
@@ -384,24 +445,7 @@ public class StatusActivity extends Activity {
 
     // ---- the two modes: receive and send ---------------------------------------------------------------------
 
-    /** A segmented control under the header; the mode that cannot be entered now says why. */
-    private void tabs(boolean receiving, boolean sending) {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setBackground(Ui.round(this, Color.TRANSPARENT, 24, Ui.OUTLINE));
-        bar.setPadding(dp(1), dp(1), dp(1), dp(1));
-        String[] names = {getString(R.string.tab_receive), getString(R.string.tab_send)};
-        for (int i = 0; i < 2; i++) {
-            final int mode = i;
-            TextView t = Ui.text(this, names[i], 16, tab == i ? Ui.TEXT : Ui.MUTED, tab == i);
-            t.setGravity(Gravity.CENTER);
-            if (tab == i) t.setBackground(Ui.round(this, Ui.TILE, 23, 0));
-            t.setOnClickListener(v -> switchTab(mode));
-            bar.addView(t, new LinearLayout.LayoutParams(0, dp(46), 1));
-        }
-        content.addView(bar, Ui.below(this, 16));
-    }
-
-    /** Opens a mode, or says why it cannot be entered now; the tabs and the swipe both come here. */
+    /** Opens a mode on a TV, or says why it cannot be entered now. */
     private void switchTab(int mode) {
         if (mode == tab) return;
         if (mode == 1 && receivingNow) {
@@ -412,26 +456,6 @@ public class StatusActivity extends Activity {
             tab = mode;
             render();
         }
-    }
-
-    /** A swipe to the left opens the send tab, to the right the receive tab. Mostly horizontal and long enough, so scrolling is left alone. */
-    @Override
-    public boolean dispatchTouchEvent(MotionEvent e) {
-        if (swipe == null) {
-            final int far = dp(80);
-            swipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
-                @Override
-                public boolean onFling(MotionEvent a, MotionEvent b, float vx, float vy) {
-                    if (a == null || b == null) return false;
-                    float dx = b.getX() - a.getX(), dy = b.getY() - a.getY();
-                    if (Math.abs(dx) < far || Math.abs(dx) < 2 * Math.abs(dy) || Math.abs(vx) < 600) return false;
-                    switchTab(dx < 0 ? 1 : 0);
-                    return true;
-                }
-            });
-        }
-        swipe.onTouchEvent(e);
-        return super.dispatchTouchEvent(e);
     }
 
     private void sendContent(boolean sending, boolean receiving) {
@@ -526,22 +550,7 @@ public class StatusActivity extends Activity {
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(16), 0, 0, 0);
             col.addView(Ui.text(this, r.name, 18, Ui.TEXT, false));
-            // How it is reached and what that can do (Ways), and every way to it with what each is for.
-            List<Ways.Way> ways = Ways.forReceiver(r);
-            col.addView(WayViews.line(this, Ways.chosen(ways, pickedWay(r.id)), true, r.address));
-            TextView other = Ui.text(this, getString(R.string.ways_other_ways), 14, Ui.AMBER, false);
-            other.setPadding(0, dp(6), 0, 0);
-            View.OnClickListener explain = v -> WayViews.choose(this, r.name, ways, pickedWay(r.id), w -> {
-                getSharedPreferences("luch", MODE_PRIVATE).edit().putString("way_" + r.id, w.key).apply();
-                render();
-            });
-            other.setFocusable(true);
-            other.setOnClickListener(explain);
-            col.addView(other);
-            row.setOnLongClickListener(v -> {
-                explain.onClick(v);
-                return true;
-            });
+            addWays(row, col, r, r.address);
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             TextView go = Ui.text(this, getString(R.string.show_btn), 15, receiving ? Ui.MUTED : Ui.ON_AMBER, true);
             go.setBackground(Ui.round(this, receiving ? Ui.CARD_HIGH : Ui.AMBER, 20, 0));
@@ -565,6 +574,13 @@ public class StatusActivity extends Activity {
         TextView vh = Ui.label(this, getString(R.string.video_label));
         vh.setPadding(dp(8), dp(22), 0, dp(10));
         content.addView(vh);
+        content.addView(codecChips(), Ui.below(this, 0));
+        spacer();
+        content.addView(senderOptions(), Ui.below(this, 20));
+    }
+
+    /** The codec the screen is sent in: automatic, or one of those this phone can encode. */
+    private View codecChips() {
         LinearLayout chips = new LinearLayout(this);
         // AV1 only on a phone with a hardware AV1 encoder (Sender.encoderFor)
         boolean av1 = Sender.canSendAv1();
@@ -586,8 +602,11 @@ public class StatusActivity extends Activity {
             lp.setMargins(i == 0 ? 0 : dp(4), 0, i == keys.length - 1 ? 0 : dp(4), 0);
             chips.addView(c, lp);
         }
-        content.addView(chips, Ui.below(this, 0));
-        spacer();
+        return chips;
+    }
+
+    /** Whether this phone's sound goes with its screen, and whether the TV shows how hot the phone is. */
+    private View senderOptions() {
         // The sender's two switches in one card: two cards did not fit a TV's panel.
         LinearLayout options = new LinearLayout(this);
         options.setOrientation(LinearLayout.VERTICAL);
@@ -613,7 +632,28 @@ public class StatusActivity extends Activity {
         watch.addView(optionSwitch(Sender.watchDevice(this), on -> getSharedPreferences("luch", MODE_PRIVATE).edit()
                 .putBoolean(Sender.WATCH_DEVICE, on).apply()));
         options.addView(watch);
-        content.addView(options, Ui.below(this, 20));
+        return options;
+    }
+
+    /** A phone's own photos and videos, each shown on a TV in its own quality: the Gallery page. */
+    private View galleryRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        row.setPadding(dp(20), dp(16), dp(20), dp(16));
+        row.addView(Ui.tile(this, R.drawable.ic_gallery, Ui.AMBER_CONTAINER, Ui.AMBER, 48));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), 0, dp(8), 0);
+        col.addView(Ui.text(this, getString(R.string.gallery_title), 18, Ui.TEXT, true));
+        col.addView(Ui.text(this, getString(R.string.gallery_entry_sub), 15, Ui.MUTED, false));
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageView go = new ImageView(this);
+        go.setImageResource(R.drawable.ic_chevron);
+        go.setColorFilter(Ui.MUTED);
+        row.addView(go, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        row.setOnClickListener(v -> showPage(PAGE_GALLERY));
+        return row;
     }
 
     private View optionLine() {
@@ -658,6 +698,28 @@ public class StatusActivity extends Activity {
                 .show());
     }
 
+    /**
+     * Under a TV's name: how it is reached and what that can do (Ways), then "Other ways…" with every way to it and
+     * what each is for; a long press on the row opens the same list.
+     */
+    private void addWays(View row, LinearLayout col, Luch.Receiver r, String extra) {
+        List<Ways.Way> ways = Ways.forReceiver(r);
+        col.addView(WayViews.line(this, Ways.chosen(ways, pickedWay(r.id)), true, extra));
+        TextView other = Ui.text(this, getString(R.string.ways_other_ways), 14, Ui.AMBER, false);
+        other.setPadding(0, dp(6), 0, 0);
+        View.OnClickListener explain = v -> WayViews.choose(this, r.name, ways, pickedWay(r.id), w -> {
+            getSharedPreferences("luch", MODE_PRIVATE).edit().putString("way_" + r.id, w.key).apply();
+            render();
+        });
+        other.setFocusable(true);
+        other.setOnClickListener(explain);
+        col.addView(other);
+        row.setOnLongClickListener(v -> {
+            explain.onClick(v);
+            return true;
+        });
+    }
+
     /** The way picked by hand for a receiver in "Other ways…", or null for the automatic one. */
     private String pickedWay(String id) {
         return getSharedPreferences("luch", MODE_PRIVATE).getString("way_" + id, null);
@@ -679,8 +741,7 @@ public class StatusActivity extends Activity {
 
     private Switch optionSwitch(boolean on, Toggle toggle) {
         Switch sw = new Switch(this);
-        sw.setTrackDrawable(getResources().getDrawable(R.drawable.switch_track));
-        sw.setThumbDrawable(getResources().getDrawable(R.drawable.switch_thumb));
+        Ui.skin(sw);
         sw.setChecked(on);
         sw.setOnCheckedChangeListener((b, checked) -> toggle.set(checked));
         return sw;
@@ -709,6 +770,7 @@ public class StatusActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == REQUEST_AUDIO && pending != null) askCapture(); // without it the picture goes alone
         if (request == REQUEST_NEARBY) Nearby.start(this);
+        if (gallery != null) gallery.onRequestPermissionsResult(request);
     }
 
     private void askCapture() {
@@ -728,6 +790,7 @@ public class StatusActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (gallery != null) gallery.onActivityResult(request, result, data);
         if (request != REQUEST_CAPTURE || pending == null) return;
         Luch.Receiver r = pending;
         pending = null;
@@ -833,10 +896,14 @@ public class StatusActivity extends Activity {
 
     /** Back goes one step: from "Send" to "Receive" first, only then out of the app. */
     private boolean backStep() {
-        if (settingsOpen) {
-            settingsOpen = false;
-            render();
-            return true;
+        if (!tvMode) {
+            // a phone: the gallery's full screen view or its selection, then the first page, then out
+            if (page == PAGE_GALLERY && gallery.back()) return true;
+            if (page != PAGE_TVS) {
+                showPage(PAGE_TVS);
+                return true;
+            }
+            return false;
         }
         if (tab == 1 && !sendingNow) {
             switchTab(0);
@@ -857,7 +924,7 @@ public class StatusActivity extends Activity {
     /** Android 13+: the callback exists only while there is a step to go back to, so the system keeps its own exit animation otherwise. */
     private void syncBack() {
         if (Build.VERSION.SDK_INT < 33) return;
-        boolean need = settingsOpen || (tab == 1 && !sendingNow);
+        boolean need = tvMode ? tab == 1 && !sendingNow : page != PAGE_TVS;
         if (need == backOn) return;
         backOn = need;
         if (backCb == null) backCb = () -> backStep();
@@ -877,26 +944,6 @@ public class StatusActivity extends Activity {
         a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
         a.start();
         pulses.add(a);
-    }
-
-    private void header() {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(Ui.tile(this, R.drawable.ic_luch, Ui.TILE, Ui.AMBER, 48));
-        TextView title = Ui.text(this, getString(R.string.app_title), 26, Ui.AMBER, true);
-        title.setPadding(dp(16), 0, 0, 0);
-        row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        ImageButton gear = new ImageButton(this);
-        gear.setImageResource(R.drawable.ic_settings);
-        gear.setColorFilter(Ui.TEXT);
-        gear.setBackground(Ui.round(this, Ui.BUTTON_TONAL, 24, 0));
-        gear.setContentDescription(getString(R.string.settings));
-        gear.setOnClickListener(v -> {
-            settingsOpen = true;
-            render();
-        });
-        row.addView(gear, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        content.addView(row, Ui.below(this, 0));
     }
 
     private void statusLine(String label, String right) {
@@ -1249,34 +1296,49 @@ public class StatusActivity extends Activity {
         return card;
     }
 
-    /** The gear: back arrow and title, then the groups General, Security, Updates, Diagnostics. */
-    private void settingsPage(boolean enabled) {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        ImageButton back = new ImageButton(this);
-        back.setImageResource(R.drawable.ic_back);
-        back.setColorFilter(Ui.TEXT);
-        back.setBackground(Ui.round(this, Ui.BUTTON_TONAL, 24, 0));
-        back.setContentDescription(getString(R.string.rename_cancel));
-        back.setOnClickListener(v -> backStep());
-        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView title = Ui.text(this, getString(R.string.settings), 26, Ui.AMBER, true);
-        title.setPadding(dp(16), 0, 0, 0);
-        bar.addView(title);
-        content.addView(bar, Ui.below(this, 0));
+    /**
+     * A phone's Settings page: General (name, language, look), Showing this screen (codec, sound), This phone as a
+     * screen (the receiver: ready or off, its code, the senders around), Security, Updates, Diagnostics.
+     */
+    private void settingsPage(boolean enabled, String name, String address, List<Luch.Peer> nearby, boolean demo) {
+        pageTitle(getString(R.string.settings));
 
         Gate gate = ControlServer.gate(this);
         List<View> general = new ArrayList<>();
-        general.add(valueRow(getString(R.string.rename_title), Luch.name(this), v -> renameDialog()));
+        general.add(valueRow(getString(R.string.rename_title), name, v -> renameDialog()));
         general.add(languageRow());
-        general.add(soundFormatRow());
-        general.add(switchRow(getString(R.string.setting_background), enabled, (b, on) -> {
+        general.add(lookRow());
+        group(getString(R.string.group_general), general.toArray(new View[0]));
+
+        TextView send = Ui.label(this, getString(R.string.group_send));
+        send.setPadding(dp(8), dp(22), 0, dp(10));
+        content.addView(send);
+        content.addView(codecChips(), Ui.below(this, 0));
+        content.addView(senderOptions(), Ui.below(this, 10));
+
+        // The phone as a receiver: what a TV is first of all, on a phone one group among the settings.
+        TextView recv = Ui.label(this, getString(R.string.group_receive));
+        recv.setPadding(dp(8), dp(22), 0, dp(0));
+        content.addView(recv);
+        readyCard(name, address, enabled, false);
+        LinearLayout switches = new LinearLayout(this);
+        switches.setOrientation(LinearLayout.VERTICAL);
+        switches.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        switches.addView(switchRow(getString(R.string.setting_background), enabled, (b, on) -> {
             Luch.setEnabled(this, on);
             render();
         }));
-        general.add(switchRow(getString(R.string.setting_offer), Luch.offerNotification(this),
+        switches.addView(divider());
+        switches.addView(switchRow(getString(R.string.setting_offer), Luch.offerNotification(this),
                 (b, on) -> Luch.setOfferNotification(this, on)));
-        group(getString(R.string.group_general), general.toArray(new View[0]));
+        // What this phone, as a receiver, tells senders about its sound: a receiver's setting, so it is here.
+        switches.addView(divider());
+        switches.addView(soundFormatRow());
+        content.addView(switches, Ui.below(this, 10));
+        if (enabled) {
+            nearbyList(nearby, false, name);
+            findMe();
+        }
 
         List<View> security = new ArrayList<>();
         security.add(switchRow(getString(R.string.setting_guest), gate.guest(), (b, on) -> gate.setGuest(on)));
@@ -1487,8 +1549,7 @@ public class StatusActivity extends Activity {
         row.setPadding(dp(20), dp(14), dp(20), dp(14));
         row.addView(Ui.text(this, label, 17, Ui.TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         Switch sw = new Switch(this);
-        sw.setTrackDrawable(getResources().getDrawable(R.drawable.switch_track));
-        sw.setThumbDrawable(getResources().getDrawable(R.drawable.switch_thumb));
+        Ui.skin(sw);
         sw.setChecked(on);
         sw.setOnCheckedChangeListener(l);
         row.addView(sw);
@@ -1616,6 +1677,280 @@ public class StatusActivity extends Activity {
             }
         }
         return "?";
+    }
+
+    // ---- a phone's home ----
+
+    /**
+     * The phone's frame: the page (a scrolling one, or the gallery) with the bar of pages under it, or on a tablet a
+     * rail of them on its left; the gallery's full screen view over all of it.
+     */
+    private View phoneShell(Bundle state) {
+        gallery = new GalleryPane(this, new GalleryPane.Host() {
+            @Override
+            public void fullScreen(boolean on) {
+                navBar.setVisibility(on ? View.GONE : View.VISIBLE);
+                Ui.bars(StatusActivity.this, on ? Color.BLACK : Ui.BG);
+            }
+
+            @Override
+            public View.OnClickListener close() {
+                return null;
+            }
+        });
+        gallery.restore(state);
+        pageArea = new FrameLayout(this);
+        pageArea.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        pageArea.addView(gallery.view(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        boolean rail = Ui.kind(this) == 1;
+        navBar = new LinearLayout(this);
+        navBar.setOrientation(rail ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        navBar.setBackgroundColor(Ui.CARD);
+        LinearLayout frame = new LinearLayout(this);
+        frame.setOrientation(rail ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        frame.setBackgroundColor(Ui.BG);
+        if (rail) {
+            navBar.setGravity(Gravity.CENTER_HORIZONTAL);
+            navBar.setPadding(0, dp(20), 0, 0);
+            frame.addView(navBar, new LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.MATCH_PARENT));
+            frame.addView(pageArea, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        } else {
+            frame.addView(pageArea, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+            frame.addView(navBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(80)));
+        }
+        FrameLayout shell = new FrameLayout(this);
+        shell.addView(frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        shell.addView(gallery.overlay(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return shell;
+    }
+
+    /** The bar of pages: an icon in a pill that fills for the page open, and its name under it. */
+    private void nav() {
+        navBar.removeAllViews();
+        boolean rail = navBar.getOrientation() == LinearLayout.VERTICAL;
+        int[] icons = {R.drawable.ic_tv, R.drawable.ic_gallery, R.drawable.ic_settings};
+        String[] names = {getString(R.string.nav_tvs), getString(R.string.nav_gallery), getString(R.string.settings)};
+        for (int i = 0; i < 3; i++) {
+            final int to = i;
+            boolean on = page == i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(icons[i]);
+            icon.setColorFilter(on ? Ui.AMBER : Ui.MUTED);
+            icon.setBackground(on ? Ui.round(this, Ui.AMBER_CONTAINER, 16, 0) : null);
+            icon.setPadding(dp(20), dp(4), dp(20), dp(4));
+            item.addView(icon, new LinearLayout.LayoutParams(dp(64), dp(32)));
+            TextView label = Ui.text(this, names[i], 12, on ? Ui.TEXT : Ui.MUTED, on);
+            label.setPadding(0, dp(4), 0, 0);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            item.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            item.setContentDescription(names[i]);
+            item.setSelected(on);
+            item.setOnClickListener(v -> showPage(to));
+            item.setBackground(Ui.round(this, Color.TRANSPARENT, 16, 0));
+            navBar.addView(item, rail ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76))
+                    : new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        }
+    }
+
+    /** Opens page {@code to} of a phone's home (remembered for the next start); the same page again goes to its top. */
+    private void showPage(int to) {
+        if (to == page) {
+            scroll.smoothScrollTo(0, 0);
+            return;
+        }
+        page = to;
+        getSharedPreferences("luch", MODE_PRIVATE).edit().putInt("phone_page", to).apply();
+        scroll.scrollTo(0, 0);
+        render();
+    }
+
+    /** A phone's page: the gallery, the TVs around, or the settings; a picture coming in takes the first. */
+    private void renderPhone(boolean demo, String name, List<Luch.Peer> connected, List<Luch.Peer> nearby,
+            MirrorSession.Live live, boolean enabled) {
+        wide = false;
+        boolean asked = PairPrompt.current != null && !PairPrompt.current.overApps() && !demo;
+        if (live != null || asked) page = page == PAGE_GALLERY ? PAGE_TVS : page;   // the request's card, not the grid
+        receivingNow = live != null;
+        sendingNow = Sender.active();
+        nav();
+        boolean grid = page == PAGE_GALLERY;
+        scroll.setVisibility(grid ? View.GONE : View.VISIBLE);
+        gallery.view().setVisibility(grid ? View.VISIBLE : View.GONE);
+        if (grid) {
+            if (started) gallery.start();
+            return;
+        }
+        gallery.stop();
+        pairCard();
+        if (page == PAGE_SETTINGS) {
+            settingsPage(enabled, name, demo ? "192.168.1.50" : address(), nearby, demo);
+            updateButton(demo);
+            return;
+        }
+        if (live != null) {
+            pageTitle(getString(R.string.app_title));
+            statusLine(getString(R.string.state_live), Ui.clock(live.sinceMs));
+            Luch.Peer from = connected.isEmpty() ? null : connected.get(0);
+            content.addView(Ui.flowCard(this, from, live, false, name), Ui.below(this, 0));
+            content.addView(Ui.stats(this, live), Ui.below(this, 6));
+            content.addView(Ui.button(this, getString(R.string.action_stop), true, R.drawable.ic_stop, v -> {
+                MirrorSession s = MirrorSession.current;
+                if (s != null) s.stopByReceiver(MirrorSession.BY_BACK);
+            }), pill(16));
+            content.addView(Ui.button(this, getString(R.string.action_open), false, R.drawable.ic_fullscreen,
+                    v -> startActivity(new Intent(this, MirrorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))), pill(12));
+            return;
+        }
+        tvsPage(demo);
+        updateButton(demo);
+    }
+
+    /** A page's name, large, where a phone's thumb does not need to reach. */
+    private void pageTitle(String title) {
+        TextView t = Ui.text(this, title, 30, Ui.TEXT, true);
+        t.setPadding(dp(4), dp(8), 0, dp(4));
+        content.addView(t, Ui.below(this, 0));
+    }
+
+    private static final Luch.Receiver[] DEMO_TVS = {
+            new Luch.Receiver("demo-tv", DEMO_TV, "", "192.168.1.50", Luch.PORT, "hevc"),
+            new Luch.Receiver("demo-projector", "Bedroom projector", "", "192.168.1.51", Luch.PORT, "hevc")};
+
+    /**
+     * The TVs page: what this phone shows now (its screen, or the gallery's photos and videos) with Stop, then the
+     * TVs around, each with "Show screen" and its photos, then the way into the gallery.
+     */
+    private void tvsPage(boolean demo) {
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(Ui.tile(this, R.drawable.ic_luch, Ui.TILE, Ui.AMBER, 44));
+        TextView title = Ui.text(this, getString(R.string.app_title), 30, Ui.TEXT, true);
+        title.setPadding(dp(14), 0, 0, 0);
+        head.addView(title);
+        content.addView(head, Ui.below(this, 4));
+        if (sendingNow) {
+            sendContent(true, false);
+            return;
+        }
+        CastService.Now n = CastService.now();
+        if (n != null) content.addView(castCard(n), Ui.below(this, 20));
+        TextView label = Ui.label(this, getString(R.string.nav_tvs_nearby));
+        label.setPadding(dp(8), dp(24), 0, dp(10));
+        content.addView(label);
+        List<Luch.Receiver> list = new ArrayList<>(Luch.receivers());
+        if (demo) list = java.util.Arrays.asList(DEMO_TVS);
+        list = ReceiverChoice.order(list, getSharedPreferences("luch", MODE_PRIVATE).getString("share_last", null));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        if (list.isEmpty()) {
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+            card.setPadding(dp(24), dp(28), dp(24), dp(28));
+            card.addView(Ui.tile(this, R.drawable.ic_tv, Ui.TILE, Ui.MUTED, 56));
+            TextView none = Ui.text(this, getString(R.string.no_receivers), 18, Ui.TEXT, true);
+            none.setGravity(Gravity.CENTER);
+            none.setPadding(0, dp(14), 0, dp(6));
+            card.addView(none);
+            TextView hint = Ui.text(this, getString(R.string.tvs_empty_hint), 15, Ui.MUTED, false);
+            hint.setGravity(Gravity.CENTER);
+            card.addView(hint);
+        }
+        for (int i = 0; i < list.size(); i++) {
+            if (i > 0) card.addView(divider());
+            card.addView(tvRow(list.get(i), n));
+        }
+        content.addView(card, Ui.below(this, 0));
+        content.addView(galleryRow(), Ui.below(this, 16));
+    }
+
+    /** One TV: its name and address, its photos (the gallery, on it), and its screen button. */
+    private View tvRow(Luch.Receiver r, CastService.Now n) {
+        boolean showing = n != null && r.id.equals(n.receiverId);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(14), dp(12), dp(14));
+        row.addView(Ui.tile(this, Ui.receiverIcon(r.name), showing ? Ui.AMBER_CONTAINER : Ui.TILE, showing ? Ui.AMBER : Ui.TEXT, 48));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), 0, dp(8), 0);
+        TextView nm = Ui.text(this, r.name, 17, Ui.TEXT, true);
+        nm.setSingleLine(true);
+        nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(nm);
+        if (showing) col.addView(Ui.text(this, getString(R.string.tv_showing), 14, Ui.AMBER, false));
+        addWays(row, col, r, showing ? null : r.address);
+        row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageButton photos = new ImageButton(this);
+        photos.setImageResource(R.drawable.ic_gallery);
+        photos.setColorFilter(Ui.TEXT);
+        photos.setBackground(Ui.round(this, Ui.BUTTON_TONAL, 20, 0));
+        photos.setContentDescription(getString(R.string.tv_photos, r.name));
+        photos.setOnClickListener(v -> {
+            getSharedPreferences("luch", MODE_PRIVATE).edit().putString("share_last", r.id).apply();
+            showPage(PAGE_GALLERY);
+        });
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(44), dp(40));
+        pp.rightMargin = dp(8);
+        row.addView(photos, pp);
+        TextView go = Ui.text(this, getString(R.string.tv_show_screen), 14, receivingNow ? Ui.MUTED : Ui.ON_AMBER, true);
+        go.setGravity(Gravity.CENTER);
+        go.setBackground(Ui.round(this, receivingNow ? Ui.CARD_HIGH : Ui.AMBER, 20, 0));
+        go.setPadding(dp(14), 0, dp(14), 0);
+        go.setOnClickListener(v -> {
+            if (receivingNow) Toast.makeText(this, R.string.busy_receiving, Toast.LENGTH_SHORT).show();
+            else if (!getIntent().getBooleanExtra("demo", false)) startSend(r);
+        });
+        row.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        return row;
+    }
+
+    /** The gallery's show going on: on which TV, what is up, Stop; a tap opens the gallery on it. */
+    private View castCard(CastService.Now n) {
+        LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setBackground(Ui.round(this, Ui.AMBER_CONTAINER, 28, 0));
+        card.setPadding(dp(16), dp(14), dp(12), dp(14));
+        card.addView(Ui.tile(this, R.drawable.ic_cast, Ui.AMBER, Ui.ON_AMBER, 48));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), 0, dp(8), 0);
+        col.addView(Ui.text(this, getString(R.string.cast_notification, n.tv), 17, Ui.TEXT, true));
+        String what = n.status != null ? n.status : n.kind == SharePlan.Kind.MEDIA ? getString(R.string.tv_video)
+                : getString(R.string.tv_photos_on);
+        col.addView(Ui.text(this, what, 14, Ui.MUTED, false));
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button stop = Ui.button(this, getString(R.string.action_stop), true, R.drawable.ic_stop, v -> CastService.cancel());
+        stop.setTextSize(15);
+        stop.setPadding(dp(14), 0, dp(16), 0);
+        card.addView(stop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        card.setOnClickListener(v -> showPage(PAGE_GALLERY));
+        return card;
+    }
+
+    /** Dark, light, or as the system says (Ui.light); the screen is made again in it. */
+    private View lookRow() {
+        String[] keys = {Ui.LOOK_SYSTEM, Ui.LOOK_DARK, Ui.LOOK_LIGHT};
+        String[] names = {getString(R.string.look_system), getString(R.string.look_dark), getString(R.string.look_light)};
+        String now = getSharedPreferences("luch", MODE_PRIVATE).getString(Ui.LOOK, Ui.LOOK_SYSTEM);
+        int checked = 0;
+        for (int i = 0; i < keys.length; i++) if (keys[i].equals(now)) checked = i;
+        final int was = checked;
+        return valueRow(getString(R.string.setting_look), names[checked], v -> new android.app.AlertDialog.Builder(this,
+                Compat.alertTheme())
+                .setTitle(R.string.setting_look)
+                .setSingleChoiceItems(names, was, (d, which) -> {
+                    d.dismiss();
+                    if (which == was) return;
+                    getSharedPreferences("luch", MODE_PRIVATE).edit().putString(Ui.LOOK, keys[which]).apply();
+                    recreate();
+                })
+                .show());
     }
 
     private int dp(int v) {

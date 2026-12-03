@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- The ways to a TV and the badges of what it can do, from luch-linux assets/transports/ways.json (GPL-3.0-or-later).
-     All of them are kept (some are for the computers' apps). Change them there and copy here; WaysTest checks that every way has its words in both languages. -->
+     All of them are kept (some are for the computers' apps). Change them there and copy here; WaysTest checks that every way has its words in every language (en, ru, it). -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
     <string name="way_luch_name">Луч</string>
     <string name="way_luch_line">Луч на ТВ: самая малая задержка (~20–40 мс), работает всё</string>

@@ -70,6 +70,25 @@ public class SharePlanTest {
         assertEquals(50, p.skipped);
     }
 
+    /** The gallery's tap: the photo tapped is up first, given as an index of what was shared (videos left out). */
+    @Test
+    public void theGallerysPhotoIsUpFirst() throws Exception {
+        SharePlan p = files(f("image/jpeg", "a.jpg"), f("video/mp4", "b.mp4"), f("image/jpeg", "c.jpg"),
+                f("image/jpeg", "d.jpg")).at(2, true);
+        assertEquals(1, p.index);
+        assertFalse(p.paused);   // only a video waits
+        assertEquals(1, p.message(links(3)).getInt("index"));
+        assertEquals(0, files(f("image/jpeg", "a.jpg")).at(5, false).index);
+    }
+
+    @Test
+    public void aVideoPagedOntoIsSentPaused() throws Exception {
+        SharePlan p = files(f("video/mp4", "Holiday.mp4")).at(0, true);
+        assertTrue(p.paused);
+        assertTrue(p.message(links(1)).getBoolean("paused"));
+        assertFalse(files(f("video/mp4", "Holiday.mp4")).message(links(1)).has("paused"));
+    }
+
     @Test
     public void aVideoIsServedFromThePhone() throws Exception {
         SharePlan p = files(f("video/mp4", "Holiday.mp4"));

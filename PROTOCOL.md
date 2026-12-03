@@ -425,6 +425,7 @@ A sender shows pictures full screen, one at a time, in a list the person can go 
 sender   → {"t":"photo","index":0,"items":[{"url":"http://<sender>:<port>/<token>/0","mime":"image/jpeg","name":"IMG_1.jpg"}, ...]}
 receiver → {"t":"photo_ready"}            or {"t":"error","code":"photo_failed"|"busy","detail":"..."}
 either   → {"t":"photo_index","index":n}  the receiver after every turn, the sender to turn to another photo
+either   → {"t":"photo_view","index":n,"zoom":z,"cx":x,"cy":y}   how far into photo n the TV looks
 either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back" when the person leaves
 ```
 
@@ -436,6 +437,21 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   shows which one is up from the receiver's. An older receiver answers it `unknown`; a sender then sends the whole
   `photo` again with the new `index` (and takes the `stop` with `reason` `replaced` that the receiver sends to the
   same connection for the old list as part of it).
+- `photo_view` zooms: `zoom` 1 is the whole photo fitted on the screen (at most 8), `cx`, `cy` the centre of what is
+  seen as fractions (0 to 1) of the upright photo's width and height, so both ends mean the same part whatever their
+  screens. The receiver says it after each change made with its remote (OK goes to 2×, 4×, then back to 1; the
+  arrows move a third of the screen while zoomed, and turn photos only at 1; Back first goes back to 1); the sender
+  sends it as the person pinches and drags, as often as the connection takes, the last one always. Neither says the
+  other's back. Each keeps the view inside the photo and ignores one whose `index` is not the photo up; a turn
+  starts the next photo at 1. The receiver draws the part seen from the original file at the screen's sharpness
+  (Android: BitmapRegionDecoder), not from a picture decoded whole. An older receiver answers `unknown`, and the
+  sender stops sending it.
+- `image_types` (welcome, optional): the picture formats this receiver decodes, as MIME types, for example
+  `["image/jpeg","image/png","image/webp","image/gif","image/bmp","image/heif","image/avif"]`. JPEG, PNG, WebP, GIF
+  and BMP are always there; `image/heif` (HEIC included) and `image/avif` only when the receiver's own decoder read a
+  sample of each (Android: HEIF from 9, AVIF from 12 on some devices, later on others). A sender sends a photo whose
+  type is listed as the original file, and a JPEG made from it (upright, `"mime":"image/jpeg"`) when it is not; a
+  receiver without the field gets originals, as before. `image/heic` counts as `image/heif`.
 - A new `photo` replaces the list. The receiver shows each picture fitted on black, rotated by its EXIF orientation,
   down-scaled to what the screen can use; left and right on the remote (or a swipe) go to the neighbour, Back leaves.
 - Something already on the screen (a mirroring session, photos, a video, a document): see "Who may take the screen"
@@ -1003,6 +1019,7 @@ when there is no result yet, but only while nothing plays (a video would lose it
 `{"t":"bench_result", ...same fields...}` to every connected sender. `{"t":"bench"}` measures now (answered with
 `bench_result`, or `{"t":"error","code":"busy","for":"bench"}` during a session).
 
+- `image_types`: the picture formats `photo` shows here, each checked with a sample (section 4a).
 - `sdk`: the Android API level (21 = Android 5.0 ... 34 = Android 14).
 - `limits`: `{"audio_latency_ms":N, "limits":[...]}`, what works worse here than on Android 8.0+, for the sender to
   show and to pick modes by. `audio_latency_ms` here is how long the sound will trail the picture (about 20 on Android 7+), what

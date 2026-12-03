@@ -61,6 +61,24 @@ final class ReceiverBrowse {
         ownId = Luch.id(context);
     }
 
+    private static ReceiverBrowse shared;
+    private static int holders;
+
+    /**
+     * One look shared by the screens that need the list at once (the phone's home, the share screen over it): the
+     * first starts it, the last to let go stops it, so one screen's {@code forget} does not empty another's list.
+     */
+    static synchronized void hold(Context context) {
+        if (holders++ == 0) shared = start(context.getApplicationContext());
+    }
+
+    /** Lets go of {@link #hold}; the last one stops the look ({@code forget}: see {@link #stop}). */
+    static synchronized void release(boolean forget) {
+        if (holders == 0 || --holders > 0) return;
+        shared.stop(forget);
+        shared = null;
+    }
+
     static ReceiverBrowse start(Context context) {
         ReceiverBrowse b = new ReceiverBrowse(context);
         b.nsd.discoverServices(Luch.TYPE_RECEIVER, NsdManager.PROTOCOL_DNS_SD, b.listener);

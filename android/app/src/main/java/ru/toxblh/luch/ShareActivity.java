@@ -21,7 +21,8 @@ import java.util.List;
  * the receiver cannot draw, is opened here while this screen is shown there. "Luch: show this screen" asks where and
  * shows the screen (Android lets the person pick one app, so a gallery can be paged through on the phone while the
  * receiver follows). The only receiver around is taken at once; with several, the one used last is on top. Opens over
- * the app it was shared from, and stays until the TV shows the thing, so a pairing code can be typed meanwhile.
+ * the app it was shared from, and stays until the TV shows the thing, so a pairing code can be typed meanwhile. Luch's
+ * own gallery starts a show here too (CastService.share), with the photo up first and each file's type and name.
  */
 public class ShareActivity extends Activity implements CastService.Progress {
     @Override
@@ -40,7 +41,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private List<Uri> uris;
     private String text;
     private AlertDialog dialog;
-    private ReceiverBrowse browse;
+    private boolean browsing;
     private boolean picking, mirrored;
     private final Luch.Listener changed = () -> main.post(this::choose);
     private final Runnable giveUp = () -> {
@@ -51,12 +52,13 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
     @Override
     protected void onCreate(Bundle state) {
+        Ui.theme(this, false);   // its dialogs match the phone's dark or light
         super.onCreate(state);
         mirror = getIntent().getComponent() != null && getIntent().getComponent().getClassName().endsWith("ShareMirrorActivity");
         uris = uris(getIntent());
         text = getIntent().getStringExtra(Intent.EXTRA_TEXT);
         if (!mirror) {
-            SharePlan plan = SharePlan.of(CastService.describe(this, uris), text);
+            SharePlan plan = SharePlan.of(CastService.describe(this, uris, getIntent()), text);
             if (plan.kind == SharePlan.Kind.NOTHING) {
                 Toast.makeText(this, CastService.problem(this, plan.problem, ""), Toast.LENGTH_LONG).show();
                 finish();
@@ -78,7 +80,8 @@ public class ShareActivity extends Activity implements CastService.Progress {
         if (Luch.enabled(this)) {
             LuchService.start(this);
         } else {
-            browse = ReceiverBrowse.start(this);
+            ReceiverBrowse.hold(this);
+            browsing = true;
         }
         Luch.addListener(changed);
         main.postDelayed(giveUp, LOOK_MS);
@@ -94,6 +97,14 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         dismiss();
+        // the gallery names the TV picked in it
+        String to = getIntent().getStringExtra(CastService.EXTRA_TO);
+        for (Luch.Receiver r : found) {
+            if (r.id.equals(to)) {
+                go(r);
+                return;
+            }
+        }
         Luch.Receiver only = ReceiverChoice.auto(found);
         if (only != null) {
             go(only);
@@ -158,7 +169,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         CastService.progress = this;
-        CastService.start(this, to, uris, text);
+        CastService.start(this, to, uris, text, getIntent());
         dismiss();
         dialog = progress(getString(R.string.cast_connecting, to.name));
     }
@@ -261,7 +272,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
         Luch.removeListener(changed);
         main.removeCallbacks(giveUp);
         if (CastService.progress == this) CastService.progress = null;
-        if (browse != null) browse.stop(!mirrored);
+        if (browsing) ReceiverBrowse.release(!mirrored);
         dismiss();
         super.onDestroy();
     }

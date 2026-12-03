@@ -31,8 +31,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The phone's send list with two receivers found (a Luch TV and a browser with the web receiver): each row says
- * the way it is reached, and "Other ways…" opens the list of ways. Leaves screenshots in /data/local/tmp
+ * The list of TVs with two receivers found (a Luch TV and a browser with the web receiver), a phone's TVs page or a
+ * TV's "Send" tab: each row says the way it is reached, and "Other ways…" opens the list of ways. Leaves screenshots in /data/local/tmp
  * (ways-row.png, ways-other.png) for a person to look at. No real TV: receivers found on the network are dropped.
  */
 @RunWith(AndroidJUnit4.class)
@@ -59,9 +59,11 @@ public class WaysScreenTest {
         instrumentation.runOnMainSync(() -> {
             try {
                 onlyOurs();
-                Field tab = StatusActivity.class.getDeclaredField("tab");
-                tab.setAccessible(true);
-                tab.setInt(activity, 1);
+                // A TV lists the receivers on its "Send" tab, a phone on its TVs page (the first).
+                boolean tv = DeviceClass.tv(activity);
+                Field at = StatusActivity.class.getDeclaredField(tv ? "tab" : "page");
+                at.setAccessible(true);
+                at.setInt(activity, tv ? 1 : 0);
                 Method render = StatusActivity.class.getDeclaredMethod("render");
                 render.setAccessible(true);
                 render.invoke(activity);
