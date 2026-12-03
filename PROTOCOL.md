@@ -366,7 +366,9 @@ Otherwise (D = 0 in the header, what senders without a group send) the receiver 
 sender's clock from the arrivals (the floor of arrival − pts over the last half minute, whose slope is the two
 clocks' drift), and takes for D the 95th percentile of how late packets came above that floor over the last 10 s
 (packets that come within 0.5 ms of each other, sent together or held together, count once, as late as the latest),
-or the lateness of a packet later than that, held 60 s and then falling 1 ms a second (at most 100 ms), plus its output's own path (at its recent peak), its decoder's lag and a 3 ms margin. D rises at
+or the lateness of a packet later than that, held 60 s and then falling 1 ms a second (at most 100 ms; one run of
+late packets, as a stall lets through, at most 5 ms past the 95th percentile: more only when as late a run comes
+again within a second), plus its output's own path (at its recent peak), its decoder's lag and a 3 ms margin. D rises at
 once when more is needed, by whole pitch periods of the sound just played where it has them (no fade, no step in
 the wave; the regulator takes the remainder), else behind a fade; it falls by gliding 0.5 ms a second once it has
 been 4 ms over the need for 10 s, in one step only if more than 100 ms over. The

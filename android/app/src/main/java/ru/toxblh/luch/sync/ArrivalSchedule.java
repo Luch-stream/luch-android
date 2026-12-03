@@ -12,9 +12,9 @@ import java.util.Arrays;
  * {@code arrival − pts} (the fastest packets of each second) is the way; its slope is the sender's clock against this
  * one (20 to 100 ppm on real crystals), which a fit over the last half minute follows. A packet's lateness is how far
  * it came above that line; packets that come together are one arrival, as late as the latest of them. D is then what
- * 95 % of the last ten seconds' arrivals need to be in time (or more, for a minute, after a packet later than that),
- * plus the output's own path (the track's buffer and what is behind it) and a margin: the same rule as a group's
- * {@code need_ms} (PROTOCOL.md 4k).
+ * 95 % of the last ten seconds' arrivals need to be in time (or more, for a minute, after a packet later than that;
+ * up to 5 ms more after one run of them, as after a stall), plus the output's own path (the track's buffer and what is
+ * behind it) and a margin: the same rule as a group's {@code need_ms} (PROTOCOL.md 4k).
  *
  * <p>D rises at once when more is needed, and half as far again as it had to rise, since jitter that grows tends to
  * grow on: one jump, which the playout takes as whole pitch periods of the sound (Stretch). It falls slowly by itself:
@@ -41,15 +41,28 @@ public final class ArrivalSchedule {
     static final long TOGETHER_US = 500;
     /**
      * What D covers beyond the quantile. RECENT_WORST: the worst lateness of the last half second. LATE_HOLD (as the
-     * Linux, Mac and Windows receivers): a packet later than the quantile raises it to its lateness, held 60 s, then
-     * falling 1 ms a second. QUANTILE_ONLY: nothing.
+     * Mac and Windows receivers): a packet later than the quantile raises it to its lateness, held 60 s, then falling
+     * 1 ms a second; one run of them at most {@link #HOLD_MAX_US} past the quantile. QUANTILE_ONLY: nothing.
      */
     public static final int RECENT_WORST = 0, LATE_HOLD = 1, QUANTILE_ONLY = 2;
     static final long HOLD_US = 60_000_000;
+    /**
+     * The most one late arrival is held past the quantile. What was late once comes again (a sender's timer, its card's
+     * periods), but a stall of the network is for concealment, not up to 100 ms more delay kept for minutes.
+     */
+    static final long HOLD_MAX_US = 5_000, AGAIN_US = 1_000_000;
     static final double HOLD_FALL = 1e-3;
     private int mode = LATE_HOLD;
     private double holdUs;
     private long holdAt = -1;
+    /** The last runs of packets later than the hold's cap: when each ended, its latest; whether the last packet was one. */
+    private final long[] runAt = new long[16], runPeak = new long[16];
+    private int runs;
+    private boolean afterBeyond;
+
+    {
+        Arrays.fill(runAt, Long.MIN_VALUE / 2);
+    }
     /** The quantile in use: QUANTILE, or another for measuring (a debug build's files/audio_quantile). */
     private double quantile = QUANTILE;
     /** Beyond the quantile and the output path: the loop's 2 ms wake-ups and a decoder's own time. */
@@ -134,6 +147,8 @@ public final class ArrivalSchedule {
         lateHead = lateCount = 0;
         holdUs = 0;
         holdAt = -1;
+        Arrays.fill(runAt, Long.MIN_VALUE / 2);
+        afterBeyond = false;
         delayUs = -1;
         glideUs = 0;
         fallSince = lastTick = -1;
@@ -260,12 +275,10 @@ public final class ArrivalSchedule {
     }
 
     private void addLateness(long at, long lateness) {
-        if (mode == LATE_HOLD && lastTick >= 0 && lateness > quantileUs && lateness > holdUs) {
-            holdUs = lateness;
-            holdAt = at;
-        }
         int last = (lateHead - 1 + lateAt.length) % lateAt.length;
-        if (lateCount > 0 && at - lateAt[last] < TOGETHER_US) {
+        boolean together = lateCount > 0 && at - lateAt[last] < TOGETHER_US;
+        if (mode == LATE_HOLD && lastTick >= 0) hold(at, lateness);
+        if (together) {
             // Came with the one before: one arrival, as late as the latest of them.
             lateAt[last] = at;
             lateUs[last] = Math.max(lateUs[last], clamp(lateness));
@@ -281,6 +294,38 @@ public final class ArrivalSchedule {
         lateUs[lateHead] = clamp(lateness);
         lateHead = (lateHead + 1) % lateAt.length;
         lateCount++;
+    }
+
+    /**
+     * A packet later than the quantile is held, up to {@link #HOLD_MAX_US} past it. Beyond that only a lateness that
+     * came twice within {@link #AGAIN_US}, in two runs of such packets (the second highest run's peak): what a stall
+     * held comes in one run, however slowly it is read, while jitter that grew brings many, and D must follow it at
+     * once, not as the quantile does over seconds.
+     */
+    private void hold(long at, long lateness) {
+        double cap = quantileUs + HOLD_MAX_US, held = Math.min(lateness, cap);
+        boolean beyond = lateness > cap;
+        if (beyond) {
+            if (!afterBeyond) runs = (runs + 1) % runAt.length;   // a new run
+            if (!afterBeyond || lateness > runPeak[runs]) runPeak[runs] = lateness;
+            runAt[runs] = at;
+            long top = 0, second = 0;
+            for (int i = 0; i < runAt.length; i++) {
+                if (at - runAt[i] > AGAIN_US) continue;
+                if (runPeak[i] > top) {
+                    second = top;
+                    top = runPeak[i];
+                } else {
+                    second = Math.max(second, runPeak[i]);
+                }
+            }
+            held = Math.max(held, second);
+        }
+        afterBeyond = beyond;
+        if (lateness > quantileUs && held > holdUs) {
+            holdUs = held;
+            holdAt = at;
+        }
     }
 
     private static int clamp(long v) {

@@ -32,6 +32,10 @@ public class SoundCheckSimTest {
         boolean opus;
         /** The reader is busy after the first packet for this long (setting the track up): what comes queues. */
         double backlogMs;
+        /** How long a pass of the loop takes with a packet (µs): a slow device reads what queued that far apart. */
+        double readUs;
+        /** Nothing gets through from {@code stallAtS} for {@code stallMs}; then all that was held comes at once. */
+        double stallAtS = -1, stallMs;
         /** The mixer's burst (frames) and how much the loop keeps in the track. */
         int burst = CHUNK, target = 2 * CHUNK + RATE / 100;
 
@@ -39,8 +43,8 @@ public class SoundCheckSimTest {
         final AudioPlayout playout = new AudioPlayout(RATE, 2);
         final Out out = new Out();
         final InOrder<long[]> order = new InOrder<>();
-        /** D when it was first set, the most it was, the most from 10 s on. */
-        double firstDelayMs = Double.NaN, maxDelayMs, maxDelayLateMs;
+        /** D when it was first set, the most it was, the most from 10 s on, the last. */
+        double firstDelayMs = Double.NaN, maxDelayMs, maxDelayLateMs, lastDelayMs;
 
         Run(long seed) {
             r = new Random(seed);
@@ -55,6 +59,9 @@ public class SoundCheckSimTest {
                 // The sender: each send carries the frames captured since the last, its timer late by up to 9 ms.
                 while (nextSend <= wake + 2000) {
                     double at = nextSend + r.nextDouble() * timerLateMs * 1000 + netMs * 1000;
+                    if (stallAtS >= 0 && at >= stallAtS * 1e6 && at < stallAtS * 1e6 + stallMs * 1000) {
+                        at = stallAtS * 1e6 + stallMs * 1000;
+                    }
                     for (int i = 0; i < framesPerSend; i++, seq++) {
                         path.add(new long[]{Math.round(at + i * 20), seq, P0 + seq * FRAME_US});
                     }
@@ -69,6 +76,7 @@ public class SoundCheckSimTest {
                         t = Math.max(wake, a);
                         got = path.poll();
                         if (readerFreeAt < 0 && backlogMs > 0) readerFreeAt = t + backlogMs * 1000;
+                        else if (readUs > 0) readerFreeAt = t + readUs;
                     }
                 }
                 wake = t;
@@ -87,6 +95,7 @@ public class SoundCheckSimTest {
                 if (Double.isNaN(firstDelayMs)) firstDelayMs = schedule.delayMs();
                 maxDelayMs = Math.max(maxDelayMs, schedule.delayMs());
                 if (t >= 10e6) maxDelayLateMs = Math.max(maxDelayLateMs, schedule.delayMs());
+                lastDelayMs = schedule.delayMs();
             }
             if (opus) {
                 long[] next;
@@ -241,6 +250,34 @@ public class SoundCheckSimTest {
             assertTrue(log, queued.maxDelayLateMs < plain.maxDelayLateMs + 3);
             assertEquals(log, 0, queued.playout.concealed());
             assertEquals(log, 0, queued.out.underruns);
+        }
+    }
+
+    /**
+     * The network stalls for 300 ms and then lets all it held through at once. The first of them is 300 ms late: held,
+     * that lateness put D up by the 100 ms it may cover for a minute and more (148 ms instead of 48). Held only up to
+     * 5 ms past the quantile, as one run of late packets, the stall is concealed and D stays within a few ms.
+     */
+    @Test
+    public void aStallIsConcealedNotHeldForAMinute() {
+        for (long seed = 1; seed <= 3; seed++) {
+            Run calm = new Run(seed).run(40);
+            // Read as fast as it came, and on a slow device a millisecond apart (not together, still one run).
+            for (double readUs : new double[]{0, 1000}) {
+                Run stall = new Run(seed);
+                stall.stallAtS = 10;
+                stall.stallMs = 300;
+                stall.readUs = readUs;
+                stall.run(40);
+                report(stall);
+                String log = stall.log() + ", read " + readUs + " µs apart / without the stall: " + calm.log();
+                assertTrue(log, stall.playout.concealed() >= 50);
+                // Read slowly, the queue drains for a while after the run, and its tail is jitter of a few ms more.
+                double held = ArrivalSchedule.HOLD_MAX_US / 1000.0 + (readUs == 0 ? 3 : 10);
+                assertTrue(log, stall.maxDelayLateMs < calm.maxDelayLateMs + held);
+                assertTrue(log, stall.lastDelayMs < calm.lastDelayMs + held);
+                assertEquals(log, 0, stall.out.underruns);
+            }
         }
     }
 }
