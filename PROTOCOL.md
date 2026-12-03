@@ -331,6 +331,10 @@ receiver lists in `hw.audio` (section 5). Every sound packet
 carries one whole frame in one datagram, under the same 24-byte header (kind 2, shard index 0, one data shard), the
 same `pts` (the frame's first sample, on the video's clock), the same playout delay D and the same sealing as any frame.
 
+- Frame length: `frame_ms` in `start`'s `audio` block says how long the sender's frames are (5 when left out). Opus
+  frames may be 2.5, 5, 10, 20, 40 or 60 ms long (Luch's senders: luchd 5, the Mac 20 by default); PCM ones at most 5.
+  A receiver plays each packet at its own length (an Opus packet says it in its TOC byte, a PCM one in its size), and
+  stands in for a lost one for the length of the last: it never takes a packet for 5 ms because most are.
 - `audio/opus`: one Opus packet per datagram. A codec-config packet (flags bit1) carries the 19-byte OpusHead; it
   comes first and again with every video IDR. The receiver takes its pre-skip as the decoder's delay once, for the
   stream: a repeated OpusHead is not applied again (that would cut the pre-skip out of the sound each time). Sealed,
