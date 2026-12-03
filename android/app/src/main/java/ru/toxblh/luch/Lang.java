@@ -9,8 +9,8 @@ import java.util.Locale;
 /** The app's own language: "" follows the system, otherwise a language tag from {@link #CODES}. Applied in each activity's attachBaseContext. */
 final class Lang {
     /** The languages the app has text in; the names are in their own language. */
-    static final String[] CODES = {"", "en", "ru", "it"};
-    static final String[] NAMES = {null, "English", "Русский", "Italiano"};
+    static final String[] CODES = {"", "en", "ru", "it", "uk"};
+    static final String[] NAMES = {null, "English", "Русский", "Italiano", "Українська"};
     private static final String KEY = "lang";
 
     private Lang() {
