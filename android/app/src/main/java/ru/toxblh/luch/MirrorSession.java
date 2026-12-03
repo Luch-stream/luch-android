@@ -34,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 import ru.toxblh.luch.sync.ArrivalSchedule;
+import ru.toxblh.luch.sync.Copies;
 import ru.toxblh.luch.sync.AudioPlayout;
 import ru.toxblh.luch.sync.InOrder;
 import ru.toxblh.luch.sync.ProbePlay;
@@ -1005,8 +1006,6 @@ final class MirrorSession {
     private static final int AUDIO_BUFFER_STEP_MS = 10, MAX_AUDIO_BUFFER_MS = 200; // 200: a phone on Wi-Fi sends in 20 ms packets that arrive in bursts
     /** What a decoder is handed must come out this long before the playout needs it (InOrder's deadlines). */
     private static final long DECODE_MARGIN_NS = 2_000_000;
-    /** After a frame lost on the way, D also covers the wait for its redundant copy, for this long. */
-    private static final long RED_WAIT_FOR_US = 30_000_000;
 
     // The sound's counters (the audio thread writes them, stats and the tests read them).
     private volatile int audioUnderruns = -1, audioLate, audioRecovered, audioDecoderBusy, audioDropped, audioRepeated, audioRises;
@@ -1017,18 +1016,13 @@ final class MirrorSession {
     private volatile int audioTrackRate;
     private volatile double audioPathMs = Double.NaN;
     private volatile double audioJitterMs = Double.NaN, audioDelayMs = Double.NaN, audioDriftPpm = Double.NaN;
-    /**
-     * The audio thread's own: how far back the redundant copies reach (µs of sound, what D waits for them), and when a
-     * frame last went missing on the way (local µs).
-     */
-    private long redBackUs, lastGapUs;
+    /** The audio thread's own: which redundant copies go in their frame's place, and what D waits for them. */
+    private Copies copies;
     /** The Opus decoder's lag, input to output, over its last outputs (µs; the audio thread's), and its p99. */
     /** Beyond the lateness D covers, how long a missing packet is still waited for: the 5 ms of a frame. */
     private static final long WAIT_SLACK_US = 5_000;
     private final ru.toxblh.luch.sync.Window decodeLag = new ru.toxblh.luch.sync.Window(400);
     private volatile long decodeLagUs;
-    /** Frames played from a copy lately (the audio thread's): their own packet coming after is no repair. */
-    private final long[] copied = new long[64];
 
     private void audioLoop() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
@@ -1080,10 +1074,7 @@ final class MirrorSession {
         // Raw PCM: the frames seen lately, so that a redundant copy of one already here is not played again.
         long[] seen = new long[64];
         java.util.Arrays.fill(seen, -1);
-        java.util.Arrays.fill(copied, -1);
-        long maxSeq = -1;
-        redBackUs = 0;
-        lastGapUs = Long.MIN_VALUE / 2;
+        copies = new Copies(audioFrameMs * 1000L);
         try {
             audioSocket.setSoTimeout(2);
             while (!ended) {
@@ -1120,7 +1111,7 @@ final class MirrorSession {
                         int moved = arrivals.rises() + arrivals.steps();
                         boolean was = arrivals.ready();
                         // Also the decoder's own lag: a software Opus decoder on a busy TV is not always quick.
-                        arrivals.tick(us, pathUs, (us - lastGapUs < RED_WAIT_FOR_US ? redBackUs : 0) + decodeLagUs);
+                        arrivals.tick(us, pathUs, copies.waitUs(us) + decodeLagUs);
                         if (arrivals.rises() + arrivals.steps() != moved || arrivals.ready() != was) {
                             Log.i(LuchService.TAG, "audio " + arrivals.explain());
                         }
@@ -1291,6 +1282,7 @@ final class MirrorSession {
                     playout = new AudioPlayout(audioRate, audioChannels);
                     groupClock = scheduled;
                     order.reset();
+                    copies.restart();
                     if (scheduled) {
                         audioDelayMs = audioJitterMs = audioPathMs = Double.NaN;   // the group's D, not one of its own
                         out.senderClock = sync::synced;
@@ -1311,8 +1303,8 @@ final class MirrorSession {
                     if (!arrivals.ready()) continue;
                 }
                 long d = scheduled ? delay : arrivals.delayUs();
-                if (maxSeq >= 0 && seq > maxSeq + 1 && seq - maxSeq < InOrder.RESTART) lastGapUs = us;
-                maxSeq = Math.max(maxSeq, seq);
+                // False when its copy came first: it was not lost after all, and nothing is played twice.
+                boolean fresh = copies.frame(seq, us);
                 if ((flags & AudioRed.FLAG) != 0) {
                     // Copies of earlier frames: any that is not here yet (lost, or still on its way) goes in its place.
                     final long primary = seq, primaryPts = full, primaryD = d;
@@ -1321,27 +1313,19 @@ final class MirrorSession {
                     final boolean g = scheduled;
                     AudioRed.copies(buf, HEADER + wire, n, (at, payload, len) -> {
                         long cseq = h.getInt(at + 8) & 0xffffffffL;
-                        long back = primary - cseq;
-                        if (back <= 0 || back > AudioRed.MAX_BACK) return;
-                        redBackUs = Math.max(redBackUs, back * audioFrameMs * 1000L);
-                        if (audioPcm ? seen(seen, cseq) : order.has(cseq)) return;
+                        boolean here = audioPcm ? seen[(int) (cseq % seen.length)] == cseq : order.has(cseq);
+                        if (!copies.wanted(cseq, primary, here)) return;
                         byte[] c = openSound(buf, at, payload, len, cseq);
                         if (c == null) return;
                         long cpts = primaryPts + (h.getInt(at + 12) - (int) primaryPts);
                         long cd = g ? Wire.delayUs(java.util.Arrays.copyOfRange(buf, at, at + HEADER)) : primaryD;
-                        audioRecovered++;
-                        seen(copied, cseq);
+                        if (audioPcm) seen(seen, cseq);
+                        copies.played(cseq);
                         deliver(pl, o, arrivals, g, order, seen, new long[]{cseq, cpts, cd, arrived}, c);
                     });
                 }
-                // A frame whose copy came first was not lost after all: no repair, and nothing to play twice.
-                long[] ring = copied;
-                if (ring[(int) (seq % ring.length)] == seq) {
-                    ring[(int) (seq % ring.length)] = -1;
-                    audioRecovered--;
-                    continue;
-                }
-                if (audioPcm && seen(seen, seq)) continue;
+                audioRecovered = copies.repaired();
+                if (!fresh || audioPcm && seen(seen, seq)) continue;
                 long[] meta = {seq, full, d, arrived};
                 deliver(playout, out, arrivals, scheduled, order, seen, meta, data);
             }
@@ -1427,7 +1411,7 @@ final class MirrorSession {
             // A packet comes no later than the lateness D covers (or, lost, as a copy that much later): past
             // that it is not coming, and waiting on to its play time only holds every packet behind it, which
             // then floods the decoder at once (its lag grew, D with it, and the waits longer still).
-            long comesBy = (arrivals.floorUs(pts) + arrivals.coverUs() + redBackUs + WAIT_SLACK_US) * 1000;
+            long comesBy = (arrivals.floorUs(pts) + arrivals.coverUs() + copies.backUs() + WAIT_SLACK_US) * 1000;
             return Math.min(comesBy, wantNs - Math.max(0, out.hearNs(nowNs) - nowNs) - DECODE_MARGIN_NS
                     - decodeLagUs * 1000);
         }

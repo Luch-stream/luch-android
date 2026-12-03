@@ -13,7 +13,7 @@ import org.junit.Test;
 /**
  * Sound without a group as a sound check on real hardware met it: a sender whose timer is late by up to 9 ms on each
  * send, raw PCM cut from 20 ms buffers into four 5 ms frames sent at once, packets that queued while the receiver set
- * its track up. The receiver is MirrorSession's audio loop as it runs: a wake-up on each packet or every 2 ms, the
+ * its track up, a stall of the network, Opus with redundant copies on a network that loses nothing. The receiver is MirrorSession's audio loop as it runs: a wake-up on each packet or every 2 ms, the
  * schedule's tick and the playout's fill before the packet is taken in, Opus through InOrder, a track whose mixer takes
  * a burst at a time.
  */
@@ -30,6 +30,8 @@ public class SoundCheckSimTest {
         double timerLateMs = 9, netMs = 0.3;
         /** Opus: through InOrder, as MirrorSession hands packets to the decoder (one with no lag). False: raw PCM. */
         boolean opus;
+        /** Each packet also carries frames n−2 and n−4 (AudioRed with 5 ms frames). */
+        boolean copies;
         /** The reader is busy after the first packet for this long (setting the track up): what comes queues. */
         double backlogMs;
         /** How long a pass of the loop takes with a packet (µs): a slow device reads what queued that far apart. */
@@ -43,6 +45,9 @@ public class SoundCheckSimTest {
         final AudioPlayout playout = new AudioPlayout(RATE, 2);
         final Out out = new Out();
         final InOrder<long[]> order = new InOrder<>();
+        final Copies red = new Copies(FRAME_US);
+        /** Every D and every frame the playout was handed, folded together: runs that did the same match. */
+        long fingerprint = 17;
         /** D when it was first set, the most it was, the most from 10 s on, the last. */
         double firstDelayMs = Double.NaN, maxDelayMs, maxDelayLateMs, lastDelayMs;
 
@@ -54,14 +59,16 @@ public class SoundCheckSimTest {
             PriorityQueue<long[]> path = new PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0])
                     : Long.compare(a[1], b[1]));
             long seq = 0;
-            double nextSend = framesPerSend * FRAME_US, wake = 0, readerFreeAt = -1;
+            double nextSend = framesPerSend * FRAME_US, wake = 0, readerFreeAt = -1, lastAt = 0;
             while (wake < seconds * 1e6) {
                 // The sender: each send carries the frames captured since the last, its timer late by up to 9 ms.
                 while (nextSend <= wake + 2000) {
-                    double at = nextSend + r.nextDouble() * timerLateMs * 1000 + netMs * 1000;
+                    // In order: a late timer sends late, never one frame before the one before it.
+                    double at = Math.max(lastAt, nextSend + r.nextDouble() * timerLateMs * 1000 + netMs * 1000);
                     if (stallAtS >= 0 && at >= stallAtS * 1e6 && at < stallAtS * 1e6 + stallMs * 1000) {
                         at = stallAtS * 1e6 + stallMs * 1000;
                     }
+                    lastAt = at + framesPerSend * 20;
                     for (int i = 0; i < framesPerSend; i++, seq++) {
                         path.add(new long[]{Math.round(at + i * 20), seq, P0 + seq * FRAME_US});
                     }
@@ -89,9 +96,10 @@ public class SoundCheckSimTest {
         void loop(double t, long[] got) {
             long us = Math.round(t), nowNs = us * 1000;
             out.step(t);
-            schedule.tick(us, Math.max(0, out.hearNs() - nowNs) / 1000, 0);
+            schedule.tick(us, Math.max(0, out.hearNs() - nowNs) / 1000, red.waitUs(us));
             playout.fill(out, nowNs, target, x -> schedule.localUs(x) * 1000, schedule.skew());
             if (schedule.ready()) {
+                fingerprint = fingerprint * 31 + schedule.delayUs();
                 if (Double.isNaN(firstDelayMs)) firstDelayMs = schedule.delayMs();
                 maxDelayMs = Math.max(maxDelayMs, schedule.delayMs());
                 if (t >= 10e6) maxDelayLateMs = Math.max(maxDelayLateMs, schedule.delayMs());
@@ -104,9 +112,19 @@ public class SoundCheckSimTest {
                 }
             }
             if (got == null) return;
-            long full = schedule.onPacket((int) got[2], us);
+            long seq = got[1], full = schedule.onPacket((int) got[2], us);
             if (!schedule.ready()) return;   // the first half second is only measured
-            deliver(new long[]{got[1], full, schedule.delayUs()});
+            long d = schedule.delayUs();
+            // As MirrorSession: the frame is noted, its copies go in where their frame is not here, then the frame.
+            boolean fresh = red.frame(seq, us);
+            for (int back = 2; copies && back <= 4; back += 2) {
+                long c = seq - back;
+                if (c >= 0 && red.wanted(c, seq, order.has(c))) {
+                    red.played(c);
+                    deliver(new long[]{c, full - back * FRAME_US, d});
+                }
+            }
+            if (fresh) deliver(new long[]{seq, full, d});
         }
 
         void deliver(long[] meta) {
@@ -115,6 +133,7 @@ public class SoundCheckSimTest {
         }
 
         void push(long[] meta) {
+            fingerprint = ((fingerprint * 31 + meta[0]) * 31 + meta[1]) * 31 + meta[2];
             playout.push(meta[0], meta[1], meta[2], SimDevice.pcmOf(meta[0]));
         }
 
@@ -122,7 +141,7 @@ public class SoundCheckSimTest {
         private long deadlineNs(long missing, long heldSeq, long[] held, long nowNs) {
             long pts = held[1] - (heldSeq - missing) * FRAME_US;
             long wantNs = schedule.localUs(pts + held[2]) * 1000;
-            long comesBy = (schedule.floorUs(pts) + schedule.coverUs() + 5000) * 1000;
+            long comesBy = (schedule.floorUs(pts) + schedule.coverUs() + red.backUs() + 5000) * 1000;
             return Math.min(comesBy, wantNs - Math.max(0, out.hearNs() - nowNs) - 2_000_000);
         }
 
@@ -278,6 +297,30 @@ public class SoundCheckSimTest {
                 assertTrue(log, stall.lastDelayMs < calm.lastDelayMs + held);
                 assertEquals(log, 0, stall.out.underruns);
             }
+        }
+    }
+
+    /**
+     * Opus with copies of frames n−2 and n−4 in every packet, on a network that loses nothing: every frame comes before
+     * its copies, so the sound is exactly what it is without them. No copy is played, none is measured, and D does not
+     * wait for them.
+     */
+    @Test
+    public void copiesOnALosslessNetworkChangeNothing() {
+        for (long seed = 1; seed <= 3; seed++) {
+            Run plain = new Run(seed);
+            plain.opus = true;
+            plain.run(30);
+            Run red = new Run(seed);
+            red.opus = true;
+            red.copies = true;
+            red.run(30);
+            report(red);
+            String log = red.log() + " / without copies: " + plain.log();
+            assertEquals(log, 0, red.red.repaired());
+            assertEquals(log, 0, red.red.waitUs(30_000_000));
+            assertEquals(log, plain.fingerprint, red.fingerprint);
+            assertEquals(log, 0, red.playout.concealed());
         }
     }
 }

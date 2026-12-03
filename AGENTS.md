@@ -22,7 +22,7 @@ sides together.
     (a MediaCodec decoder, fed in sequence by `sync/InOrder`) or raw PCM (`audio/pcm`), PROTOCOL.md 4, always played
     at pts + D by `sync/AudioPlayout`: D and the sender's clock from the arrivals (`sync/ArrivalSchedule`) without a
     group, the group's with one; `sync/Conceal` stands in for a lost frame with a fade; `AudioRed` reads and writes
-    redundant copies of earlier frames; `AudioOut` is the track (resampled by `sync/Resampler` to an output that runs
+    redundant copies of earlier frames, `sync/Copies` says which go in their frame's place; `AudioOut` is the track (resampled by `sync/Resampler` to an output that runs
     at another rate). All but `AudioOut` are plain Java with JVM tests (`ArrivalSimTest` against a drifting sender
     and a lossy path). `Caps.soundFormats` is what `hw.audio` lists (the status screen's "Sound format" puts PCM
     first). Measuring the sound: `AudioTap` (debug builds), `AudioQualityTest`, `tools/audio_check.py`, docs/audio.md.

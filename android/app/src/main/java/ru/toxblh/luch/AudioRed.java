@@ -21,7 +21,7 @@ final class AudioRed {
     /** The most of a datagram a packet with copies may take: the header and one shard. */
     static final int MAX_DATAGRAM = MirrorSession.HEADER + MirrorSession.SHARD;
     /** Frames further back than this are never copies. */
-    static final int MAX_BACK = 8;
+    static final int MAX_BACK = ru.toxblh.luch.sync.Copies.MAX_BACK;
 
     /** Which frames back are copied for frames of {@code frameMs}. */
     static int[] distances(int frameMs) {
