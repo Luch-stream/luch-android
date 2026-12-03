@@ -47,20 +47,21 @@ public final class ArrivalSchedule {
     public static final int RECENT_WORST = 0, LATE_HOLD = 1, QUANTILE_ONLY = 2;
     static final long HOLD_US = 60_000_000;
     /**
-     * The most one late arrival is held past the quantile. What was late once comes again (a sender's timer, its card's
-     * periods), but a stall of the network is for concealment, not up to 100 ms more delay kept for minutes.
+     * The most one run of late packets is held past the quantile, and how soon another must come for more. What was
+     * late once comes again (a sender's timer, its card's periods), but a stall of the network is for concealment, not
+     * up to 100 ms more delay kept for minutes.
      */
     static final long HOLD_MAX_US = 5_000, AGAIN_US = 1_000_000;
     static final double HOLD_FALL = 1e-3;
     private int mode = LATE_HOLD;
     private double holdUs;
     private long holdAt = -1;
-    /** The last runs of packets later than the hold's cap: when each ended, its latest; whether the last packet was one. */
+    /** The last runs of packets later than the hold's cap: when each ended, the latest of it; whether one goes on. */
     private final long[] runAt = new long[16], runPeak = new long[16];
     private int runs;
     private boolean afterBeyond;
 
-    {
+    public ArrivalSchedule() {
         Arrays.fill(runAt, Long.MIN_VALUE / 2);
     }
     /** The quantile in use: QUANTILE, or another for measuring (a debug build's files/audio_quantile). */

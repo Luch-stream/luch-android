@@ -13,9 +13,9 @@ import org.junit.Test;
 /**
  * Sound without a group as a sound check on real hardware met it: a sender whose timer is late by up to 9 ms on each
  * send, raw PCM cut from 20 ms buffers into four 5 ms frames sent at once, packets that queued while the receiver set
- * its track up, a stall of the network, Opus with redundant copies on a network that loses nothing. The receiver is MirrorSession's audio loop as it runs: a wake-up on each packet or every 2 ms, the
- * schedule's tick and the playout's fill before the packet is taken in, Opus through InOrder, a track whose mixer takes
- * a burst at a time.
+ * its track up, a stall of the network, Opus with redundant copies on a network that loses nothing. The receiver is
+ * MirrorSession's audio loop as it runs: a wake-up on each packet or every 2 ms, the schedule's tick and the playout's
+ * fill before the packet is taken in, Opus through InOrder, a track whose mixer takes a burst at a time.
  */
 public class SoundCheckSimTest {
     static final int RATE = 48000, CHUNK = 240;
