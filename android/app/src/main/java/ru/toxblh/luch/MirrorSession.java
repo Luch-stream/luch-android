@@ -136,6 +136,8 @@ final class MirrorSession {
     /** Chunks of sound handed to the track or the playout so far: for the tests. */
     private volatile long audioChunks;
     private DatagramSocket videoSocket, audioSocket;
+    /** The radio kept out of power save for the whole session, sound only too (WifiHold); null without Wi-Fi. */
+    private volatile WifiHold wifi;
     private volatile boolean ended;
     /** Ended because the same sender started again (it turned, or changed the size): the screen is not closed. */
     private volatile boolean replaced;
@@ -389,6 +391,7 @@ final class MirrorSession {
             s.videoSocket.setTrafficClass(0xB8);
         } catch (SocketException ignored) {
         }
+        s.wifi = WifiHold.take(context, "luch-session");
         current = s;
         lastStart = msg.toString();
         lastStats = null;
@@ -1810,6 +1813,8 @@ final class MirrorSession {
         input.close();
         if (videoSocket != null) videoSocket.close();
         if (audioSocket != null) audioSocket.close();
+        WifiHold w = wifi;
+        if (w != null) w.release();
         MediaCodec d = takeDecoder();
         if (d != null) releaseWithin(d, 2_000);
         synchronized (MirrorSession.class) {
