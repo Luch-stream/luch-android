@@ -1015,6 +1015,7 @@ final class MirrorSession {
     /** The playout's drop (+) or repeat (−) rate now, ppm, and the group's last D, ms. */
     private volatile double audioRatePpm, lastDelayMs = Double.NaN;
     private volatile int audioTrackRate;
+    private volatile double audioPathMs = Double.NaN;
     private volatile double audioJitterMs = Double.NaN, audioDelayMs = Double.NaN, audioDriftPpm = Double.NaN;
     /**
      * The audio thread's own: how far back the redundant copies reach (µs of sound, what D waits for them), and when a
@@ -1047,6 +1048,23 @@ final class MirrorSession {
         AudioPlayout playout = null;
         boolean groupClock = false;
         ArrivalSchedule arrivals = new ArrivalSchedule();
+        if (BuildConfig.DEBUG) {
+            // For measuring only: another quantile of lateness for D (docs/audio.md).
+            java.io.File qf = new java.io.File(context.getFilesDir(), "audio_quantile");
+            try {
+                if (qf.exists()) {
+                    byte[] b = new byte[32];
+                    int n;
+                    try (java.io.FileInputStream in = new java.io.FileInputStream(qf)) {
+                        n = Math.max(0, in.read(b));
+                    }
+                    arrivals.setQuantile(Double.parseDouble(new String(b, 0, n, "US-ASCII").trim()));
+                    Log.i(LuchService.TAG, "audio: lateness quantile " + arrivals.quantile());
+                }
+            } catch (Exception e) {
+                Log.w(LuchService.TAG, "audio_quantile", e);
+            }
+        }
         int target = 0, resyncsSeen = 0;
         long lastDelayUs = 0;
         Probing probing = null;
@@ -1124,6 +1142,7 @@ final class MirrorSession {
                         audioLate = playout.late() + order.late();
                         if (!groupClock) {
                             audioJitterMs = arrivals.jitterMs();
+                            audioPathMs = arrivals.pathMs();
                             audioDelayMs = arrivals.delayMs();
                             audioDriftPpm = arrivals.driftPpm();
                             audioRises = arrivals.rises();
@@ -1268,7 +1287,7 @@ final class MirrorSession {
                     groupClock = scheduled;
                     order.reset();
                     if (scheduled) {
-                        audioDelayMs = audioJitterMs = Double.NaN;   // the group's D, not one of its own
+                        audioDelayMs = audioJitterMs = audioPathMs = Double.NaN;   // the group's D, not one of its own
                         out.senderClock = sync::synced;
                         Log.i(LuchService.TAG, "audio at pts + " + delay / 1000 + " ms (" + sync.role + ", " + sync.mode + ")");
                     } else {
@@ -1765,6 +1784,7 @@ final class MirrorSession {
         if (!audioPcm) a.put("decode_ms", round1(decodeLagUs / 1000.0));
         if (audioFast != null) a.put("fast", audioFast.booleanValue());
         if (!Double.isNaN(audioJitterMs)) {
+            if (!Double.isNaN(audioPathMs)) a.put("output_ms", round1(audioPathMs));
             a.put("jitter_ms", round1(audioJitterMs)).put("sender_ppm", Math.round(audioDriftPpm))
                     .put("target_rises", audioRises);
         }

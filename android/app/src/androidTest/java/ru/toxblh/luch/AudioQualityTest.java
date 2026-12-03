@@ -37,7 +37,7 @@ import java.util.List;
  * <p>Other arguments: {@code audioFormat} pcm (default) or opus (5 ms packets of libopus from
  * {@code /data/local/tmp/luch-sine.opus}, made by {@code tools/audio_check.py opus}), {@code driftPpm} (200),
  * {@code lossPct} (1), {@code delayMs} (5), {@code jitterMs} (10), {@code seed}, {@code red} (1: copies of earlier frames
- * in each packet, AudioRed). The media volume is turned to zero for the
+ * in each packet, AudioRed), {@code quantile} (of lateness for D; default ArrivalSchedule.QUANTILE). The media volume is turned to zero for the
  * run (the track still plays and is timed) and put back after.
  */
 @RunWith(AndroidJUnit4.class)
@@ -58,6 +58,14 @@ public class AudioQualityTest {
         sender = TestSender.connect(10_000);
         File tap = new File(context.getFilesDir(), AudioTap.FILE);
         if (tap.exists()) assertTrue(tap.delete());
+        File q = new File(context.getFilesDir(), "audio_quantile");
+        if (arg("quantile", 0) > 0) {
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(q)) {
+                o.write(String.valueOf(arg("quantile", 0)).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            }
+        } else if (q.exists()) {
+            assertTrue(q.delete());
+        }
         assertTrue(new File(context.getFilesDir(), AudioTap.FLAG).createNewFile()
                 || new File(context.getFilesDir(), AudioTap.FLAG).exists());
     }
@@ -66,6 +74,7 @@ public class AudioQualityTest {
     public void tearDown() {
         if (context == null) return;
         new File(context.getFilesDir(), AudioTap.FLAG).delete();
+        new File(context.getFilesDir(), "audio_quantile").delete();
         if (sender != null) sender.close();
         long until = SystemClock.uptimeMillis() + 5_000;
         while (MirrorSession.current != null && SystemClock.uptimeMillis() < until) SystemClock.sleep(100);

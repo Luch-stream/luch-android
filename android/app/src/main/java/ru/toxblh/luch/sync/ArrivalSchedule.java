@@ -30,6 +30,8 @@ public final class ArrivalSchedule {
     static final int BUCKETS = 30;
     static final long WINDOW_US = 10_000_000, RECENT_US = 500_000;
     static final double QUANTILE = 0.995;
+    /** The quantile in use: QUANTILE, or another for measuring (a debug build's files/audio_quantile). */
+    private double quantile = QUANTILE;
     /** Beyond the quantile and the output path: the loop's 2 ms wake-ups and a decoder's own time. */
     static final long MARGIN_US = 3_000;
     /** Put on top when D rises, so that the next small rise is no jump. */
@@ -263,7 +265,7 @@ public final class ArrivalSchedule {
         if (sorted.length < lateCount) sorted = new int[lateAt.length];
         for (int i = 0; i < lateCount; i++) sorted[i] = lateUs[(lateHead - lateCount + i + n) % n];
         Arrays.sort(sorted, 0, lateCount);
-        quantileUs = sorted[Math.min(lateCount - 1, (int) Math.ceil(QUANTILE * lateCount) - 1)];
+        quantileUs = sorted[Math.min(lateCount - 1, (int) Math.ceil(quantile * lateCount) - 1)];
         medianUs = sorted[lateCount / 2];
         recentMaxUs = Integer.MIN_VALUE;
         for (int i = lateCount - 1; i >= 0; i--) {
@@ -276,6 +278,20 @@ public final class ArrivalSchedule {
     /** The lateness that D covers: the 99.5th percentile above the floor, ms. */
     public double jitterMs() {
         return quantileUs / 1000.0;
+    }
+
+    /** Measures with another quantile of lateness than QUANTILE (0.5 to 1). */
+    public void setQuantile(double q) {
+        if (q >= 0.5 && q <= 1) quantile = q;
+    }
+
+    public double quantile() {
+        return quantile;
+    }
+
+    /** The output's path D covers now (its recent peak), ms. */
+    public double pathMs() {
+        return pathUs / 1000.0;
     }
 
     /** The playout delay in use now (D less the glide), ms. */
