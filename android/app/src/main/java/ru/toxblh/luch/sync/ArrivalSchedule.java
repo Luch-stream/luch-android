@@ -11,16 +11,17 @@ import java.util.Arrays;
  * <p>The arrival of a packet is its pts on the sender's clock, plus the way, plus how late this one is. The floor of
  * {@code arrival − pts} (the fastest packets of each second) is the way; its slope is the sender's clock against this
  * one (20 to 100 ppm on real crystals), which a fit over the last half minute follows. A packet's lateness is how far
- * it came above that line. D is then what 99.5 % of the last ten seconds' packets need to be in time, plus the output's
+ * it came above that line. D is then what 95 % of the last ten seconds' packets need to be in time (or more, for a
+ * minute, after a packet later than that), plus the output's
  * own path (the track's buffer and what is behind it) and a margin: the same rule as a group's {@code need_ms}
  * (PROTOCOL.md 4k).
  *
- * <p>D rises at once when more is needed, also for the worst packet of the last half second (more jitter shows there
- * before it reaches the percentile), and half as far again as it had to rise, since jitter that grows tends to grow on:
- * one jump, which the playout takes with a fade (a chunk's new D). It falls slowly by itself: once it has been well over what is needed for ten seconds, the schedule glides
- * back by 0.1 ms a second, which the playout follows with single dropped frames (inaudible), so a calmer network
- * gives its latency back without a sound. More than 30 ms over the need (after a stall of the network or of the
- * device) it goes down in one step instead, a fade, rather than minutes of glide. D never covers more than 100 ms of
+ * <p>D rises at once when more is needed, and half as far again as it had to rise, since jitter that grows tends to
+ * grow on: one jump, which the playout takes as whole pitch periods of the sound (Stretch). It falls slowly by itself:
+ * once it has been well over what is needed for ten seconds, the schedule glides back by 0.5 ms a second, which the
+ * playout follows with single dropped frames (inaudible), so a calmer network gives its latency back without a sound.
+ * More than 100 ms over the need (after a stall of the network or of the device) it goes down in one step instead, a
+ * fade, rather than minutes of glide. D never covers more than 100 ms of
  * jitter, nor more than 50 ms for redundant copies and the decoder: later than that, a lost moment of sound is better
  * than the sound that far behind the picture. Pure code:
  * the simulator runs it against a drifting sender.

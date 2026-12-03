@@ -29,10 +29,11 @@ All sound goes through the playout that groups already used (`sync/AudioPlayout`
 
 - **Without a group** (`sync/ArrivalSchedule`) the sender's clock comes from the arrivals: the floor of
   `arrival − pts` per second, a line fitted over the last 30 s (its slope is the drift; within 2 ppm of the truth in the
-  simulator). D is the 99.5th percentile of lateness above that floor over 10 s (and the worst of the last half
-  second), at most 100 ms, plus the output's path (`hearNs − now`: the track and what the platform reports behind it)
-  and 3 ms. It rises at once (one fade), and falls by gliding 0.1 ms a second (single dropped frames, inaudible), or in
-  one step after a large spike.
+  simulator). D is the 95th percentile of lateness above that floor over 10 s, or a packet later than that held 60 s
+  (then falling 1 ms a second), at most 100 ms, plus the output's path
+  (`hearNs − now`: the track and what the platform reports behind it), the decoder's lag and 3 ms. It rises at once,
+  by whole pitch periods of what was just played (`sync/Stretch`: in phase, no fade; the regulator takes the
+  remainder), and falls by gliding 0.5 ms a second (single dropped frames, inaudible), in one step only past 100 ms.
 - **The track is kept full and never overfilled**: nothing is dropped for want of room, and its buffer is at least two
   mixer bursts when the system did not give the fast path.
 - **Clock drift** (sender against TV, DAC against TV) is followed by dropping or repeating single frames, at most
@@ -126,6 +127,24 @@ against a quantile of 15 to 16). Beyond the output, with copies, D is that (≈ 
 decoder (≈ 24, the n−4 copy comes 20 ms after its frame), and 5 ms of margin and headroom; without copies it is
 22 ms. The clicks left are D's rises (each a resync with a fade) and, without copies, the lost frames.
 
+**What D covers beyond the quantile**, 10 minutes each (PCM 5), quiet host, p95, with D's rises taken as whole pitch
+periods (`sync/Stretch`). "Worst of 0.5 s" was the rule above; "late held" is the other receivers' (a packet later
+than the quantile raises D to its lateness for 60 s, then 1 ms a second); "nothing" is the quantile alone.
+
+| run | nothing: clicks/min, beyond the output | late held 60 s |
+|---|---|---|
+| Opus + copies, lossy | **0** (0 resyncs, 2 stretches), **40.3 ms** | 0.3, 43.7 ms |
+| Opus, lossy | 116 (= the 1188 lost frames), **20.0 ms** | 116, 22.1 ms |
+| PCM, drift | 0.6 (3 packets later than D), **7.3 ms** | 0.4, 15.2 ms |
+
+On this steady path the quantile alone is as clean and 2 to 8 ms shorter. When the jitter grows, though (2 to
+25 ms, the JVM simulator), the quantile alone lags behind it for seconds: 10 rises, 6 resyncs, 135 frames late,
+against 1 rise, 0 resyncs and 4 late with the hold. Clicks first: the hold is the default, as on the other receivers. The PCM drift run's earlier clicks (0.8 a
+minute, 5 resyncs; 0 in the run before) were D's small rises for the worst of the last half second, each a fade, and
+one step down after the start: neither the 50 ms cap nor the Opus wait (both Opus only). With rises as stretches and
+a step only past 100 ms, it has no resync left. Heavy loss without jitter (5 % and 10 %, the JVM
+simulator) never stalls: a lost frame takes its own length, so the regulator is never at its cap.
+
 Not yet measured on a real TV.
 
 ## How others do it (November 2026)
@@ -140,7 +159,7 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset). Paths a
 | Codec | Opus multistream, RESTRICTED_LOWDELAY, CBR; stereo 96 kbit/s; no in-band FEC, no DTX (`src/audio.cpp:52-132`) | none: raw 16-bit PCM, ~1.5 Mbit/s (`lib.rs:288-305`) | Opus RESTRICTED_LOWDELAY, CBR 128 kbit/s, or raw 16-bit PCM in 5 ms frames |
 | Frame | 5 ms by default, 10 ms at low bitrate or a slow decoder (`SdpGenerator.c:506-541`) | one packet per capture callback (≈10 ms) | 5 ms (the phone: Opus 20 ms) |
 | Loss | Reed-Solomon over blocks of 4 packets + 2 parity (`RtpAudioQueue.h:13-14`); an unrecoverable gap is libopus PLC (`AudioStream.c:163-168`) | none: a gap; the buffer is cut to one batch and cross-faded (`lib.rs:401-445`) | copies of n−2 and n−4 in each packet; what is still lost faded out and in |
-| Jitter | none for packets in order; around a gap at most one FEC block, ~20 ms (`RtpAudioQueue.c:540-547, 604-621`) | the playout buffer itself | D from the 99.5th percentile of lateness, up to 100 ms |
+| Jitter | none for packets in order; around a gap at most one FEC block, ~20 ms (`RtpAudioQueue.c:540-547, 604-621`) | the playout buffer itself | D from the 95th percentile of lateness, up to 100 ms |
 | Playback | AudioTrack LOW_LATENCY, 2 frames (10 ms) (`AndroidAudioRenderer.java:104-148`); SDL 15 ms on desktop | AAudio LowLatency, 10 ms callbacks (`client_core/src/audio.rs:117-158`) | AudioTrack LOW_LATENCY at the output's rate, at least two bursts, kept full by the playout |
 | Clock drift | decoded frames dropped while ≥ 40 ms waits (Android) or > 30 ms (desktop); a full queue is flushed (`AndroidAudioRenderer.java:191`, `AudioStream.c:151-155`) | refills to 60 ms after an underrun, trims back to 50 ms past 110 ms, every jump cross-faded (`lib.rs:421-472`) | single frames dropped or repeated, ≤ 0.1 %, from the arrivals' slope and the track's timestamps |
 | A/V sync | none | none | optional (`sync`), and scheduled playout for groups |
