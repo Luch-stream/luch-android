@@ -34,6 +34,8 @@ public class ArrivalSimTest {
         final Out out;
         int fills, atCap;
         int lost, sent, resyncsAfterWarmup = -1, concealedAfterWarmup, lostAfterWarmup, lateAfterWarmup;
+        /** Frames a packet (start.audio.frame_ms): 240 for luchd's 5 ms, 960 for a Mac's 20 ms Opus. */
+        int chunk = CHUNK;
         double maxDelayMs, minDelayMs = Double.MAX_VALUE;
 
         Run(long seed, double senderPpm, double dacPpm, double jitterMs, double loss) {
@@ -48,11 +50,11 @@ public class ArrivalSimTest {
         void run(double seconds, double warmupS) {
             PriorityQueue<long[]> path = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
             double rate = 1 + senderPpm * 1e-6;
-            long seq = 0;
+            long seq = 0, chunkUs = chunk * 1_000_000L / RATE;
             for (double t = 0; t < seconds * 1e6; t += 500) {
                 // The sender: chunk seq has pts P0 + seq·5 ms on its clock, sent when its clock reads that + 5 ms.
-                while ((P0 + (seq + 1) * 5000) / rate - P0 / rate <= t) {
-                    long pts = P0 + seq * 5000;
+                while ((P0 + (seq + 1) * chunkUs) / rate - P0 / rate <= t) {
+                    long pts = P0 + seq * chunkUs;
                     double j = t >= changeAt ? laterJitterMs : jitterMs;
                     if (r.nextDouble() < loss) {
                         lost++;
@@ -68,7 +70,7 @@ public class ArrivalSimTest {
                     long[] a = path.poll();
                     long full = schedule.onPacket((int) a[2], a[0]);
                     if (!schedule.ready()) continue;   // the first half second is only measured
-                    playout.push(a[1], full, schedule.delayUs(), pcmOf(a[1]));
+                    playout.push(a[1], full, schedule.delayUs(), chunk == CHUNK ? pcmOf(a[1]) : pcmOf(a[1], chunk));
                 }
                 out.step(t);
                 long now = Math.round(t) * 1000;
@@ -171,6 +173,17 @@ public class ArrivalSimTest {
         return SimDevice.pcmOf(seq);
     }
 
+    /** A packet of {@code frames} frames, each sample its own index (as SimDevice's 5 ms ones). */
+    static short[] pcmOf(long seq, int frames) {
+        short[] p = new short[2 * frames];
+        for (int i = 0; i < frames; i++) {
+            long idx = seq * frames + i + 1;
+            p[2 * i] = (short) (idx & 0xffff);
+            p[2 * i + 1] = (short) (idx >>> 16);
+        }
+        return p;
+    }
+
     private static void assertClean(Run run) {
         String log = run.log();
         System.out.println("arrival " + log);
@@ -179,7 +192,23 @@ public class ArrivalSimTest {
         assertEquals(log, 0, run.lateAfterWarmup);
         // Only what was lost is stood in for (a loss at the warm-up's edge may count on either side).
         assertTrue(log, Math.abs(run.concealedAfterWarmup - run.lostAfterWarmup) <= 1);
-        assertTrue(log, run.playout.dropped() + run.playout.repeated() <= 0.001 * run.sent * CHUNK + 50);
+        assertTrue(log, run.playout.dropped() + run.playout.repeated() <= 0.001 * run.sent * run.chunk + 50);
+    }
+
+    /**
+     * Packets of 10, 20 and 40 ms (a Mac sends 20 ms Opus; luch-recv and the web receiver once took every packet
+     * for 5 ms): played at their own length from their pts, only the lost ones stood in for, never dry, D no longer
+     * than with 5 ms packets on the same path but for the packet's own wait to be sent.
+     */
+    @Test
+    public void packetsOfAnyLengthPlayEveryFrameThatCame() {
+        for (int ms : new int[]{10, 20, 40}) {
+            Run run = new Run(7, 200, -100, 10, 0.01);
+            run.chunk = RATE * ms / 1000;
+            run.run(300, 30);
+            assertClean(run);
+            assertTrue(run.log(), run.maxDelayMs < 10 + PATH_MS + 8);
+        }
     }
 
     @Test
