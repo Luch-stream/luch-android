@@ -99,7 +99,9 @@ final class MirrorSession {
     private final int width, height, fps;
     /** Experiment: ask every decoder to run flat out (KEY_OPERATING_RATE), not only Qualcomm's. */
     private final boolean operatingRate;
-    private final int audioRate, audioChannels, audioFrameMs;
+    private final int audioRate, audioChannels;
+    /** A sound packet's length (µs): start's frame_ms, 2.5 to 60 (a whole number of ms read 2.5 as 2). */
+    private final long audioFrameUs;
     /** The sound comes as raw PCM ("audio/pcm", PROTOCOL.md 4): straight into the track, no decoder, no OpusHead. */
     private final boolean audioPcm;
     /** The sound formats a sender may send in start's "audio" block: Opus (the default), or raw 16-bit PCM. */
@@ -292,7 +294,7 @@ final class MirrorSession {
         operatingRate = v != null && v.optBoolean("operating_rate", false);
         audioRate = a == null ? 0 : a.optInt("rate", 48000);
         audioChannels = a == null ? 0 : a.optInt("channels", 2);
-        audioFrameMs = a == null ? 5 : a.optInt("frame_ms", 5);
+        audioFrameUs = Math.round((a == null ? 5 : a.optDouble("frame_ms", 5)) * 1000);
         audioPcm = a != null && PCM.equals(a.optString("codec"));
         audioSync = a != null && a.optBoolean("sync", false);
         watchDevice = start.optBoolean("watch_device", false);
@@ -1074,7 +1076,7 @@ final class MirrorSession {
         // Raw PCM: the frames seen lately, so that a redundant copy of one already here is not played again.
         long[] seen = new long[64];
         java.util.Arrays.fill(seen, -1);
-        copies = new Copies(audioFrameMs * 1000L);
+        copies = new Copies(audioFrameUs);
         try {
             audioSocket.setSoTimeout(2);
             while (!ended) {
@@ -1165,7 +1167,7 @@ final class MirrorSession {
                         ByteBuffer b = dec.getInputBuffer(in);
                         b.clear();
                         b.put(data);
-                        dec.queueInputBuffer(in, 0, data.length, meta[0] * audioFrameMs * 1000L, 0);
+                        dec.queueInputBuffer(in, 0, data.length, meta[0] * audioFrameUs, 0);
                         pending.add(new long[]{meta[0], meta[1], meta[2], meta[3], System.nanoTime()});
                         if (pending.size() > 200) pending.poll();   // a decoder that keeps nothing: do not grow
                     }
@@ -1217,8 +1219,8 @@ final class MirrorSession {
                         // The system may hand out a far larger buffer than asked for (6924 frames, 144 ms, on the
                         // XGIMI): use only about 20 ms of it, so audio cannot fall behind the picture. Scheduled,
                         // it keeps two frames and 10 ms in the track.
-                        int want = audioRate * Math.max(4 * audioFrameMs, 20) / 1000;
-                        if (sync != null) want = Math.max(want, audioRate * (2 * audioFrameMs + 10) / 1000);
+                        int want = (int) (audioRate * Math.max(4 * audioFrameUs, 20_000) / 1_000_000);
+                        if (sync != null) want = Math.max(want, (int) (audioRate * (2 * audioFrameUs + 10_000) / 1_000_000));
                         // And never less than two of the mixer's bursts: a track off the fast path is emptied a
                         // burst at a time (1088 frames, 23 ms, on the TV emulator), and less than two run dry.
                         int burst = AudioOut.outputProperty(context, AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER);
@@ -1400,7 +1402,7 @@ final class MirrorSession {
      */
     private long deadlineNs(long missing, long heldSeq, long[] held, AudioOut out, boolean group,
                             ArrivalSchedule arrivals, long nowNs) {
-        long pts = held[1] - (heldSeq - missing) * audioFrameMs * 1000L;
+        long pts = held[1] - (heldSeq - missing) * audioFrameUs;
         long wantNs;
         if (group) {
             if (!sync.synced()) return Long.MIN_VALUE;
@@ -1495,7 +1497,7 @@ final class MirrorSession {
     /** A track for the session's sound at {@code rate} (the stream's, or the output's own). */
     private AudioTrack audioTrack(int rate) {
         int mask = audioChannels == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO;
-        int frameBytes = rate * audioChannels * 2 * audioFrameMs / 1000;
+        int frameBytes = (int) (rate * audioChannels * 2 * audioFrameUs / 1_000_000);
         int min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         trackBytes = Math.max(min, frameBytes * 2);
         if (Build.VERSION.SDK_INT < 23) {
