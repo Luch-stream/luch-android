@@ -393,7 +393,8 @@ from the session's start:
 | `target_ms` | D now |
 | `audio_ms_p50`, `audio_ms_p99` | arrival to the ear, ms, over the last frames |
 
-A receiver may add its own fields; Android adds `repaired` (frames played from a redundant copy), `decoder_full`
+A receiver may add its own fields; Android adds `stretches` (rises of D taken as whole pitch periods of the sound just
+played, not counted in `resyncs`), `repaired` (frames played from a redundant copy), `decoder_full`
 (packets the Opus decoder had no room for), `decode_ms` (the Opus decoder's lag, p99, which D also covers), `output_ms` (the output's own path that D covers: `audio_ms_p50` less it is the receiver's own share), `track_rate` (the rate the track runs at: the output's own, 44100 on some
 TVs, the sound resampled to it), `fast` (the track got the system's low-latency path, Android 8+), and without a group
 `jitter_ms` (the lateness D covers), `sender_ppm` (the sender's clock against this one) and `target_rises`.

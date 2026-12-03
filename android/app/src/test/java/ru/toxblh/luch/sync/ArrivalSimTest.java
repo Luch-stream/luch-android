@@ -32,6 +32,7 @@ public class ArrivalSimTest {
         final ArrivalSchedule schedule = new ArrivalSchedule();
         final AudioPlayout playout = new AudioPlayout(RATE, 2);
         final Out out;
+        int fills, atCap;
         int lost, sent, resyncsAfterWarmup = -1, concealedAfterWarmup, lostAfterWarmup, lateAfterWarmup;
         double maxDelayMs, minDelayMs = Double.MAX_VALUE;
 
@@ -74,6 +75,10 @@ public class ArrivalSimTest {
                 schedule.tick(Math.round(t), Math.max(0, out.hearNs() - now) / 1000, 0);
                 playout.fill(out, now, TARGET, x -> schedule.localUs(x) * 1000, schedule.skew());
                 if (t >= warmupS * 1e6) {
+                    fills++;
+                    if (Math.abs(playout.rate()) >= AudioPlayout.MAX_RATE * 0.999) atCap++;
+                }
+                if (t >= warmupS * 1e6) {
                     if (resyncsAfterWarmup < 0) {
                         resyncsAfterWarmup = playout.hardResyncs();
                         concealedAfterWarmup = playout.concealed();
@@ -91,7 +96,7 @@ public class ArrivalSimTest {
 
         String log() {
             return String.format(Locale.US, "sender %+.0f ppm (seen %+.1f), dac %+.0f ppm, jitter %.0f ms, loss %.1f %%: "
-                            + "D %.1f..%.1f ms (need %.1f, jitter p99.5 %.1f), %d rises; after warm-up %d resyncs, "
+                            + "D %.1f..%.1f ms (need %.1f, jitter quantile %.1f), %d rises; after warm-up %d resyncs, "
                             + "%d concealed of %d lost, %d late, %d underruns, %d dropped/%d repeated frames",
                     senderPpm, schedule.driftPpm(), dacPpm, jitterMs, loss * 100, minDelayMs, maxDelayMs,
                     schedule.needMs(), schedule.jitterMs(), schedule.rises(), resyncsAfterWarmup, concealedAfterWarmup,
@@ -194,6 +199,22 @@ public class ArrivalSimTest {
         assertClean(run);
         assertEquals(run.log(), -200, run.schedule.driftPpm(), 15);
         assertTrue(run.log(), run.maxDelayMs < 1 + PATH_MS + 8);
+    }
+
+    /** Heavy loss on a calm path (5 % and 10 %): the lost frames are stood in for, and nothing stalls. */
+    @Test
+    public void heavyLossWithoutJitterNeverStalls() {
+        for (double loss : new double[]{0.05, 0.10}) {
+            Run run = new Run(6, 200, -100, 0, loss);
+            run.run(300, 30);
+            String log = run.log() + ", rate at cap " + run.atCap + " of " + run.fills + " fills";
+            System.out.println("arrival loss: " + log);
+            assertEquals(log, 0, run.resyncsAfterWarmup);
+            assertEquals(log, 0, run.out.underruns);
+            assertEquals(log, 0, run.lateAfterWarmup);
+            assertTrue(log, Math.abs(run.concealedAfterWarmup - run.lostAfterWarmup) <= 1);
+            assertTrue(log, run.atCap < run.fills / 100);
+        }
     }
 
     /** A busy network: D rises once, with a fade; calm again, it glides back down with single frames, no resync. */

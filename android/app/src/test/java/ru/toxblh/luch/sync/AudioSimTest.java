@@ -75,7 +75,7 @@ public class AudioSimTest {
     }
 
     @Test
-    public void aStepOfDIsOneHardResyncPerDeviceOnTheSameFrame() {
+    public void aStepOfDIsTakenOncePerDeviceOnTheSameFrame() {
         SimGroup g = withTimestamps(30);
         g.delay = t -> t < 100e6 ? 300_000 : 350_000;
         g.run(160e6, 110e6, 0.25e6);
@@ -83,14 +83,15 @@ public class AudioSimTest {
         StringBuilder log = new StringBuilder(String.format(Locale.US, "D step 300→350 ms: spread p99 %.0f µs after",
                 g.spreadQuantile(0.99)));
         for (SimDevice d : g.devices) {
-            log.append(String.format(Locale.US, "; %s resynced %d× at chunk %d", d.name, d.playout.hardResyncs(),
-                    d.playout.lastHardSeq()));
+            log.append(String.format(Locale.US, "; %s resynced %d×, stretched %d×, at chunk %d", d.name,
+                    d.playout.hardResyncs(), d.playout.stretches(), d.playout.lastHardSeq()));
         }
         System.out.println("audio " + log);
         // The first chunk sent at or after 100 s: (100 s − P0) / 5 ms.
         assertEquals(log.toString(), (long) ((100e6 - SimGroup.P0) / 5000), seq);
         for (SimDevice d : g.devices) {
-            assertEquals(log.toString(), 1, d.playout.hardResyncs());
+            // A rise is whole periods of the sound (Stretch), a resync where the sound has none: once either way.
+            assertEquals(log.toString(), 1, d.playout.hardResyncs() + d.playout.stretches());
             assertEquals(log.toString(), seq, d.playout.lastHardSeq());
         }
         assertTrue(log.toString(), g.spreadQuantile(0.99) < 1000);

@@ -129,7 +129,7 @@ final class MirrorSession {
     private static final int NO_RENDER_CALLBACK_FRAMES = 60;
     private volatile AudioOut audioOut;
     /** The scheduled playout's hard resyncs (-1 without one), and lost chunks stood in for so far, for stats. */
-    private volatile int audioResyncs = -1, audioConcealed;
+    private volatile int audioResyncs = -1, audioConcealed, audioStretches;
     /** Chunks of sound handed to the track or the playout so far: for the tests. */
     private volatile long audioChunks;
     private DatagramSocket videoSocket, audioSocket;
@@ -1051,7 +1051,7 @@ final class MirrorSession {
         boolean groupClock = false;
         ArrivalSchedule arrivals = new ArrivalSchedule();
         if (BuildConfig.DEBUG) {
-            // For measuring only: another quantile of lateness for D (docs/audio.md).
+            // For measuring only: "<quantile> [<mode>]" for D (ArrivalSchedule's modes; docs/audio.md).
             java.io.File qf = new java.io.File(context.getFilesDir(), "audio_quantile");
             try {
                 if (qf.exists()) {
@@ -1060,8 +1060,10 @@ final class MirrorSession {
                     try (java.io.FileInputStream in = new java.io.FileInputStream(qf)) {
                         n = Math.max(0, in.read(b));
                     }
-                    arrivals.setQuantile(Double.parseDouble(new String(b, 0, n, "US-ASCII").trim()));
-                    Log.i(LuchService.TAG, "audio: lateness quantile " + arrivals.quantile());
+                    String[] w = new String(b, 0, n, "US-ASCII").trim().split("\\s+");
+                    if (Double.parseDouble(w[0]) > 0) arrivals.setQuantile(Double.parseDouble(w[0]));
+                    if (w.length > 1) arrivals.setMode(Integer.parseInt(w[1]));
+                    Log.i(LuchService.TAG, "audio: lateness quantile " + arrivals.quantile() + ", mode " + arrivals.mode());
                 }
             } catch (Exception e) {
                 Log.w(LuchService.TAG, "audio_quantile", e);
@@ -1136,6 +1138,7 @@ final class MirrorSession {
                         countedAt = arrived;
                         if (decodeLag.size() > 0) decodeLagUs = Math.round(decodeLag.quantile(0.99));
                         audioResyncs = playout.hardResyncs();
+                        audioStretches = playout.stretches();
                         audioConcealed = playout.concealed();
                         audioDropped = playout.dropped();
                         audioRepeated = playout.repeated();
@@ -1424,7 +1427,7 @@ final class MirrorSession {
             // A packet comes no later than the lateness D covers (or, lost, as a copy that much later): past
             // that it is not coming, and waiting on to its play time only holds every packet behind it, which
             // then floods the decoder at once (its lag grew, D with it, and the waits longer still).
-            long comesBy = (arrivals.localUs(pts) + arrivals.coverUs() + redBackUs + WAIT_SLACK_US) * 1000;
+            long comesBy = (arrivals.floorUs(pts) + arrivals.coverUs() + redBackUs + WAIT_SLACK_US) * 1000;
             return Math.min(comesBy, wantNs - Math.max(0, out.hearNs(nowNs) - nowNs) - DECODE_MARGIN_NS
                     - decodeLagUs * 1000);
         }
@@ -1788,6 +1791,7 @@ final class MirrorSession {
         else if (sync != null) a.put("target_ms", round1(lastDelayMs));
         if (!Double.isNaN(p50)) a.put("audio_ms_p50", round1(p50)).put("audio_ms_p99", round1(p99));
         // Android's own, beyond the common set.
+        a.put("stretches", audioStretches);
         a.put("repaired", audioRecovered).put("decoder_full", audioDecoderBusy).put("track_rate", audioTrackRate);
         if (!audioPcm) a.put("decode_ms", round1(decodeLagUs / 1000.0));
         if (audioFast != null) a.put("fast", audioFast.booleanValue());

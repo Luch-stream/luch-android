@@ -69,6 +69,10 @@ public final class AudioPlayout {
     private int hardResyncs, concealed, dropped, repeated, late;
     private long lastHardSeq = -1, lastHardErrorNs;
     private short[] work = new short[0];
+    /** The last frames written, for a pitch-matched stretch (Stretch). */
+    private final short[] hist;
+    private int histPos, histFrames;
+    private int stretches;
     private final short[] prev;
     private boolean havePrev;
     /** A calibration's sweeps, while they are to be played (ProbePlay). */
@@ -85,6 +89,7 @@ public final class AudioPlayout {
         this.channels = channels;
         this.fadeFrames = (int) (rate * FADE_NS / 1_000_000_000L);
         this.prev = new short[channels];
+        this.hist = new short[Stretch.historyFrames(rate) * channels];
     }
 
     /** A decoded chunk: its frame sequence (unwrapped), its pts on the sender's clock (µs, unwrapped), its PCM. */
@@ -129,6 +134,7 @@ public final class AudioPlayout {
         aligned = false;
         integral = s = acc = 0;
         havePrev = false;
+        histFrames = 0;
         probe = null;
         silencePtsUs = lastPtsUs = Double.NaN;
     }
@@ -281,6 +287,14 @@ public final class AudioPlayout {
         // in at 0.1 % for many seconds (unless it is below the PI's own reach).
         boolean newDelay = lastDelay >= 0 && curDelay != lastDelay && Math.abs(e) > STEP_NS;
         lastDelay = curDelay;
+        if (e < 0 && (Math.abs(e) > HARD_NS || newDelay) && !realign && stretch(e)) {
+            // Early (D rose): whole periods of the sound just played are put in, which goes on in step, and the
+            // regulator takes the rest (less than half a period).
+            stretches++;
+            lastHardSeq = curSeq;
+            lastHardErrorNs = e;
+            return false;
+        }
         if (Math.abs(e) > HARD_NS || realign || newDelay) {
             realign = false;
             hardResyncs++;
@@ -300,6 +314,20 @@ public final class AudioPlayout {
         if (r > 0) ff = 1 - (r / (1 + skew)) / rate;
         double p = Math.abs(e) < DEAD_NS ? 0 : KP * es;
         s = Math.max(-MAX_RATE, Math.min(MAX_RATE, ff + p + KI * integral));
+        return true;
+    }
+
+    /** Puts in about {@code -e} of whole pitch periods of what was just played; false when the sound has none. */
+    private boolean stretch(long e) {
+        int want = (int) Math.round(-e * rate / 1e9);
+        if (want > Stretch.maxFrames(rate) || histFrames < hist.length / channels) return false;
+        short[] ins = Stretch.make(hist, histPos, channels, rate, want);
+        if (ins == null) return false;
+        integral = 0;
+        silencePtsUs = Double.NaN;
+        fill = ins;
+        fillPos = 0;
+        silenceLeft = ins.length / channels;
         return true;
     }
 
@@ -346,6 +374,17 @@ public final class AudioPlayout {
 
     /** Writes {@code frames} of {@code work}, with the probe's sweeps put in when one is on. */
     private int writeOut(Output out, int frames, boolean probing) {
+        int took = writeOut2(out, frames, probing);
+        int hf = hist.length / channels;
+        for (int i = 0; i < took; i++) {
+            System.arraycopy(work, i * channels, hist, histPos * channels, channels);
+            histPos = (histPos + 1) % hf;
+        }
+        histFrames = Math.min(hf, histFrames + took);
+        return took;
+    }
+
+    private int writeOut2(Output out, int frames, boolean probing) {
         if (!probing) return out.write(work, frames);
         long hear = out.hearNs();
         double r = out.framesPerSecond();
@@ -432,11 +471,16 @@ public final class AudioPlayout {
         return s;
     }
 
+    /** Rises of D taken as a pitch-matched stretch instead of a resync. */
+    public int stretches() {
+        return stretches;
+    }
+
     public int hardResyncs() {
         return hardResyncs;
     }
 
-    /** The chunk at which the last hard resync happened (the same on every device for a change of D). */
+    /** The chunk at which the last hard resync or stretch happened (the same on every device for a change of D). */
     public long lastHardSeq() {
         return lastHardSeq;
     }

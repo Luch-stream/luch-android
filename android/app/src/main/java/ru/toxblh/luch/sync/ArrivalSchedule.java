@@ -29,7 +29,18 @@ public final class ArrivalSchedule {
     static final long BUCKET_US = 1_000_000;
     static final int BUCKETS = 30;
     static final long WINDOW_US = 10_000_000, RECENT_US = 500_000;
-    static final double QUANTILE = 0.995;
+    static final double QUANTILE = 0.95;
+    /**
+     * What D covers beyond the quantile. RECENT_WORST: the worst lateness of the last half second. LATE_HOLD (as the
+     * Linux, Mac and Windows receivers): a packet later than the quantile raises it to its lateness, held 60 s, then
+     * falling 1 ms a second. QUANTILE_ONLY: nothing.
+     */
+    public static final int RECENT_WORST = 0, LATE_HOLD = 1, QUANTILE_ONLY = 2;
+    static final long HOLD_US = 60_000_000;
+    static final double HOLD_FALL = 1e-3;
+    private int mode = LATE_HOLD;
+    private double holdUs;
+    private long holdAt = -1;
     /** The quantile in use: QUANTILE, or another for measuring (a debug build's files/audio_quantile). */
     private double quantile = QUANTILE;
     /** Beyond the quantile and the output path: the loop's 2 ms wake-ups and a decoder's own time. */
@@ -38,8 +49,8 @@ public final class ArrivalSchedule {
     static final long HEADROOM_US = 2_000;
     /** D falls once it is this much over the need, for {@link #FALL_AFTER_US}, by {@link #GLIDE} a second. */
     static final long FALL_SLACK_US = 4_000, FALL_AFTER_US = 10_000_000;
-    static final double GLIDE = 1e-4;
-    static final long STEP_DOWN_US = 30_000, MAX_JITTER_US = 100_000;
+    static final double GLIDE = 5e-4;
+    static final long STEP_DOWN_US = 100_000, MAX_JITTER_US = 100_000;
     /** The most of the wait for copies and a decoder's lag that D covers. */
     static final long MAX_EXTRA_US = 50_000;
     /** Half a second of packets before the first D: what the session's start drops anyway. */
@@ -112,6 +123,8 @@ public final class ArrivalSchedule {
         bucketStart = -1;
         curMinRel = Long.MAX_VALUE;
         lateHead = lateCount = 0;
+        holdUs = 0;
+        holdAt = -1;
         delayUs = -1;
         glideUs = 0;
         fallSince = lastTick = -1;
@@ -136,7 +149,8 @@ public final class ArrivalSchedule {
         pathUs = Math.round(pathHoldUs);
         this.pathUs = pathUs;
         this.extraUs = extraUs;
-        needUs = Math.min(MAX_JITTER_US, Math.round(Math.max(quantileUs, recentMaxUs))) + Math.max(0, pathUs) + MARGIN_US
+        if (mode == LATE_HOLD && holdAt >= 0 && nowUs - holdAt > HOLD_US) holdUs = Math.max(0, holdUs - HOLD_FALL * dt * 1e6);
+        needUs = coverUs() + Math.max(0, pathUs) + MARGIN_US
                 + Math.min(MAX_EXTRA_US, Math.max(0, extraUs));
         long effective = Math.round(delayUs - glideUs);
         if (delayUs < 0 || needUs > effective) {
@@ -164,6 +178,11 @@ public final class ArrivalSchedule {
     /** The D of the packets now (µs): steps up only; what it glides down by is in {@link #localUs}. */
     public long delayUs() {
         return Math.max(0, delayUs);
+    }
+
+    /** Local µs at which a packet of sender time {@code senderUs} arrives at the earliest (the floor, no glide). */
+    public long floorUs(long senderUs) {
+        return senderUs + Math.round(lineUs(senderUs));
     }
 
     /** Local µs at which sender time {@code senderUs} arrives at the floor, less the glide: where pts + D is heard. */
@@ -238,6 +257,10 @@ public final class ArrivalSchedule {
             if (at - lateAt[oldest] < WINDOW_US) grow();
             else lateCount--;
         }
+        if (mode == LATE_HOLD && lastTick >= 0 && lateness > quantileUs && lateness > holdUs) {
+            holdUs = lateness;
+            holdAt = at;
+        }
         lateAt[lateHead] = at;
         lateUs[lateHead] = (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, lateness));
         lateHead = (lateHead + 1) % lateAt.length;
@@ -275,7 +298,7 @@ public final class ArrivalSchedule {
         }
     }
 
-    /** The lateness that D covers: the 99.5th percentile above the floor, ms. */
+    /** The quantile of lateness above the floor (QUANTILE, or the one set), ms. */
     public double jitterMs() {
         return quantileUs / 1000.0;
     }
@@ -296,7 +319,21 @@ public final class ArrivalSchedule {
 
     /** The lateness D covers now (the quantile, or the worst of the last half second if more; capped), µs. */
     public long coverUs() {
-        return Math.min(MAX_JITTER_US, Math.round(Math.max(0, Math.max(quantileUs, recentMaxUs))));
+        return Math.min(MAX_JITTER_US, Math.round(Math.max(0, Math.max(quantileUs, beyondUs()))));
+    }
+
+    /** What D covers beyond the quantile, by {@link #mode}, µs. */
+    private double beyondUs() {
+        return mode == RECENT_WORST ? recentMaxUs : mode == LATE_HOLD ? holdUs : 0;
+    }
+
+    /** Measures with another rule beyond the quantile ({@link #RECENT_WORST}, {@link #LATE_HOLD}, {@link #QUANTILE_ONLY}). */
+    public void setMode(int mode) {
+        if (mode >= RECENT_WORST && mode <= QUANTILE_ONLY) this.mode = mode;
+    }
+
+    public int mode() {
+        return mode;
     }
 
     /** The playout delay in use now (D less the glide), ms. */
@@ -316,10 +353,11 @@ public final class ArrivalSchedule {
 
     /** What the need is made of, for the log. */
     public String explain() {
-        return String.format(java.util.Locale.US, "D %.1f ms: jitter p%s %.1f, worst of the last 0.5 s %.1f, output %.1f,"
+        return String.format(java.util.Locale.US, "D %.1f ms: jitter p%s %.1f, beyond it (%s) %.1f, output %.1f,"
                 + " copies and decoder %.1f, margin %.1f", delayMs(),
                 new java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US))
-                        .format(quantile * 100), quantileUs / 1000, recentMaxUs / 1000, pathUs / 1000.0,
+                        .format(quantile * 100), quantileUs / 1000,
+                mode == RECENT_WORST ? "worst of 0.5 s" : mode == LATE_HOLD ? "late held 60 s" : "none", beyondUs() / 1000, pathUs / 1000.0,
                 extraUs / 1000.0, MARGIN_US / 1000.0);
     }
 
