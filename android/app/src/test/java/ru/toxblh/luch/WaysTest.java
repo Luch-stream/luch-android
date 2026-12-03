@@ -46,18 +46,21 @@ public class WaysTest {
     @Test
     public void badgesSayWhatTheWayCanDo() {
         assertEquals(Arrays.asList("fast", "mirror", "media"), Ways.badges(way("luch"), true));
-        // A browser mirrors, but not at Luch's delay.
-        assertEquals(Arrays.asList("mirror", "media"), Ways.badges(way("browser"), true));
-        assertEquals(Collections.singletonList("media"), Ways.badges(way("cast"), true));
+        // A browser mirrors, but not at Luch's delay, and plays no files.
+        assertEquals(Collections.singletonList("mirror"), Ways.badges(way("browser"), true));
+        assertEquals(Arrays.asList("mirror", "media"), Ways.badges(way("cast"), true));
         assertEquals(Collections.singletonList("media"), Ways.badges(way("dlna"), true));
         assertEquals(Collections.singletonList("mirror"), Ways.badges(way("miracast"), true));
-        assertEquals(Collections.singletonList("audio"), Ways.badges(way("airplay"), true));
-        assertEquals(Arrays.asList("audio", "speaker"), Ways.badges(way("airplay"), false));
-        // Cast with Cast Streaming shows the screen too.
-        Ways.Way mirroring = new Ways.Way("cast", "cast:1", Arrays.asList("mirror", "media"));
-        assertEquals(Arrays.asList("mirror", "media"), Ways.badges(mirroring, true));
-        assertFalse(Ways.saysNoMirror(mirroring));
-        assertTrue(Ways.saysNoMirror(way("cast")));
+        assertEquals(Arrays.asList("mirror", "media"), Ways.badges(way("airplay"), true));
+        // An AirPlay speaker: its row says audio and volume only, and no screen.
+        Ways.Way speaker = new Ways.Way("airplay", "airplay:1", Arrays.asList("audio", "volume"));
+        assertEquals(Arrays.asList("audio", "speaker"), Ways.badges(speaker, false));
+        assertTrue(Ways.saysNoMirror(speaker));
+        // Cast mirrors; a sender that does not mirror over it says so on its row.
+        assertFalse(Ways.saysNoMirror(way("cast")));
+        Ways.Way mediaOnly = new Ways.Way("cast", "cast:1", Arrays.asList("media", "photo"));
+        assertEquals(Collections.singletonList("media"), Ways.badges(mediaOnly, true));
+        assertTrue(Ways.saysNoMirror(mediaOnly));
         assertFalse(Ways.saysNoMirror(way("dlna")));
     }
 
