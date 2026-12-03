@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ru.toxblh.luch.sync;
 
+import java.util.ArrayDeque;
 import java.util.Arrays;
 
 /**
@@ -12,9 +13,9 @@ import java.util.Arrays;
  * {@code arrival − pts} (the fastest packets of each second) is the way; its slope is the sender's clock against this
  * one (20 to 100 ppm on real crystals), which a fit over the last half minute follows. A packet's lateness is how far
  * it came above that line; packets that come together are one arrival, as late as the latest of them. D is then what
- * 95 % of the last ten seconds' arrivals need to be in time (or more, for a minute, after a packet later than that;
- * up to 5 ms more after one run of them, as after a stall), plus the output's own path (the track's buffer and what is
- * behind it) and a margin: the same rule as a group's {@code need_ms} (PROTOCOL.md 4k).
+ * 95 % of the last ten seconds' arrivals need to be in time (or more, for a minute, after a packet later than that, up
+ * to 5 ms more after one run of them; or after a stall of the network, its length), plus the output's own path (the
+ * track's buffer and what is behind it) and a margin: the same rule as a group's {@code need_ms} (PROTOCOL.md 4k).
  *
  * <p>D rises at once when more is needed, and half as far again as it had to rise, since jitter that grows tends to
  * grow on: one jump, which the playout takes as whole pitch periods of the sound (Stretch). It falls slowly by itself:
@@ -22,8 +23,8 @@ import java.util.Arrays;
  * playout follows with single dropped frames (inaudible), so a calmer network gives its latency back without a sound.
  * More than 100 ms over the need (after a stall of the network or of the device) it goes down in one step instead, a
  * fade, rather than minutes of glide. D never covers more than 100 ms of
- * jitter, nor more than 50 ms for redundant copies and the decoder: later than that, a lost moment of sound is better
- * than the sound that far behind the picture. Pure code:
+ * jitter (250 ms for a stall), nor more than 50 ms for redundant copies and the decoder: later than that, a lost moment
+ * of sound is better than the sound that far behind the picture. Pure code:
  * the simulator runs it against a drifting sender.
  */
 public final class ArrivalSchedule {
@@ -41,21 +42,39 @@ public final class ArrivalSchedule {
     static final long TOGETHER_US = 500;
     /**
      * What D covers beyond the quantile. RECENT_WORST: the worst lateness of the last half second. LATE_HOLD (as the
-     * Mac and Windows receivers): a packet later than the quantile raises it to its lateness, held 60 s, then falling
-     * 1 ms a second; one run of them at most {@link #HOLD_MAX_US} past the quantile. QUANTILE_ONLY: nothing.
+     * Mac and Windows receivers): a packet later than the quantile raises it to its lateness, and a stall of the
+     * network to its length, held 60 s; one run of late packets at most {@link #HOLD_MAX_US} past the quantile.
+     * QUANTILE_ONLY: nothing.
      */
     public static final int RECENT_WORST = 0, LATE_HOLD = 1, QUANTILE_ONLY = 2;
     static final long HOLD_US = 60_000_000;
     /**
      * The most one run of late packets is held past the quantile, and how soon another must come for more. What was
-     * late once comes again (a sender's timer, its card's periods), but a stall of the network is for concealment, not
-     * up to 100 ms more delay kept for minutes.
+     * late once comes again (a sender's timer, its card's periods); a lateness beyond that in one run is a stall's.
      */
     static final long HOLD_MAX_US = 5_000, AGAIN_US = 1_000_000;
-    static final double HOLD_FALL = 1e-3;
+    /**
+     * A stall of the network is held as long, up to this. Over 15 minutes of a Mac's Wi-Fi, stalls were 40 to 80 ms
+     * most of the time, one in ten 150 ms or more, one in a hundred 250 ms or more (up to 420): those are rare enough
+     * to run dry for, rather than to keep the sound that far behind for a minute.
+     */
+    static final long STALL_MAX_US = 250_000;
     private int mode = LATE_HOLD;
+    /**
+     * What is held, of late packets and stalls, over the last HOLD_US: {when, µs}, each later one less than the one
+     * before (one no more than a later one's is of no more use); the first is what D covers.
+     */
+    private final ArrayDeque<long[]> holds = new ArrayDeque<>();
     private double holdUs;
-    private long holdAt = -1;
+    /**
+     * The packets that came last, one after another with less than half a packet between them (a burst, however
+     * slowly it is read): when the last came, how many, the most late of them, how far they took the pts on; how long
+     * nothing came before them, and how far the arrival before had taken the pts on (the sound that quiet was covered by).
+     */
+    private long arrivalAt = Long.MIN_VALUE, arrivalLate, arrivalSound, arrivalQuiet, arrivalCovered;
+    private int arrivalPackets;
+    /** A packet's length: the least step of the pts seen (one lost doubles a step, never halves one). */
+    private long packetUs = Long.MAX_VALUE;
     /** The last runs of packets later than the hold's cap: when each ended, the latest of it; whether one goes on. */
     private final long[] runAt = new long[16], runPeak = new long[16];
     private int runs;
@@ -119,6 +138,8 @@ public final class ArrivalSchedule {
             pts = pts32 & 0xffffffffL;
             rel = arrivalUs - pts;
         }
+        long step = lastPts == Long.MIN_VALUE ? 0 : Math.max(0, pts - lastPts);
+        if (step > 0) packetUs = Math.min(packetUs, step);
         if (lastPts == Long.MIN_VALUE || pts > lastPts) lastPts = pts;
         if (firstArrival < 0) firstArrival = arrivalUs;
         if (bucketStart < 0) bucketStart = arrivalUs;
@@ -131,7 +152,9 @@ public final class ArrivalSchedule {
             curMinPts = pts;
         }
         if (!haveLine && rel < c) c = rel;   // until the first second is in: the floor so far, no slope
-        addLateness(arrivalUs, Math.round(rel - lineUs(pts)));
+        long lateness = Math.round(rel - lineUs(pts));
+        arrived(arrivalUs, lateness, step);
+        addLateness(arrivalUs, lateness);
         return pts;
     }
 
@@ -146,8 +169,10 @@ public final class ArrivalSchedule {
         bucketStart = -1;
         curMinRel = Long.MAX_VALUE;
         lateHead = lateCount = 0;
+        holds.clear();
         holdUs = 0;
-        holdAt = -1;
+        arrivalAt = Long.MIN_VALUE;
+        packetUs = Long.MAX_VALUE;
         Arrays.fill(runAt, Long.MIN_VALUE / 2);
         afterBeyond = false;
         delayUs = -1;
@@ -174,7 +199,9 @@ public final class ArrivalSchedule {
         pathUs = Math.round(pathHoldUs);
         this.pathUs = pathUs;
         this.extraUs = extraUs;
-        if (mode == LATE_HOLD && holdAt >= 0 && nowUs - holdAt > HOLD_US) holdUs = Math.max(0, holdUs - HOLD_FALL * dt * 1e6);
+        // A hold is let go a minute after it came, even while lesser ones come: then D falls as it does.
+        while (!holds.isEmpty() && nowUs - holds.peekFirst()[0] > HOLD_US) holds.pollFirst();
+        holdUs = holds.isEmpty() ? 0 : holds.peekFirst()[1];
         needUs = coverUs() + Math.max(0, pathUs) + MARGIN_US
                 + Math.min(MAX_EXTRA_US, Math.max(0, extraUs));
         long effective = Math.round(delayUs - glideUs);
@@ -275,10 +302,30 @@ public final class ArrivalSchedule {
         c += Math.min(0, lowest);
     }
 
+    /** Notes a packet {@code lateness} late, which took the pts on by {@code step}, in its arrival. */
+    private void arrived(long at, long lateness, long step) {
+        long apart = packetUs == Long.MAX_VALUE ? TOGETHER_US : Math.max(TOGETHER_US, packetUs / 2);
+        if (arrivalAt != Long.MIN_VALUE && at - arrivalAt < apart) {
+            arrivalPackets++;
+            arrivalLate = Math.max(arrivalLate, lateness);
+            arrivalSound += step;
+        } else {
+            arrivalQuiet = arrivalAt == Long.MIN_VALUE ? 0 : at - arrivalAt;
+            arrivalCovered = arrivalAt == Long.MIN_VALUE ? 0 : arrivalSound;
+            arrivalPackets = 1;
+            arrivalLate = lateness;
+            arrivalSound = step;
+        }
+        arrivalAt = at;
+    }
+
     private void addLateness(long at, long lateness) {
         int last = (lateHead - 1 + lateAt.length) % lateAt.length;
         boolean together = lateCount > 0 && at - lateAt[last] < TOGETHER_US;
-        if (mode == LATE_HOLD && lastTick >= 0) hold(at, lateness);
+        if (mode == LATE_HOLD && lastTick >= 0) {
+            hold(at, lateness);
+            stall(at);
+        }
         if (together) {
             // Came with the one before: one arrival, as late as the latest of them.
             lateAt[last] = at;
@@ -323,10 +370,30 @@ public final class ArrivalSchedule {
             held = Math.max(held, second);
         }
         afterBeyond = beyond;
-        if (lateness > quantileUs && held > holdUs) {
-            holdUs = held;
-            holdAt = at;
-        }
+        if (lateness > quantileUs) keep(at, Math.round(Math.min(held, MAX_JITTER_US)));
+    }
+
+    /**
+     * A stall: a Wi-Fi link that stops sending for a while, then sends all it kept at once. The sound runs dry, and
+     * those of the burst are one run of late packets, held only {@link #HOLD_MAX_US} past the quantile; but a stall
+     * comes again, as long or less. So its length is held as a late packet's lateness is, and the stalls after it are
+     * played through. It lasted no longer than the quiet before the burst, nor than the burst's lateness and a packet
+     * (the first one held up may have been sent up to a packet after it began), and the next as long may begin just as
+     * one is sent: that much is held. It is a stall when several packets come at once after nothing came for longer
+     * than the sound the last arrival brought, a late packet's hold and a packet: a shorter one cannot be told from a
+     * packet late on its own, which the next follows closely.
+     */
+    private void stall(long at) {
+        if (arrivalPackets < 2 || packetUs == Long.MAX_VALUE) return;
+        if (arrivalQuiet - arrivalCovered <= quantileUs + HOLD_MAX_US + packetUs) return;
+        keep(at, Math.min(STALL_MAX_US, Math.min(arrivalQuiet, arrivalLate + packetUs)));
+    }
+
+    /** Holds {@code us} from {@code at} on, for HOLD_US. */
+    private void keep(long at, long us) {
+        while (!holds.isEmpty() && holds.peekLast()[1] <= us) holds.pollLast();
+        holds.addLast(new long[]{at, us});
+        holdUs = holds.peekFirst()[1];
     }
 
     private static int clamp(long v) {
@@ -383,14 +450,17 @@ public final class ArrivalSchedule {
         return pathUs / 1000.0;
     }
 
-    /** The lateness D covers now (the quantile, or the worst of the last half second if more; capped), µs. */
+    /**
+     * The lateness D covers now (the quantile, or beyond it by {@link #mode}; capped at {@link #MAX_JITTER_US}, a
+     * stall's at {@link #STALL_MAX_US}), µs.
+     */
     public long coverUs() {
-        return Math.min(MAX_JITTER_US, Math.round(Math.max(0, Math.max(quantileUs, beyondUs()))));
+        return Math.round(Math.max(0, Math.max(Math.min(MAX_JITTER_US, quantileUs), beyondUs())));
     }
 
     /** What D covers beyond the quantile, by {@link #mode}, µs. */
     private double beyondUs() {
-        return mode == RECENT_WORST ? recentMaxUs : mode == LATE_HOLD ? holdUs : 0;
+        return mode == RECENT_WORST ? Math.min(MAX_JITTER_US, recentMaxUs) : mode == LATE_HOLD ? holdUs : 0;
     }
 
     /** Measures with another rule beyond the quantile ({@link #RECENT_WORST}, {@link #LATE_HOLD}, {@link #QUANTILE_ONLY}). */
@@ -423,7 +493,7 @@ public final class ArrivalSchedule {
                 + " copies and decoder %.1f, margin %.1f", delayMs(),
                 new java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US))
                         .format(quantile * 100), quantileUs / 1000,
-                mode == RECENT_WORST ? "worst of 0.5 s" : mode == LATE_HOLD ? "late held 60 s" : "none", beyondUs() / 1000, pathUs / 1000.0,
+                mode == RECENT_WORST ? "worst of 0.5 s" : mode == LATE_HOLD ? "late or stall held 60 s" : "none", beyondUs() / 1000, pathUs / 1000.0,
                 extraUs / 1000.0, MARGIN_US / 1000.0);
     }
 
