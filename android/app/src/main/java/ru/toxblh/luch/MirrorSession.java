@@ -1412,15 +1412,22 @@ final class MirrorSession {
         }
 
         /**
-         * An AAudio stream where a test asked for one (AAudioSink.wanted: "aaudio" exclusive, "aaudio-shared"), at the
-         * stream's rate; null for the AudioTrack: not asked, or no such stream opens (an exclusive one the system
-         * shares is closed again).
+         * The AAudio stream for the sound, at the stream's rate, or null for the AudioTrack. By default a shared
+         * low-latency stream, kept only where the system says it is MMAP: it skips the mixer, which on an XGIMI MoGo 4
+         * held ~80 ms (D 154 -> 67 ms). A test may ask (AAudioSink.wanted) for "aaudio" (exclusive), "aaudio-shared"
+         * (kept without MMAP too) or "audiotrack". An exclusive stream the system shares is closed again.
          */
         private AudioOut aaudioOut() {
             String w = AAudioSink.wanted();
-            if (!w.startsWith("aaudio")) return null;
+            if (w.equals("audiotrack") || !AAudioSink.available()) return null;
+            boolean asked = w.startsWith("aaudio");
             StringBuilder why = new StringBuilder();
-            AAudioSink s = AAudioSink.open(audioRate, audioChannels, !w.equals("aaudio-shared"), why);
+            AAudioSink s = AAudioSink.open(audioRate, audioChannels, w.equals("aaudio"), why);
+            if (s != null && !asked && s.mmap != 1) {
+                why.append(s.describe()).append(", not MMAP");
+                s.release();
+                s = null;
+            }
             if (s == null) {
                 Log.i(LuchService.TAG, "audio: " + why + "; the AudioTrack instead");
                 return null;

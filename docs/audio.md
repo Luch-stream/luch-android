@@ -208,17 +208,27 @@ The floor is the output's path: the track's timestamps put the speaker 113 to 11
 not to be had on this route; D sits 12 to 17 ms above the path (jitter, decoder, 3 ms margin). Not yet checked
 against the speaker with a microphone.
 
-**Below the mixer: AAudio (an experiment, not measured yet).** The track already reports the low-latency mode (20 ms used
-of a 144 ms buffer; the 'F' in `dumpsys media.audio_flinger` not yet checked), so the 113 ms behind the mixer look
-like the HAL's own, which no AudioTrack option takes off. Only MMAP,
-where the app writes into the HAL's buffer itself, can skip them. A `-PluchDev` build carries `libluchaudio`
-(`src/main/cpp`, AAudio through `dlopen`, as the APK runs from 5.0) and `AAudioSink`: with
-`adb shell setprop debug.luch.audio_out aaudio` the next session's sound goes to an AAudio stream asked for exclusive
-use and low latency (`aaudio-shared`: shared), and the log's "audio track:" line says what was granted (sharing,
-MMAP, burst). A stream the system shares when exclusive was asked, or one that does not open, is closed and the
-AudioTrack used, as without the property. The playout and its D are the same on both: the output path comes from
-the stream's own timestamps (`AAudioStream_getTimestamp`). Before trying it on a TV: `getprop aaudio.mmap_policy`
-(2 or 3: MMAP is there) and `dumpsys media.audio_flinger` (an MMAP thread).
+**Below the mixer: AAudio.** The track already reports the low-latency mode (20 ms used of a 144 ms buffer), so the
+113 ms behind the mixer are the HAL's own, which no AudioTrack option takes off. Only MMAP, where the audio service
+writes into the HAL's buffer itself, skips them. A `-PluchDev` build carries `libluchaudio` (`src/main/cpp`, AAudio
+through `dlopen`, as the APK runs from 5.0) and `AAudioSink`, and by default sends the sound to a shared low-latency
+AAudio stream where the system says that stream is MMAP; otherwise (no MMAP, not told, Android before 8, no library)
+the AudioTrack, as before. `adb shell setprop debug.luch.audio_out` picks for a test: `audiotrack`, `aaudio-shared`
+(kept without MMAP too) or `aaudio` (exclusive; a stream the system shares instead is closed). The log's
+"audio track:" line says what was granted (sharing, MMAP, burst). The playout and its D are the same on both: the
+output path comes from the stream's own timestamps (`AAudioStream_getTimestamp`).
+
+Measured on the MoGo 4 (2026-12-04, the devRelease build, a 440 Hz tone from luchd on Wi-Fi, 2 minutes each):
+
+| Output | D, Opus | D, PCM | Output path | Underruns |
+|---|---|---|---|---|
+| AudioTrack | 154 ms | 147 ms | ~136 ms | 2 / 0 |
+| AAudio shared, MMAP (burst 384 frames) | 67 ms | 64 ms | ~53 ms | 0 / 1 |
+
+Exclusive is refused there: the HAL's MMAP buffer is not shareable ("exclusive FD cannot be used by client" in
+`AAudioServiceEndpointMMAP`), so AAudio's service mixes into it for the app. The output path is the system's
+timestamp, not yet checked against the speaker with a microphone. Release and F-Droid builds carry no native code
+yet, so they keep the AudioTrack: shipping it there is still to decide.
 
 ## How others do it (November 2026)
 
@@ -241,6 +251,7 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset). Paths a
 
 - libopus PLC instead of the fade (MediaCodec cannot; it needs libopus in the APK, which F-Droid's build would have
   to build from source).
-- AAudio (MMAP where the TV has it) for the last few milliseconds: needs NDK code; the APK has none.
+- The AAudio output in release and F-Droid builds (native code they build from source); a microphone check of its
+  output path.
 - The senders: luchd's capture (pipewiresrc on the sink's monitor, 48 kHz, pre-skip 120), the Mac's, Windows' and
   the browser's receivers: the same playout, copies and fades.

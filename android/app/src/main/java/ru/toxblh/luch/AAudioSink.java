@@ -5,9 +5,9 @@ import android.os.Build;
 
 /**
  * An AAudio output stream for the session's sound (libluchaudio, src/main/cpp): asked for low latency and, where
- * asked, exclusive use of the output, which on a device with MMAP skips the mixer and the HAL's own buffering. Only
- * where a test asks for it ({@link #wanted()}); AudioTrack stays the default, and the place to fall back to when no
- * stream opens, or none opens exclusive when that was asked.
+ * asked, exclusive use of the output, which on a device with MMAP skips the mixer and the HAL's own buffering. Used
+ * by default where the shared stream is MMAP; a test may ask for another output ({@link #wanted()}). AudioTrack is
+ * the place to fall back to when no stream opens, it is not MMAP, or none opens exclusive when that was asked.
  */
 final class AAudioSink {
     /** AAudio's sharing modes, and its low-latency performance mode. */
@@ -43,9 +43,14 @@ final class AAudioSink {
         }
     }
 
+    /** AAudio and libluchaudio are there (Android 8 and later). */
+    static boolean available() {
+        return Build.VERSION.SDK_INT >= 26 && LOADED;
+    }
+
     /**
-     * The output a test asked for with {@code adb shell setprop debug.luch.audio_out aaudio} (exclusive) or
-     * {@code aaudio-shared}: "" for the AudioTrack, the default. Read through getprop, which every app may run.
+     * The output a test asked for with {@code adb shell setprop debug.luch.audio_out aaudio} (exclusive),
+     * {@code aaudio-shared} or {@code audiotrack}: "" for the default (a shared stream where it is MMAP). Read through getprop, which every app may run.
      */
     static String wanted() {
         if (Build.VERSION.SDK_INT < 26 || !LOADED) return "";
