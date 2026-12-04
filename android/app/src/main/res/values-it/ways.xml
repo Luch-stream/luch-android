@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The ways to a TV and the badges of what it can do in Italian (values/ways.xml, from luch-linux
+     assets/transports/ways.json). WaysTest checks that every way has its words here too. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
+    <string name="way_luch_name">Luch</string>
+    <string name="way_luch_line">Luch sulla TV: il ritardo più basso (~20–40 ms), funziona tutto</string>
+    <string name="way_cast_name">Google Cast</string>
+    <string name="way_cast_line">Chromecast, Google TV: schermo ~150 ms, video in qualità piena</string>
+    <string name="way_cast_line_no_mirror">Chromecast, Google TV: video e foto in qualità piena, ~2 s per iniziare</string>
+    <string name="way_miracast_name">Miracast</string>
+    <string name="way_miracast_line">La maggior parte delle TV Samsung, LG, Sony: schermo ~100–250 ms, nessuna app; il Wi-Fi si ferma mentre mostra</string>
+    <string name="way_mice_name">Miracast in rete</string>
+    <string name="way_mice_line">PC Windows, Surface Hub, adattatori Microsoft: schermo ~100–250 ms, il Wi-Fi resta connesso</string>
+    <string name="way_airplay_name">AirPlay</string>
+    <string name="way_airplay_line">Apple TV, molte TV Samsung/LG/Roku: schermo ~250 ms, video</string>
+    <string name="way_airplay_line_no_mirror">HomePod, altoparlanti AirPlay: l\'audio di questo computer</string>
+    <string name="way_browser_name">Browser della TV</string>
+    <string name="way_browser_line">Il browser della TV apre la pagina di Luch: schermo ~150–400 ms, niente da installare</string>
+    <string name="way_dlna_name">DLNA</string>
+    <string name="way_dlna_line">Quasi ogni smart TV: solo video e foto; lo schermo arriva con secondi di ritardo</string>
+    <string name="badge_fast_name">Ritardo basso</string>
+    <string name="badge_fast_hint">Adatto a giochi, mouse e penna</string>
+    <string name="badge_mirror_name">Mostra lo schermo</string>
+    <string name="badge_mirror_hint">Lo schermo di questo computer o una finestra sulla TV</string>
+    <string name="badge_media_name">Riproduce video</string>
+    <string name="badge_media_hint">La TV riproduce da sé un file o un link, in qualità piena</string>
+    <string name="badge_audio_name">Solo audio</string>
+    <string name="badge_audio_hint">L\'audio di questo computer, la TV come altoparlante</string>
+    <string name="badge_speaker_name">Altoparlante</string>
+    <string name="badge_speaker_hint">Senza schermo: solo audio</string>
+    <string name="ways_auto">automatico</string>
+    <string name="ways_auto_hint">Luch sceglie da sé il modo migliore</string>
+    <string name="ways_other_ways">Altri modi…</string>
+    <string name="ways_ways">Come raggiungerla</string>
+    <string name="ways_via">tramite %1$s</string>
+</resources>

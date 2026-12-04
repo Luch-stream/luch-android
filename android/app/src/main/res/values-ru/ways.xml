@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- The ways to a TV and the badges of what it can do, from luch-linux assets/transports/ways.json (GPL-3.0-or-later).
+     All of them are kept (some are for the computers' apps). Change them there and copy here; WaysTest checks that every way has its words in every language (en, ru, it). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="UnusedResources">
+    <string name="way_luch_name">Луч</string>
+    <string name="way_luch_line">Луч на ТВ: самая малая задержка (~20–40 мс), работает всё</string>
+    <string name="way_cast_name">Google Cast</string>
+    <string name="way_cast_line">Chromecast, Google TV: экран ~150 мс, видео в полном качестве</string>
+    <string name="way_cast_line_no_mirror">Chromecast, Google TV: видео и фото в полном качестве, старт ~2 с</string>
+    <string name="way_miracast_name">Miracast</string>
+    <string name="way_miracast_line">Большинство ТВ Samsung, LG, Sony: экран ~100–250 мс без приложения; Wi-Fi на время показа занят</string>
+    <string name="way_mice_name">Miracast по сети</string>
+    <string name="way_mice_line">Компьютеры с Windows, Surface Hub, адаптеры Microsoft: экран ~100–250 мс, Wi-Fi не прерывается</string>
+    <string name="way_airplay_name">AirPlay</string>
+    <string name="way_airplay_line">Apple TV, многие ТВ Samsung/LG/Roku: экран ~250 мс, видео</string>
+    <string name="way_airplay_line_no_mirror">HomePod, колонки AirPlay: звук этого компьютера</string>
+    <string name="way_browser_name">Браузер ТВ</string>
+    <string name="way_browser_line">Браузер самого ТВ открывает страницу Луча: экран ~150–400 мс, ничего не ставить</string>
+    <string name="way_dlna_name">DLNA</string>
+    <string name="way_dlna_line">Почти любой умный ТВ: только видео и фото; экран — с опозданием в секунды</string>
+    <string name="badge_fast_name">Малая задержка</string>
+    <string name="badge_fast_hint">Годится для игр, мыши и пера</string>
+    <string name="badge_mirror_name">Показ экрана</string>
+    <string name="badge_mirror_hint">Экран или окно этого компьютера на ТВ</string>
+    <string name="badge_media_name">Видео и фото</string>
+    <string name="badge_media_hint">ТВ сам играет файл или ссылку в полном качестве</string>
+    <string name="badge_audio_name">Только звук</string>
+    <string name="badge_audio_hint">Звук этого компьютера, ТВ как колонка</string>
+    <string name="badge_speaker_name">Колонка</string>
+    <string name="badge_speaker_hint">Без экрана: только звук</string>
+    <string name="ways_auto">автоматически</string>
+    <string name="ways_auto_hint">Луч сам выбирает лучший способ</string>
+    <string name="ways_other_ways">Другие способы…</string>
+    <string name="ways_ways">Как подключаться</string>
+    <string name="ways_via">через %1$s</string>
+</resources>

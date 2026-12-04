@@ -50,19 +50,24 @@ android {
     // Where the APK is published decides whether it may update itself:
     //  - github: the release APK on GitHub, updates itself from GitHub releases (docs/updates.md);
     //  - fdroid, play: the store updates the app; a self-updater there is against both stores' rules.
+    // GALLERY_LIBRARY: the gallery reads the phone's photos and videos itself (with the permission); Play's build only
+    // takes what the system's photo picker gives it (src/play/AndroidManifest.xml).
     flavorDimensions = ['store']
     productFlavors {
         github {
             dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'true'
+            buildConfigField 'boolean', 'GALLERY_LIBRARY', 'true'
         }
         fdroid {
             dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
+            buildConfigField 'boolean', 'GALLERY_LIBRARY', 'true'
         }
         play {
             dimension = 'store'
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
+            buildConfigField 'boolean', 'GALLERY_LIBRARY', 'false'
         }
     }
 
@@ -95,6 +100,28 @@ android {
             } else if (debugSign) {
                 signingConfig = signingConfigs.debug
             }
+        }
+        // -PluchDev also adds devRelease (assembleGithubDevRelease -PluchDev): the release as it ships (R8, not
+        // debuggable, BuildConfig.DEBUG false) but installed as ru.toxblh.luch.dev and signed with the debug key, so it
+        // replaces the debug -PluchDev build in place. For timing on a slow TV, where ART's debuggable mode makes the
+        // debug build several times slower. Not defined otherwise: CI and F-Droid see the same variants as before.
+        if (project.hasProperty('luchDev')) {
+            devRelease {
+                initWith release
+                applicationIdSuffix = '.dev'
+                versionNameSuffix = '-dev'
+                signingConfig = signingConfigs.debug
+                matchingFallbacks = ['release']
+            }
+        }
+    }
+
+    // libluchaudio (src/main/cpp): the AAudio output for MirrorSession's sound (AAudioSink, docs/audio.md), in every
+    // build; F-Droid builds it from source with this NDK. AAudioSink falls back to the AudioTrack where it is missing.
+    ndkVersion = '27.1.12297006'
+    externalNativeBuild {
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
         }
     }
 

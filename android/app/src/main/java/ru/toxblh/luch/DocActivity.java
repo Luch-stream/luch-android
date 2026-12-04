@@ -112,6 +112,7 @@ public class DocActivity extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Ui.theme(this, true);   // over a picture: always dark
         instance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
@@ -347,6 +348,7 @@ public class DocActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Ui.theme(this, true);
         ink.toFront();
     }
 

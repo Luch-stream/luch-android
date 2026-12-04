@@ -272,6 +272,7 @@ final class ShareServer implements Closeable {
             case "gif": return "image/gif";
             case "bmp": return "image/bmp";
             case "heic": case "heif": return "image/heif";
+            case "avif": return "image/avif";
             case "pdf": return "application/pdf";
             case "ppt": return "application/vnd.ms-powerpoint";
             case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation";

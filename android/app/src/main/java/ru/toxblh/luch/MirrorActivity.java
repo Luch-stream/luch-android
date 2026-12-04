@@ -4,7 +4,6 @@ package ru.toxblh.luch;
 import android.app.Activity;
 import android.content.Intent;
 import android.view.ViewGroup;
-import android.net.wifi.WifiManager;
 import android.view.Display;
 import android.os.Build;
 import android.os.Bundle;
@@ -41,7 +40,6 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     private TextView hotBadge;
     /** The session this screen is showing; a newer one must not be stopped by this screen's teardown. */
     private MirrorSession session;
-    private WifiManager.WifiLock wifiLock;
     private TextView stats;
     private boolean statsOn;
     /** The latency lab (PROTOCOL.md 4j), on for the sender that asked until it says off or goes. */
@@ -70,6 +68,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        Ui.theme(this, true);   // over a picture: always dark
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The app opts into the new back handling (Android 13+), where onBackPressed is no longer called: without this,
         // Back closed the screen and the session ended a second later as "screen_closed" instead of "back" at once.
@@ -346,20 +345,8 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onResume() {
         super.onResume();
-        WifiManager wifi = Compat.service(getApplicationContext(), WifiManager.class);
-        if (wifi != null && wifiLock == null) {
-            int mode = Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                    : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-            wifiLock = wifi.createWifiLock(mode, "luch-mirror");
-            wifiLock.acquire();
-        }
-    }
-
-    @Override
-    protected void onPause() {
-        if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
-        wifiLock = null;
-        super.onPause();
+        Ui.theme(this, true);
+        // The Wi-Fi lock is the session's (MirrorSession, WifiHold): it holds for sound only too.
     }
 
     @Override

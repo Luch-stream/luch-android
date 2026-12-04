@@ -90,7 +90,8 @@ public class PairCode extends Activity {
             finish();
             return;
         }
-        EditText digits = new EditText(this);
+        Ui.theme(this, false);   // the dialog in the phone's dark or light; the field drawn in the dialog's theme
+        EditText digits = new EditText(new android.view.ContextThemeWrapper(this, Compat.alertTheme()));
         digits.setInputType(InputType.TYPE_CLASS_NUMBER);
         digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Pairing.DIGITS)});
         digits.setGravity(Gravity.CENTER);

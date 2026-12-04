@@ -18,7 +18,14 @@ sides together.
     refusal limits, guest mode; plain logic with a test clock), `PairPrompt` (the card in the corner),
     `MediaCrypt` (sealed frames). On-device: `PairingFlowTest` installs a `Gate` of its own; `TestSender` is a
     paired TLS sender by default.
-  - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen.
+  - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen. Its sound is Opus
+    (a MediaCodec decoder, fed in sequence by `sync/InOrder`) or raw PCM (`audio/pcm`), PROTOCOL.md 4, always played
+    at pts + D by `sync/AudioPlayout`: D and the sender's clock from the arrivals (`sync/ArrivalSchedule`) without a
+    group, the group's with one; `sync/Conceal` stands in for a lost frame with a fade; `AudioRed` reads and writes
+    redundant copies of earlier frames, `sync/Copies` says which go in their frame's place; `AudioOut` is the track (resampled by `sync/Resampler` to an output that runs
+    at another rate). All but `AudioOut` are plain Java with JVM tests (`ArrivalSimTest` against a drifting sender
+    and a lossy path). `Caps.soundFormats` is what `hw.audio` lists (the status screen's "Sound format" puts PCM
+    first). Measuring the sound: `AudioTap` (debug builds), `AudioQualityTest`, `tools/audio_check.py`, docs/audio.md.
   - Input to the sender (PROTOCOL.md 4i): `InputLink` (the grant, the sending thread), `InputWire` (the state and
     its datagrams), `KeyMap` (Android key codes as evdev codes, gamepad bits), `Touchpad` (touchpad gestures); the
     last three are plain Java with JVM tests. `MirrorActivity` feeds them: a remote's keys stay on the receiver, only
@@ -55,8 +62,30 @@ sides together.
     once, the last used on top; `ReceiverBrowse` when the receiver is off), `SharePlan` (what was shared → photo,
     media, doc, open_app, or the screen with the file opened here for office files), `ShareServer` (the files over
     HTTP with Range, to that receiver only), `CastService` (the show, its notification: photos and pages turned,
-    pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder). `Link`, `SharePlan`,
-    `ShareServer`, `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit` and `Sender.chooseCodec` have JVM tests.
+    pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
+    sound's format (`AudioFeed`: Opus, or raw PCM in 5 ms frames). `Link`, `SharePlan`, `ShareServer`,
+    `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit`, `Sender.chooseCodec` and `Sender.chooseSound` have JVM tests.
+  - The phone's gallery: `GalleryPane` (day headings, albums, picking several, the TV chip, `SwipePager` full
+    screen with what is on the TV: turns, play, seek, speed, sound, subtitles, slideshow), hosted by the phone's
+    Gallery tab and by `GalleryActivity` alone. `GalleryStore` (MediaStore with the photo and video permission in the
+    github and fdroid builds; only the system photo picker in the play build, which declares no such permission:
+    `src/play`), `Thumbs` (the phone's own thumbnails, never sent). It feeds the share machinery: the first tap goes
+    through `ShareActivity` (`CastService.share`, `EXTRA_TO` for the TV the chip names), the next ones over the same
+    connection (`CastService.replace`, `turn`, `media`, `track`, `slideshow`), and `CastService.Now` with its
+    watchers says what is up. Plain Java with JVM tests: `GalleryList` (order, albums, day rows), `GalleryShow` (the
+    photos around the one tapped, at most `PhotoSession.MAX_ITEMS`; a video alone), `GallerySelection`, `MediaTracks`
+    (a video's tracks and size from media_state), `PhotoView` (photo_view's zoom and the sums for drawing and decoding
+    the part seen; `ZoomImage` draws it on both ends with BitmapRegionDecoder), `ImageTypes` (the welcome's
+    image_types; `ImageProbe` decodes a HEIC and an AVIF sample on the receiver), `PhotoTurns` (which photo is up when the phone's and the remote's
+    turns cross) and `GalleryFollow` (when the full screen view follows the TV). `GalleryCastTest` runs a show
+    against this device's own receiver over loopback (the original byte for byte, the video at its size).
+  - Two faces: `DeviceClass` (TV, phone, tablet; JVM test) decides. A TV gets `StatusActivity`'s receiver-first
+    screen for the remote (`tvTop`, the panel on the right scrolling alone); a phone or tablet its home of three
+    pages under a bar or rail (`phoneShell`: TVs, Gallery, Settings; the receiver is in Settings). Each TV on the TVs
+    page says how it is reached and what that can do (`Ways`, JVM-tested; `WayViews`), with "Other ways…";
+    `WaysScreenTest` checks it. `Ui` holds the
+    palette, dark or light (`Ui.theme`, the "look" setting; a TV and the picture screens are always dark).
+    `GalleryUxTest` checks both on an emulator of each kind.
 - `android/app/src/androidTest/`: on-device tests; `MirrorStartTest` plays the sender over localhost.
 - `tools/testsend.py`: a test sender (ffmpeg's test pattern) for checking a receiver by hand.
 
@@ -69,6 +98,10 @@ sides together.
   (`BuildConfig.SELF_UPDATE`; the install permissions are only in `src/github`). See [docs/updates.md](docs/updates.md).
 - `cd android && ./gradlew assembleFdroidRelease`: unsigned, as F-Droid builds it; `assembleGithubRelease
   -PluchDebugSign` signs with the debug key.
+- `cd android && ./gradlew assembleGithubDevRelease -PluchDev`: the release as it ships (R8, not debuggable) but as
+  `ru.toxblh.luch.dev`, signed with the debug key, so `adb install -r` puts it over the `-PluchDev` debug build
+  (`app/build/outputs/apk/github/devRelease/`). Measure latency and CPU with it: on a slow TV the debuggable build
+  is several times slower. `BuildConfig.DEBUG` is false there (no `AudioTap`, no `audio_quantile`).
 - `ANDROID_SERIAL=<emulator> ./gradlew connectedGithubDebugAndroidTest` on an Android TV emulator (API 34
   `android-tv;arm64-v8a` works on Apple Silicon). **Always set `ANDROID_SERIAL`**: Gradle otherwise runs the tests on
   every connected device, including a real TV on `adb connect`.

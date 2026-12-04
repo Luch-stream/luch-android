@@ -12,8 +12,8 @@ import java.util.TreeMap;
  * skipping sound, with a 3 ms fade on both sides. Below, a PI controller sets a rate of single frames to drop or
  * repeat, at most 0.1 % (inaudible), each time smoothing the neighbours. The rate also carries a feed-forward of the
  * drift already known (the DAC's crystal against this device's clock, this clock against the sender's), so the
- * controller only has to clean up what is left. A chunk not here when it is due becomes silence of its length: time
- * is never stretched to wait for it.
+ * controller only has to clean up what is left. A chunk not here when it is due is stood in for by the sound before
+ * it, faded out, and silence, for its length (Conceal): time is never stretched to wait for it.
  *
  * <p>Pure code on 16-bit interleaved PCM; the simulator runs exactly this against fake outputs.
  */
@@ -52,6 +52,11 @@ public final class AudioPlayout {
     private boolean realign;
     private long lastDelay = -1;
     private short[] cur;
+    /** The chunk taken last: what a lost one after it is stood in for by (Conceal.tail). */
+    private short[] lastChunk;
+    /** What the silence being written is, when it stands in for a lost chunk; null for zeros. */
+    private short[] fill;
+    private int fillPos;
     private long curSeq, curPts;
     private int curPos, curFrames;
     private int silenceLeft, skipLeft, fadeInLeft, fadeOutLeft, fadeOutTotal;
@@ -61,9 +66,13 @@ public final class AudioPlayout {
     private double integral, s, acc;
     private long lastNs = Long.MIN_VALUE;
     private double lastErrorNs;
-    private int hardResyncs, concealed, dropped, repeated;
+    private int hardResyncs, concealed, dropped, repeated, late;
     private long lastHardSeq = -1, lastHardErrorNs;
     private short[] work = new short[0];
+    /** The last frames written, for a pitch-matched stretch (Stretch). */
+    private final short[] hist;
+    private int histPos, histFrames;
+    private int stretches;
     private final short[] prev;
     private boolean havePrev;
     /** A calibration's sweeps, while they are to be played (ProbePlay). */
@@ -80,11 +89,13 @@ public final class AudioPlayout {
         this.channels = channels;
         this.fadeFrames = (int) (rate * FADE_NS / 1_000_000_000L);
         this.prev = new short[channels];
+        this.hist = new short[Stretch.historyFrames(rate) * channels];
     }
 
     /** A decoded chunk: its frame sequence (unwrapped), its pts on the sender's clock (µs, unwrapped), its PCM. */
     public void push(long seq, long ptsUs, long delayUs, short[] pcm) {
         if (nextSeq >= 0 && seq < nextSeq) {
+            late++;
             // Too late: its time went by as silence. A second of them in a row (not a burst held by power save) means
             // D is too small for this receiver, until the sender raises it from this receiver's need: start again
             // from what arrives, with a hard resync.
@@ -95,6 +106,7 @@ public final class AudioPlayout {
             ptsOf.clear();
             delayOf.clear();
             silenceLeft = skipLeft = fadeOutLeft = 0;
+            fill = null;
             cur = null;
             nextSeq = seq;
             realign = true;
@@ -118,9 +130,11 @@ public final class AudioPlayout {
         nextSeq = -1;
         cur = null;
         silenceLeft = skipLeft = fadeInLeft = fadeOutLeft = 0;
+        fill = null;
         aligned = false;
         integral = s = acc = 0;
         havePrev = false;
+        histFrames = 0;
         probe = null;
         silencePtsUs = lastPtsUs = Double.NaN;
     }
@@ -206,6 +220,7 @@ public final class AudioPlayout {
         if (first == nextSeq) {
             staleRun = 0;
             cur = queue.remove(first);
+            lastChunk = cur;
             curPts = ptsOf.remove(first);
             curDelay = delayOf.remove(first);
             curSeq = first;
@@ -230,8 +245,14 @@ public final class AudioPlayout {
         if (chunkUs <= 0) return false;
         long missingPts = curPts + chunkUs;
         if (out.hearNs() < want.at(missingPts + curDelay) - HARD_NS) return false;   // still early enough to wait
-        // Its time has come and it is not here: silence of its length, with a fade in after.
+        // Its time has come and it is not here: the sound before it fades out into silence of its length, and the
+        // next fades in. Right after the sound itself, so its end is the join; else (a resync, a loss) silence.
         silenceLeft = (int) Math.round(chunkUs * rate / 1e6);
+        if (havePrev && lastChunk != null) {
+            fill = new short[silenceLeft * channels];
+            fillPos = 0;
+            Conceal.tail(lastChunk, lastChunk.length / channels, channels, fill, silenceLeft, fadeFrames);
+        }
         silencePtsUs = missingPts;
         curPts = missingPts;
         nextSeq++;
@@ -266,6 +287,14 @@ public final class AudioPlayout {
         // in at 0.1 % for many seconds (unless it is below the PI's own reach).
         boolean newDelay = lastDelay >= 0 && curDelay != lastDelay && Math.abs(e) > STEP_NS;
         lastDelay = curDelay;
+        if (e < 0 && (Math.abs(e) > HARD_NS || newDelay) && !realign && stretch(e)) {
+            // Early (D rose): whole periods of the sound just played are put in, which goes on in step, and the
+            // regulator takes the rest (less than half a period).
+            stretches++;
+            lastHardSeq = curSeq;
+            lastHardErrorNs = e;
+            return false;
+        }
         if (Math.abs(e) > HARD_NS || realign || newDelay) {
             realign = false;
             hardResyncs++;
@@ -288,10 +317,25 @@ public final class AudioPlayout {
         return true;
     }
 
+    /** Puts in about {@code -e} of whole pitch periods of what was just played; false when the sound has none. */
+    private boolean stretch(long e) {
+        int want = (int) Math.round(-e * rate / 1e9);
+        if (want > Stretch.maxFrames(rate) || histFrames < hist.length / channels) return false;
+        short[] ins = Stretch.make(hist, histPos, channels, rate, want);
+        if (ins == null) return false;
+        integral = 0;
+        silencePtsUs = Double.NaN;
+        fill = ins;
+        fillPos = 0;
+        silenceLeft = ins.length / channels;
+        return true;
+    }
+
     /** Writes silence for an early error, skips sound for a late one, and fades in after. */
     private void adjust(long e) {
         integral = 0;
         silencePtsUs = Double.NaN;
+        fill = null;
         if (e < 0) silenceLeft = (int) Math.round(-e * rate / 1e9);
         else skipLeft = (int) Math.round(e * rate / 1e9);
         fadeInLeft = fadeFrames;
@@ -300,12 +344,20 @@ public final class AudioPlayout {
 
     private int writeSilence(Output out, int frames) {
         if (work.length < frames * channels) work = new short[frames * channels];
-        java.util.Arrays.fill(work, 0, frames * channels, (short) 0);
+        if (fill != null && fillPos + frames <= fill.length / channels) {
+            System.arraycopy(fill, fillPos * channels, work, 0, frames * channels);
+        } else {
+            java.util.Arrays.fill(work, 0, frames * channels, (short) 0);
+        }
         boolean probing = probing(frames);
         if (probing) {
             for (int i = 0; i < frames; i++) framePts[i] = silencePtsUs + i * 1e6 / rate;
         }
         int took = writeOut(out, frames, probing);
+        if (fill != null) {
+            fillPos += took;
+            if (fillPos >= fill.length / channels) fill = null;
+        }
         if (took > 0 && !Double.isNaN(silencePtsUs)) {
             lastPtsUs = silencePtsUs + (took - 1) * 1e6 / rate;
             silencePtsUs += took * 1e6 / rate;
@@ -322,6 +374,17 @@ public final class AudioPlayout {
 
     /** Writes {@code frames} of {@code work}, with the probe's sweeps put in when one is on. */
     private int writeOut(Output out, int frames, boolean probing) {
+        int took = writeOut2(out, frames, probing);
+        int hf = hist.length / channels;
+        for (int i = 0; i < took; i++) {
+            System.arraycopy(work, i * channels, hist, histPos * channels, channels);
+            histPos = (histPos + 1) % hf;
+        }
+        histFrames = Math.min(hf, histFrames + took);
+        return took;
+    }
+
+    private int writeOut2(Output out, int frames, boolean probing) {
         if (!probing) return out.write(work, frames);
         long hear = out.hearNs();
         double r = out.framesPerSecond();
@@ -408,11 +471,16 @@ public final class AudioPlayout {
         return s;
     }
 
+    /** Rises of D taken as a pitch-matched stretch instead of a resync. */
+    public int stretches() {
+        return stretches;
+    }
+
     public int hardResyncs() {
         return hardResyncs;
     }
 
-    /** The chunk at which the last hard resync happened (the same on every device for a change of D). */
+    /** The chunk at which the last hard resync or stretch happened (the same on every device for a change of D). */
     public long lastHardSeq() {
         return lastHardSeq;
     }
@@ -424,6 +492,11 @@ public final class AudioPlayout {
 
     public int concealed() {
         return concealed;
+    }
+
+    /** Chunks that came after their time had gone by (played as silence meanwhile). */
+    public int late() {
+        return late;
     }
 
     public int dropped() {

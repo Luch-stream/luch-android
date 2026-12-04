@@ -46,6 +46,20 @@ final class Sender {
 
     private static final String TAG = LuchService.TAG;
     static final int SHARD = 1376, HEADER = 24;
+    /** DSCP in the TOS byte, as every Luch sender marks: CS5 for the picture, CS6 for the sound (Wi-Fi's video and
+     *  voice queues; most phone Wi-Fi drivers take the queue from the top three bits). */
+    static final int TOS_VIDEO = 40 << 2, TOS_AUDIO = 48 << 2;
+
+    /** A socket for one kind of media, marked; the mark is a wish, the session goes on unmarked where it is refused. */
+    static DatagramSocket media(int tos) throws java.net.SocketException {
+        DatagramSocket s = new DatagramSocket();
+        try {
+            s.setTrafficClass(tos);
+        } catch (java.net.SocketException e) {
+            Log.w(TAG, "no traffic class " + tos + ": " + e);
+        }
+        return s;
+    }
     private static final int MAX_LONG_SIDE = 1920, FPS = 60;
 
     static volatile Session current;
@@ -64,6 +78,39 @@ final class Sender {
     /** Whether a start asks the receiver for its heat badge (PROTOCOL.md 5). */
     static boolean watchDevice(Context context) {
         return context.getSharedPreferences("luch", Context.MODE_PRIVATE).getBoolean(WATCH_DEVICE, false);
+    }
+
+    /** The sender's "Sound format": "auto", "opus" or "pcm" (chooseSound). */
+    static final String SOUND_PREF = "sender_sound";
+
+    static String soundPref(Context context) {
+        return context.getSharedPreferences("luch", Context.MODE_PRIVATE).getString(SOUND_PREF, "auto");
+    }
+
+    /** Whether the receiver reads redundant copies of sound frames (hw.audio_red, PROTOCOL.md 4). */
+    static boolean redundant(JSONObject welcome) {
+        JSONObject hw = welcome == null ? null : welcome.optJSONObject("hw");
+        return hw != null && hw.optBoolean("audio_red", false);
+    }
+
+    /**
+     * The format of a session's sound ({@code pref} "auto", "opus" or "pcm"), or null for none: of the receiver's
+     * hw.audio (PROTOCOL.md 5, best first; a receiver older than the list plays Opus), what this phone can send, raw
+     * PCM always and Opus with an encoder ({@code opusEncoder}). Auto takes the first of them in the receiver's order;
+     * a choice of the person is taken when the receiver plays it, else the other.
+     */
+    static String chooseSound(JSONObject welcome, String pref, boolean opusEncoder) {
+        JSONObject hw = welcome.optJSONObject("hw");
+        JSONArray list = hw == null ? null : hw.optJSONArray("audio");
+        java.util.List<String> plays = new java.util.ArrayList<>();
+        if (list == null) plays.add(MirrorSession.OPUS);
+        for (int i = 0; list != null && i < list.length(); i++) {
+            String f = list.optString(i);
+            if (f.equals(MirrorSession.PCM) || f.equals(MirrorSession.OPUS) && opusEncoder) plays.add(f);
+        }
+        String asked = "opus".equals(pref) ? MirrorSession.OPUS : "pcm".equals(pref) ? MirrorSession.PCM : "";
+        if (plays.contains(asked)) return asked;
+        return plays.isEmpty() ? null : plays.get(0);
     }
 
     /** The figures of the last second, for the screen. */
@@ -280,7 +327,10 @@ final class Sender {
         private volatile Link control;
         /** The media key of the session over TLS (PROTOCOL.md 4, sealed media); null on the plain port. */
         private volatile MediaCrypt crypt;
-        private DatagramSocket udp;
+        /** The picture's socket, and the sound's own: each with its class, so Wi-Fi queues them apart. */
+        private DatagramSocket udp, soundUdp;
+        /** The radio out of power save while the phone sends (WifiHold). */
+        private volatile WifiHold wifi;
         private VirtualDisplay display;
         private MediaCodec encoder;
         private volatile boolean wantKey;
@@ -293,6 +343,8 @@ final class Sender {
         private byte[] config;
         private volatile int readyPort;
         private final boolean wantAudio;
+        /** The session's sound format (chooseSound), null for none. */
+        private volatile String sound;
         private volatile int audioPort;
         private AudioFeed feed;
         private volatile int[] pendingSize;
@@ -332,6 +384,9 @@ final class Sender {
             Link l = control;
             if (l != null) l.close();
             if (udp != null) udp.close();
+            if (soundUdp != null) soundUdp.close();
+            WifiHold w = wifi;
+            if (w != null) w.release();
             if (rotation != null) {
                 ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).unregisterDisplayListener(rotation);
             }
@@ -398,13 +453,17 @@ final class Sender {
             DisplayMetrics dm = metrics();
             JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
                     .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS));
-            if (wantAudio) start.put("audio", audioSpec());
+            // The sound in a format the receiver plays: none when it plays nothing this phone sends.
+            sound = wantAudio ? chooseSound(welcome, soundPref(context), encoderFor(MirrorSession.OPUS) != null) : null;
+            if (sound != null) start.put("audio", audioSpec(sound));
+            Log.i(TAG, "sender sound " + (sound == null ? "none" : sound));
             if (watchDevice(context)) start.put("watch_device", true);
             JSONObject ready = link.request(start, "ready", pairUi());
             int port = ready.getInt("video_port");
             audioPort = ready.optInt("audio_port");
             crypt = crypt(ready);
-            udp = new DatagramSocket();
+            udp = media(TOS_VIDEO);
+            wifi = WifiHold.take(context, "luch-send");
             InetAddress peer = InetAddress.getByName(to.address);
             dpi = dm.densityDpi;
             currentSize = size;
@@ -418,9 +477,11 @@ final class Sender {
             display = projection.createVirtualDisplay("luch", size[0], size[1], dpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, input, null, null);
             watchRotation();
-            if (wantAudio && audioPort > 0) {
+            if (sound != null && audioPort > 0) {
                 // the sound goes to the receiver and the phone itself goes quiet while it does
-                feed = new AudioFeed(context, projection, udp, peer, audioPort, true);
+                soundUdp = media(TOS_AUDIO);
+                feed = new AudioFeed(context, projection, soundUdp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
+                        redundant(welcome));
                 feed.setCrypt(crypt(ready));   // a cipher of its own: the sound has a thread of its own
                 if (!feed.start()) feed = null;
             }
@@ -453,10 +514,10 @@ final class Sender {
             };
         }
 
-        /** Opus, 48 kHz stereo, 20 ms packets: what the capture and the encoder of {@link AudioFeed} make. */
-        private JSONObject audioSpec() throws JSONException {
-            return new JSONObject().put("codec", "audio/opus").put("rate", 48000).put("channels", 2).put("frame_ms", 20)
-                    .put("sync", false);
+        /** What {@link AudioFeed} makes, 48 kHz stereo: Opus in 20 ms packets, or raw PCM in 5 ms frames. */
+        private JSONObject audioSpec(String codec) throws JSONException {
+            return new JSONObject().put("codec", codec).put("rate", AudioFeed.RATE).put("channels", AudioFeed.CHANNELS)
+                    .put("frame_ms", AudioFeed.chunkMs(MirrorSession.PCM.equals(codec))).put("sync", false);
         }
 
         private DisplayMetrics metrics() {
@@ -520,7 +581,7 @@ final class Sender {
             readyPort = 0;
             JSONObject again = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
                     .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS));
-            if (feed != null) again.put("audio", audioSpec());
+            if (feed != null && sound != null) again.put("audio", audioSpec(sound));
             if (watchDevice(context)) again.put("watch_device", true);
             send(again);
             long until = SystemClock.elapsedRealtime() + 4000;

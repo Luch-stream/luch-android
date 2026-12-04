@@ -141,6 +141,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        Ui.theme(this, true);   // over a picture: always dark
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);

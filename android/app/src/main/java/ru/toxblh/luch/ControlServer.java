@@ -448,6 +448,9 @@ final class ControlServer {
                     case "photo_index":
                         PhotoActivity.turnTo(control, msg.optInt("index"));
                         break;
+                    case "photo_view":
+                        PhotoActivity.viewFrom(control, msg);
+                        break;
                     case "pointer":
                     case "ink":
                     case "blank":
@@ -984,6 +987,8 @@ final class ControlServer {
                 .put("apps", Remote.apps(context))
                 // What "media" plays here (PROTOCOL.md, section 4b).
                 .put("media_types", new JSONArray(java.util.Arrays.asList(MediaLink.TYPES)))
+                // The picture formats "photo" shows here, read from samples by this decoder (PROTOCOL.md 4a, 5).
+                .put("image_types", new JSONArray(ImageProbe.types(context)))
                 // Whether {"t":"sleep"} works here: "on", "off" (not turned on in Accessibility), "no" (Android < 9).
                 .put("sleep", SleepService.state(context))
                 // The music volume, when apps may set it (4e).
@@ -1027,6 +1032,14 @@ final class ControlServer {
         if (!"mirror".equals(msg.optString("mode")) && !"audio".equals(msg.optString("mode"))) {
             send(out, new JSONObject().put("t", "error").put("code", "start_failed")
                     .put("detail", "mode " + msg.optString("mode") + " not supported"));
+            return;
+        }
+        // Sound in a format this receiver does not play: refused, so that the sender can start again without it
+        // rather than show a picture that should have sound (PROTOCOL.md 4, audio).
+        JSONObject audio = msg.optJSONObject("audio");
+        String sound = audio == null ? null : audio.optString("codec", MirrorSession.OPUS);
+        if (sound != null && !sound.equals(MirrorSession.OPUS) && !sound.equals(MirrorSession.PCM)) {
+            send(out, new JSONObject().put("t", "error").put("code", "codec").put("detail", sound).put("for", "start"));
             return;
         }
         try {

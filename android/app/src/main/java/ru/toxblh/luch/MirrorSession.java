@@ -11,6 +11,7 @@ import android.content.pm.PackageManager;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.MediaCodec;
 import android.media.MediaFormat;
@@ -32,8 +33,13 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import ru.toxblh.luch.sync.ArrivalPlayout;
+import ru.toxblh.luch.sync.ArrivalSchedule;
+import ru.toxblh.luch.sync.Copies;
 import ru.toxblh.luch.sync.AudioPlayout;
+import ru.toxblh.luch.sync.InOrder;
 import ru.toxblh.luch.sync.ProbePlay;
+import ru.toxblh.luch.sync.TrackBuffer;
 import ru.toxblh.luch.sync.VideoScheduler;
 import ru.toxblh.luch.sync.Window;
 import ru.toxblh.luch.sync.Wire;
@@ -95,7 +101,13 @@ final class MirrorSession {
     private final int width, height, fps;
     /** Experiment: ask every decoder to run flat out (KEY_OPERATING_RATE), not only Qualcomm's. */
     private final boolean operatingRate;
-    private final int audioRate, audioChannels, audioFrameMs;
+    private final int audioRate, audioChannels;
+    /** A sound packet's length (µs): start's frame_ms, 2.5 to 60 (a whole number of ms read 2.5 as 2). */
+    private final long audioFrameUs;
+    /** The sound comes as raw PCM ("audio/pcm", PROTOCOL.md 4): straight into the track, no decoder, no OpusHead. */
+    private final boolean audioPcm;
+    /** The sound formats a sender may send in start's "audio" block: Opus (the default), or raw 16-bit PCM. */
+    static final String OPUS = "audio/opus", PCM = "audio/pcm";
     /**
      * {"audio":{...,"sync":true}}: hold each picture back by the audio's delay so both come out together. Only worth it
      * where audio cannot be made short (Android 5 and 6, see Caps.limits); costs that much picture latency.
@@ -121,9 +133,13 @@ final class MirrorSession {
     private volatile boolean renderCallbacks;
     private static final int NO_RENDER_CALLBACK_FRAMES = 60;
     private volatile AudioOut audioOut;
-    /** The scheduled playout's hard resyncs and concealed chunks so far, for stats. */
-    private volatile int audioResyncs = -1, audioConcealed;
+    /** The scheduled playout's hard resyncs (-1 without one), and lost chunks stood in for so far, for stats. */
+    private volatile int audioResyncs = -1, audioConcealed, audioStretches, audioAccelerated, audioOverflow, audioDry;
+    /** Chunks of sound handed to the track or the playout so far: for the tests. */
+    private volatile long audioChunks;
     private DatagramSocket videoSocket, audioSocket;
+    /** The radio kept out of power save for the whole session, sound only too (WifiHold); null without Wi-Fi. */
+    private volatile WifiHold wifi;
     private volatile boolean ended;
     /** Ended because the same sender started again (it turned, or changed the size): the screen is not closed. */
     private volatile boolean replaced;
@@ -133,8 +149,8 @@ final class MirrorSession {
     private Surface standIn;
     /** Uptime when the screen was left, 0 while it is shown. */
     private volatile long awaySince;
-    /** The audio track while it exists: silent while the screen is away, so a minimised stream does not play on. */
-    private volatile AudioTrack activeTrack;
+    /** The audio output while it exists: silent while the screen is away, so a minimised stream does not play on. */
+    private volatile AudioOut activeOut;
     private final Object surfaceLock = new Object();
     /** The screen came back with a new surface: the decoder is made again for it, from the next IDR. */
     private volatile boolean surfaceSwapped;
@@ -217,6 +233,30 @@ final class MirrorSession {
         return ended ? null : live;
     }
 
+    /** Chunks of sound played so far (into the track, or into the scheduled playout): for the tests. */
+    long audioChunks() {
+        return audioChunks;
+    }
+
+    /** The sound's counters so far: for AudioQualityTest. */
+    JSONObject audioStats() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("chunks", audioChunks).put("latency_ms", audioLatencyMs);
+            JSONObject p = paths();
+            if (p != null) o.put("out", p);
+            JSONObject a = soundStats();
+            if (a != null) o.put("audio", a);
+        } catch (JSONException ignored) {
+        }
+        return o;
+    }
+
+    /** Whether the sound is raw PCM: for the tests. */
+    boolean audioPcm() {
+        return audioPcm;
+    }
+
     /** How often the sound's clock has jumped against its own line so far, -1 without sound: for the tests. */
     int audioClockJumps() {
         AudioOut o = audioOut;
@@ -258,7 +298,8 @@ final class MirrorSession {
         operatingRate = v != null && v.optBoolean("operating_rate", false);
         audioRate = a == null ? 0 : a.optInt("rate", 48000);
         audioChannels = a == null ? 0 : a.optInt("channels", 2);
-        audioFrameMs = a == null ? 5 : a.optInt("frame_ms", 5);
+        audioFrameUs = Math.round((a == null ? 5 : a.optDouble("frame_ms", 5)) * 1000);
+        audioPcm = a != null && PCM.equals(a.optString("codec"));
         audioSync = a != null && a.optBoolean("sync", false);
         watchDevice = start.optBoolean("watch_device", false);
         senderApp = start.optString("_app"); // put there by the control server from the sender's hello
@@ -352,13 +393,17 @@ final class MirrorSession {
             s.videoSocket.setTrafficClass(0xB8);
         } catch (SocketException ignored) {
         }
+        s.wifi = WifiHold.take(context, "luch-session");
         current = s;
         lastStart = msg.toString();
         lastStats = null;
         broadcast(context, true, false);
         wakeScreen(context);
         if (!s.audioOnly) thread(s::videoLoop, "luch-video");
-        if (s.audioRate > 0) thread(s::audioLoop, "luch-audio");
+        if (s.audioRate > 0) {
+            thread(s::audioReceive, "luch-audio-rx");
+            thread(s::audioLoop, "luch-audio");
+        }
         thread(s::statsLoop, "luch-stats");
         if (s.audioOnly) NowPlayingActivity.show(context);
         else showScreen(context);
@@ -450,13 +495,8 @@ final class MirrorSession {
     void setAway(boolean away) {
         if (ended) return;
         awaySince = away ? SystemClock.uptimeMillis() : 0;
-        AudioTrack t = activeTrack;
-        if (t != null) {
-            try {
-                t.setVolume(away ? 0f : 1f);
-            } catch (RuntimeException ignored) {
-            }
-        }
+        AudioOut o = activeOut;
+        if (o != null) o.setMuted(away);
         broadcast(context, true, away);
     }
 
@@ -966,255 +1006,675 @@ final class MirrorSession {
 
     // ---- audio ---------------------------------------------------------------------------------------------
 
-    /** No underrun for this long: the track's buffer goes back a step. */
-    private static final long AUDIO_QUIET_MS = 10_000;
-    private static final int AUDIO_BUFFER_STEP_MS = 10, MAX_AUDIO_BUFFER_MS = 200; // 200: a phone on Wi-Fi sends in 20 ms packets that arrive in bursts
+    /** What a decoder is handed must come out this long before the playout needs it (InOrder's deadlines). */
+    private static final long DECODE_MARGIN_NS = 2_000_000;
 
-    private void audioLoop() {
+    // The sound's counters (the audio thread writes them, stats and the tests read them).
+    private volatile int audioUnderruns = -1, audioLate, audioRecovered, audioDecoderBusy, audioDropped, audioRepeated, audioRises;
+    /** Whether the track got the fast path (null: cannot be told before Android 8), and the rate it runs at. */
+    private volatile Boolean audioFast;
+    /** The playout's drop (+) or repeat (−) rate now, ppm, and the group's last D, ms. */
+    private volatile double audioRatePpm, lastDelayMs = Double.NaN;
+    private volatile int audioTrackRate;
+    private volatile double audioPathMs = Double.NaN;
+    private volatile double audioJitterMs = Double.NaN, audioDelayMs = Double.NaN, audioDriftPpm = Double.NaN;
+    /** The audio thread's own: which redundant copies go in their frame's place, and what D waits for them. */
+    private Copies copies;
+    /** The Opus decoder's lag, input to output, over its last outputs (µs; the audio thread's), and its p99. */
+    /** Beyond the lateness D covers, how long a missing packet is still waited for: the 5 ms of a frame. */
+    private static final long WAIT_SLACK_US = 5_000;
+    private final ru.toxblh.luch.sync.Window decodeLag = new ru.toxblh.luch.sync.Window(400);
+    private volatile long decodeLagUs;
+
+    /** Sound packets the receiving thread can hold for the audio thread: over a second of 5 ms frames. */
+    private static final int RX_SLOTS = 256;
+
+    /** A packet as the receiving thread took it off the audio socket, with when it came. */
+    private static final class RxPacket {
+        final byte[] buf = new byte[HEADER + SHARD + 64];
+        final DatagramPacket p = new DatagramPacket(buf, buf.length);
+        final ByteBuffer h = ByteBuffer.wrap(buf).order(ByteOrder.BIG_ENDIAN);
+        long arrivedNs;
+    }
+
+    /** Packets come in, for the audio thread; empty ones go back, for the receiving thread. */
+    private final java.util.concurrent.ArrayBlockingQueue<RxPacket> audioIn =
+            new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS), audioFree =
+            new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS);
+    /** Packets the receiving thread had no room for: the audio thread was that far behind. */
+    private volatile int audioRxDropped;
+
+    /**
+     * The receiving thread: takes the sound's packets off the socket as they come and notes when, for the audio thread.
+     * On the audio thread itself, a packet that came while it decoded or wrote was read only after, and its arrival
+     * looked that much later: the jitter D covers grew with the thread's own work (to 130 to 300 ms on a slow TV), and
+     * the arrivals' floor rose with a backlog it could not clear (the sender's clock at the 1000 ppm limit).
+     */
+    private void audioReceive() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
-        byte[] buf = new byte[HEADER + SHARD + 64];
-        DatagramPacket p = new DatagramPacket(buf, buf.length);
-        ByteBuffer h = ByteBuffer.wrap(buf).order(ByteOrder.BIG_ENDIAN);
-        MediaCodec dec = null;
-        byte[] head = null;   // the OpusHead, for a decoder made again
-        int audioResets = 0;
-        AudioTrack track = null;
-        AudioOut out = null;
-        long startedAt = SystemClock.uptimeMillis();
-        long lastSeq = -1;
-        byte[] pcm = new byte[0];
-        int bufMs = 0, underruns = 0, startMs = 0;
-        long checkedAt = SystemClock.uptimeMillis(), grewAt = 0;
-        MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
-        // With a group (PROTOCOL.md 4k): the clock exchanges run on this socket, and packets with D > 0 are played at
-        // pts + D instead of at once. The loop then also wakes every 2 ms to keep the track filled on time.
-        AudioPlayout playout = null;
-        int target = 0, resyncsSeen = 0;
-        long lastDecodeNs = 0, lastDelayUs = 0;
-        Probing probing = null;
-        // What the scheduled playout needs of each packet in the decoder, {seq, pts, D, arrival}, in order: an Opus
-        // decoder gives one output per input, in order (its own output pts are shifted by the pre-skip).
-        java.util.ArrayDeque<long[]> pending = new java.util.ArrayDeque<>();
+        for (int i = 0; i < RX_SLOTS; i++) audioFree.offer(new RxPacket());
+        RxPacket spare = new RxPacket();
         try {
-            if (sync != null) audioSocket.setSoTimeout(2);
             while (!ended) {
-                boolean got = true;
+                RxPacket r = audioFree.poll();
+                if (r == null) r = spare;   // no room: read anyway, so the socket does not fill up behind
+                r.p.setData(r.buf);
                 try {
-                    audioSocket.receive(p);
+                    audioSocket.receive(r.p);
                 } catch (SocketTimeoutException quiet) {
-                    got = false;
-                }
-                long arrived = System.nanoTime();
-                if (sync != null) {
-                    long us = arrived / 1000;
-                    sync.poll(us);
-                    if (got && sync.onPacket(buf, p.getLength(), us)) got = false;
-                    if (playout != null && out != null) {
-                        out.poll(arrived);
-                        sync.tick(us);
-                        long offsetNs = Math.round(sync.offsetMs * 1e6);
-                        SyncSession ss = sync;
-                        Probing asked = probeAsked.getAndSet(null);
-                        if (asked != null) {
-                            probing = startProbe(playout, asked, lastDelayUs, offsetNs, probing);
-                        }
-                        playout.fill(out, arrived, target, x -> ss.toLocal(x) * 1000 + offsetNs, sync.skew());
-                        if (probing != null) probing = probeProgress(playout, out, probing, arrived);
-                        soundScheduled = playout.aligned() && out.ready();
-                        sync.setPlaying(playout.aligned());
-                        if (playout.aligned()) sync.presented(true, playout.lastErrorNs() / 1e6);
-                        audioResyncs = playout.hardResyncs();
-                        audioConcealed = playout.concealed();
-                        if (playout.hardResyncs() != resyncsSeen) {
-                            resyncsSeen = playout.hardResyncs();
-                            Log.i(LuchService.TAG, "audio resync at chunk " + playout.lastHardSeq() + ": error "
-                                    + Math.round(playout.lastHardErrorNs() / 1e5) / 10.0 + " ms, clock jumps "
-                                    + out.clock.jumps() + (Build.VERSION.SDK_INT >= 24
-                                    ? ", underruns " + track.getUnderrunCount() : ""));
-                        }
-                    }
-                }
-                if (!got) continue;
-                int n = p.getLength();
-                if (n < HEADER || (buf[0] & 0xff) != KIND_AUDIO || !from.equals(p.getAddress())) continue;
-                if (sync != null) sync.mediaFrom(audioSocket, p.getAddress(), p.getPort());
-                int flags = buf[1] & 0xff;
-                long seq = h.getInt(8) & 0xffffffffL;
-                int len = Math.min(h.getInt(16), n - HEADER);
-                long delay = Wire.delayUs(buf);
-                if (delay > 0) lastDelayUs = delay;
-                int pts32 = h.getInt(12);
-                if (len <= 0) continue;
-                if (audioCrypt != null) {
-                    len = audioCrypt.open(KIND_AUDIO, seq, MediaCrypt.aad(buf, 0), buf, HEADER, len);
-                    if (len <= 0) continue;   // forged or damaged: a moment of silence, nothing else
-                }
-                byte[] data = new byte[len];
-                System.arraycopy(buf, HEADER, data, 0, len);
-                if ((flags & FLAG_CONFIG) != 0) {
-                    if (dec == null) {
-                        head = data;
-                        dec = opusDecoder(data);
-                        out = new AudioOut(audioTrack(), audioRate, audioChannels);
-                        if (sync != null) out.senderClock = sync::synced;
-                        track = out.track;
-                        activeTrack = track;
-                        audioOut = out;
-                        if (awaySince != 0) track.setVolume(0f);
-                        int frames;
-                        if (Build.VERSION.SDK_INT >= 24) {
-                            // The system may hand out a far larger buffer than asked for (6924 frames, 144 ms, on the
-                            // XGIMI): use only about 20 ms of it, so audio cannot fall behind the picture. Scheduled,
-                            // it keeps two frames and 10 ms in the track.
-                            int want = audioRate * Math.max(4 * audioFrameMs, 20) / 1000;
-                            if (sync != null) want = Math.max(want, audioRate * (2 * audioFrameMs + 10) / 1000);
-                            frames = track.setBufferSizeInFrames(want);
-                            Log.i(LuchService.TAG, "audio track: capacity " + track.getBufferCapacityInFrames()
-                                    + " frames, using " + frames);
-                        } else {
-                            // Android 5 and 6 cannot shorten the buffer: the sound runs this far behind. It may be
-                            // more than asked for, and a track only starts once full: what it really has.
-                            frames = AudioOut.frames(track, trackBytes / (2 * audioChannels));
-                            Log.i(LuchService.TAG, "audio track: " + frames + " frames, cannot be shortened here");
-                        }
-                        audioLatencyMs = frames * 1000 / audioRate;
-                        if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
-                        bufMs = frames * 1000 / audioRate;
-                        startMs = bufMs;
-                        // Scheduled, the track is kept full: a track starts playing only once its buffer is full
-                        // (the start threshold), so a fill short of it would never start.
-                        target = frames;
-                        // Not played yet: a fast track that runs dry before the first sound arrives (the first half
-                        // second is dropped below) is switched off by the mixer and stays silent for the session.
-                        // It starts with the first sound written.
-                    }
+                    if (r != spare) audioFree.offer(r);
                     continue;
                 }
-                // A track that ran dry (a late packet, a pause of the garbage collector) crackles: give it more room,
-                // a step at a time. Costs that much more sound delay, so after a quiet while it goes back a step, down to
-                // where it started: kept for the session, one late burst left a phone at 100 ms (docs/audio.md).
-                if (track != null && Build.VERSION.SDK_INT >= 24 && SystemClock.uptimeMillis() - checkedAt >= 1000) {
-                    checkedAt = SystemClock.uptimeMillis();
-                    int u = track.getUnderrunCount();
-                    if (u > underruns && playout != null) out.clock.rewarm();
-                    if (u > underruns && bufMs < MAX_AUDIO_BUFFER_MS) {
-                        // A step per underrun of the last second, up to four: a track that ran dry twenty times a
-                        // second (the API 36 emulator at the start) is not left crackling for several seconds of
-                        // single steps, nor the sync's playout resyncing all that while.
-                        bufMs = Math.min(MAX_AUDIO_BUFFER_MS, bufMs + AUDIO_BUFFER_STEP_MS * Math.min(4, u - underruns));
-                        int frames = track.setBufferSizeInFrames(audioRate * bufMs / 1000);
-                        bufMs = frames * 1000 / audioRate;   // the track's capacity may cap it
-                        target = frames;
-                        audioLatencyMs = frames * 1000 / audioRate;
-                        if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
-                        Log.i(LuchService.TAG, "audio underruns " + u + ": buffer now " + audioLatencyMs + " ms");
-                        grewAt = checkedAt;
-                    } else if (u == underruns && bufMs > startMs && checkedAt - grewAt >= AUDIO_QUIET_MS) {
-                        bufMs = Math.max(startMs, bufMs - AUDIO_BUFFER_STEP_MS);
-                        int frames = track.setBufferSizeInFrames(audioRate * bufMs / 1000);
-                        target = frames;
-                        audioLatencyMs = frames * 1000 / audioRate;
-                        if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
-                        grewAt = checkedAt;
-                        Log.i(LuchService.TAG, "audio steady: buffer back to " + audioLatencyMs + " ms");
-                    }
-                    if (u > underruns) grewAt = checkedAt;
-                    underruns = u;
-                }
-                if (dec == null || seq <= lastSeq) continue;
-                lastSeq = seq;
-                boolean scheduled = sync != null && delay > 0;
-                if (scheduled && playout == null) {
-                    playout = new AudioPlayout(audioRate, audioChannels);
-                    Log.i(LuchService.TAG, "audio at pts + " + delay / 1000 + " ms (" + sync.role + ", " + sync.mode + ")");
-                }
-                if (scheduled && sync.synced()) {
-                    long us = arrived / 1000;
-                    long full = sync.unwrap(pts32, us);
-                    sync.arrived(true, full, us);
-                    pending.add(new long[]{seq, full, delay, arrived});
-                    if (pending.size() > 200) pending.clear();   // a decoder that keeps nothing: do not grow
-                } else if (!scheduled && SystemClock.uptimeMillis() - startedAt < 500) {
-                    // Moonlight drops the first half second: the pipeline settles and would otherwise build a backlog.
-                    continue;
-                }
-                if (scheduled && !sync.synced()) continue;   // its time cannot be known yet
-                try {
-                    int in = dec.dequeueInputBuffer(5_000);
-                    if (in >= 0) {
-                        ByteBuffer b = dec.getInputBuffer(in);
-                        b.clear();
-                        b.put(data);
-                        dec.queueInputBuffer(in, 0, len, seq * audioFrameMs * 1000L, 0);
-                    }
-                    int outIndex;
-                    while ((outIndex = dec.dequeueOutputBuffer(info, 0)) >= 0) {
-                        ByteBuffer o = dec.getOutputBuffer(outIndex);
-                        long now = System.nanoTime();
-                        long[] meta = playout != null ? pending.poll() : null;
-                        if (info.size > 0 && o != null && playout != null && meta != null) {
-                            // Scheduled: the chunk waits in the playout until its time.
-                            short[] chunk = new short[info.size / 2];
-                            o.position(info.offset);
-                            o.order(ByteOrder.nativeOrder()).asShortBuffer().get(chunk);
-                            playout.push(meta[0], meta[1], meta[2], chunk);
-                            lastDecodeNs = now - meta[3];
-                            out.poll(now);
-                            synchronized (audioMs) {
-                                audioMs.add((lastDecodeNs + out.hearNs(now) - now) / 1e6);
-                            }
-                        } else if (info.size > 0 && o != null && playout == null) {
-                            if (pcm.length < info.size) pcm = new byte[info.size];
-                            o.position(info.offset);
-                            o.get(pcm, 0, info.size);
-                            // The track holds about two frames; when it is full the rest is dropped rather than queued,
-                            // so audio never drifts behind the picture.
-                            out.poll(now);
-                            long hear = out.measuredHearNs(now);
-                            if (out.write(pcm, 0, info.size) > 0) {
-                                synchronized (audioMs) {
-                                    audioMs.add((hear - arrived) / 1e6);
-                                }
-                            }
-                        }
-                        dec.releaseOutputBuffer(outIndex, false);
-                    }
-                } catch (IllegalStateException failed) {
-                    // The decoder went into its error state (a media server that restarted, a hardware fault): a new
-                    // one from the same OpusHead, a few times per session, rather than silence for the rest of it.
-                    if (ended || head == null || ++audioResets > MAX_DECODER_RESETS) throw failed;
-                    Log.i(LuchService.TAG, "audio decoder reset: " + failed);
-                    try {
-                        dec.release();
-                    } catch (RuntimeException ignored) {
-                    }
-                    dec = opusDecoder(head);
-                }
+                r.arrivedNs = System.nanoTime();
+                if (r == spare) audioRxDropped++;
+                else audioIn.offer(r);
             }
         } catch (IOException | RuntimeException e) {
-            if (!ended) {
-                Log.w(LuchService.TAG, "audio", e);
-                report("audio", e);
+            if (!ended) Log.w(LuchService.TAG, "audio receive", e);
+        }
+    }
+
+    private void audioLoop() {
+        new SoundLoop().run();
+    }
+
+    /**
+     * The audio thread. All sound is played at pts + D by a playout, which keeps the track filled on time (the loop
+     * wakes every 2 ms for it), stands in for what is lost and follows the clocks with single frames. With a group
+     * (PROTOCOL.md 4k: packets with D > 0) on the group's clock, whose exchanges run on this socket (AudioPlayout);
+     * else on the sender's clock as the packets' arrivals show it, with a D of this receiver's own (ArrivalSchedule),
+     * by ArrivalPlayout, which stretches the sound over a stall and catches up after.
+     *
+     * <p>Its work is in small methods: as one method (17 074 instructions) it was over ART's compiler limit and ran
+     * interpreted, too slow on a TV's CPU to keep a 20 ms track filled.
+     */
+    private final class SoundLoop {
+        /** Opus: the decoder, on a thread of its own. */
+        OpusDecoding dec;
+        AudioOut out;
+        TrackBuffer buffer;
+        long checkedAt = SystemClock.uptimeMillis(), countedAt;
+        AudioPlayout playout;
+        ArrivalPlayout own;
+        boolean groupClock;
+        final ArrivalSchedule arrivals = new ArrivalSchedule();
+        int target, resyncsSeen;
+        long lastDelayUs;
+        Probing probing;
+        /**
+         * Opus: packets go to the decoder in sequence (InOrder: {meta, data}), a missing one waited for until its time.
+         */
+        final InOrder<Object[]> order = new InOrder<>();
+        /** Raw PCM: the frames seen lately, so that a redundant copy of one already here is not played again. */
+        final long[] seen = new long[64];
+        /** Now, as this turn of the loop began (local ns). */
+        long nowNs;
+        final InOrder.Deadline<Object[]> deadline = (m, at, held) -> deadlineNs(m, at, (long[]) held[0], out,
+                groupClock, arrivals, nowNs);
+
+        void run() {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            if (BuildConfig.DEBUG) readQuantile();
+            java.util.Arrays.fill(seen, -1);
+            copies = new Copies(audioFrameUs);
+            try {
+                while (!ended) turn();
+            } catch (IOException | RuntimeException | InterruptedException e) {
+                if (!ended) {
+                    Log.w(LuchService.TAG, "audio", e);
+                    report("audio", e);
+                }
+            } finally {
+                finish();
             }
-        } finally {
-            activeTrack = null;
+        }
+
+        /** For measuring only: "<quantile>" of the last 2 s's lateness for D (docs/audio.md), a debug build's. */
+        private void readQuantile() {
+            java.io.File qf = new java.io.File(context.getFilesDir(), "audio_quantile");
+            try {
+                if (!qf.exists()) return;
+                byte[] b = new byte[32];
+                int n;
+                try (java.io.FileInputStream in = new java.io.FileInputStream(qf)) {
+                    n = Math.max(0, in.read(b));
+                }
+                String[] w = new String(b, 0, n, "US-ASCII").trim().split("\\s+");
+                if (Double.parseDouble(w[0]) > 0) arrivals.setQuantile(Double.parseDouble(w[0]));
+                Log.i(LuchService.TAG, "audio: lateness quantile " + arrivals.quantile());
+            } catch (Exception e) {
+                Log.w(LuchService.TAG, "audio_quantile", e);
+            }
+        }
+
+        /** One turn: a packet that came (or 2 ms of none), the playout, the decoder, then the packet. */
+        private void turn() throws IOException, InterruptedException {
+            RxPacket r = audioIn.poll(2, java.util.concurrent.TimeUnit.MILLISECONDS);
+            nowNs = System.nanoTime();
+            long cpu0 = android.os.Debug.threadCpuTimeNanos();
+            long us = nowNs / 1000;
+            boolean got = r != null;
+            if (sync != null) {
+                sync.poll(us);
+                if (got && sync.onPacket(r.buf, r.p.getLength(), r.arrivedNs / 1000)) got = false;
+            }
+            if ((playout != null || own != null) && out != null) {
+                out.poll(nowNs);
+                if (groupClock) fillGroup(us);
+                else fillOwn(us);
+                noteResync();
+                if (nowNs - countedAt >= 100_000_000L) count();
+            }
+            long filledNs = System.nanoTime();
+            if (dec != null && out != null && (playout != null || own != null)) {
+                toDecoder();
+                fromDecoder();
+            }
+            long decodedNs = System.nanoTime();
+            try {
+                if (got) onPacket(r);
+            } finally {
+                if (r != null) audioFree.offer(r);
+            }
+            long endNs = System.nanoTime();
+            long cpuNs = android.os.Debug.threadCpuTimeNanos() - cpu0;
+            timed(filledNs - nowNs, decodedNs - filledNs, endNs - decodedNs, cpuNs, endNs);
+        }
+
+        /**
+         * Turns longer than SLOW_TURN_NS in the last 5 s, the longest with its parts and its time on the CPU (the rest
+         * it waited, or was not run), and the longest wait between turns: for the log, when there are any.
+         */
+        private int slowTurns;
+        private long longestNs, longestFill, longestDecoder, longestPacket, longestCpu, longestGapNs, timedAt, endedNs;
+        private static final long SLOW_TURN_NS = 10_000_000;
+
+        private void timed(long fillNs, long decoderNs, long packetNs, long cpuNs, long endNs) {
+            if (endedNs != 0) longestGapNs = Math.max(longestGapNs, nowNs - endedNs);
+            endedNs = endNs;
+            long all = fillNs + decoderNs + packetNs;
+            if (all > SLOW_TURN_NS) slowTurns++;
+            if (all > longestNs) {
+                longestNs = all;
+                longestFill = fillNs;
+                longestDecoder = decoderNs;
+                longestPacket = packetNs;
+                longestCpu = cpuNs;
+            }
+            if (nowNs - timedAt < 5_000_000_000L) return;
+            timedAt = nowNs;
+            if (slowTurns > 0 || longestGapNs > SLOW_TURN_NS) {
+                Log.i(LuchService.TAG, "audio thread: " + slowTurns + " turns over 10 ms in 5 s, the longest "
+                        + longestNs / 1_000_000 + " ms (playout " + longestFill / 1_000_000 + ", decoder "
+                        + longestDecoder / 1_000_000 + ", packet " + longestPacket / 1_000_000 + "; on the CPU "
+                        + longestCpu / 1_000_000 + "), the longest wait " + longestGapNs / 1_000_000 + " ms");
+            }
+            slowTurns = 0;
+            longestNs = longestGapNs = 0;
+        }
+
+        private void fillGroup(long us) {
+            sync.tick(us);
+            long offsetNs = Math.round(sync.offsetMs * 1e6);
+            SyncSession ss = sync;
+            Probing asked = probeAsked.getAndSet(null);
+            if (asked != null) probing = startProbe(playout, asked, lastDelayUs, offsetNs, probing);
+            playout.fill(out, nowNs, target, x -> ss.toLocal(x) * 1000 + offsetNs, sync.skew());
+            if (probing != null) probing = probeProgress(playout, out, probing, nowNs);
+            soundScheduled = playout.aligned() && out.ready();
+            sync.setPlaying(playout.aligned());
+            if (playout.aligned()) sync.presented(true, playout.lastErrorNs() / 1e6);
+        }
+
+        private void fillOwn(long us) {
+            // While losses come, D also covers the wait for a lost frame's copy in a later packet.
+            long pathUs = Math.max(0, out.hearNs(nowNs) - nowNs) / 1000;
+            int moved = arrivals.rises() + arrivals.rebases();
+            boolean was = arrivals.ready();
+            // Also the decoder's own lag: a software Opus decoder on a busy TV is not always quick.
+            arrivals.tick(us, pathUs, copies.waitUs(us) + decodeLagUs);
+            if (arrivals.rises() + arrivals.rebases() != moved || arrivals.ready() != was) {
+                Log.i(LuchService.TAG, "audio " + arrivals.explain());
+            }
+            own.fill(out, nowNs, target, x -> arrivals.localUs(x) * 1000, arrivals.delayUs(), arrivals.skew());
+        }
+
+        private void noteResync() {
+            int resyncs = groupClock ? playout.hardResyncs() : own.hardResyncs();
+            if (resyncs == resyncsSeen) return;
+            resyncsSeen = resyncs;
+            long hardSeq = groupClock ? playout.lastHardSeq() : own.lastHardSeq();
+            long hardNs = groupClock ? playout.lastHardErrorNs() : own.lastHardErrorNs();
+            Log.i(LuchService.TAG, "audio resync at chunk " + hardSeq + ": error " + Math.round(hardNs / 1e5) / 10.0
+                    + " ms, clock jumps " + out.clock.jumps() + (out.underruns() >= 0
+                    ? ", underruns " + out.underruns() : "")
+                    + (groupClock ? "" : ", D " + Math.round(arrivals.delayMs() * 10) / 10.0 + " ms"));
+        }
+
+        /** The counters, ten times a second. */
+        private void count() {
+            countedAt = nowNs;
+            if (decodeLag.size() > 0) decodeLagUs = Math.round(decodeLag.quantile(0.99));
+            lastDelayMs = lastDelayUs / 1000.0;
+            if (groupClock) {
+                audioResyncs = playout.hardResyncs();
+                audioStretches = playout.stretches();
+                audioConcealed = playout.concealed();
+                audioDropped = playout.dropped();
+                audioRepeated = playout.repeated();
+                audioRatePpm = playout.rate() * 1e6;
+                audioLate = playout.late() + order.late();
+                return;
+            }
+            audioResyncs = own.hardResyncs();
+            audioStretches = own.stretches();
+            audioAccelerated = own.accelerated();
+            audioConcealed = own.concealed();
+            audioDropped = own.dropped();
+            audioRepeated = own.repeated();
+            audioRatePpm = own.rate() * 1e6;
+            audioLate = own.late() + order.late();
+            audioOverflow = own.overflowDropped();
+            audioDry = own.underruns();
+            audioJitterMs = arrivals.jitterMs();
+            audioPathMs = arrivals.pathMs();
+            audioDelayMs = arrivals.delayMs();
+            audioDriftPpm = arrivals.driftPpm();
+            audioRises = arrivals.rises();
+        }
+
+        /** Opus: what is in order (or whose missing packet's time is up) goes to the decoder. */
+        private void toDecoder() {
+            Object[] next;
+            while ((next = order.poll(nowNs, deadline)) != null) {
+                // No room: this packet is lost (the playout stands in for it).
+                if (!dec.in.offer(next)) audioDecoderBusy++;
+            }
+        }
+
+        /** Opus: what the decoder has made ({meta, pcm}), to the playout. */
+        private void fromDecoder() {
+            Object[] done;
+            while ((done = dec.out.poll()) != null) {
+                long[] m = (long[]) done[0];
+                long now = System.nanoTime();
+                decodeLag.add((now - m[4]) / 1000.0);
+                play(playout, own, out, arrivals, groupClock, m, (short[]) done[1], now);
+            }
+        }
+
+        /** A packet from the socket: sound (or the OpusHead) into the playout or the decoder's order. */
+        private void onPacket(RxPacket r) throws IOException {
+            byte[] buf = r.buf;
+            int n = r.p.getLength();
+            if (n < HEADER || (buf[0] & 0xff) != KIND_AUDIO || !from.equals(r.p.getAddress())) return;
+            if (sync != null) sync.mediaFrom(audioSocket, r.p.getAddress(), r.p.getPort());
+            ByteBuffer h = r.h;
+            int flags = buf[1] & 0xff;
+            long seq = h.getInt(8) & 0xffffffffL;
+            int wire = Math.min(h.getInt(16), n - HEADER);
+            long delay = Wire.delayUs(buf);
+            if (delay > 0) lastDelayUs = delay;
+            int pts32 = h.getInt(12);
+            if (wire <= 0) return;
+            byte[] data = openSound(buf, 0, HEADER, wire, seq);
+            if (data == null) return;   // forged or damaged: a moment of silence, nothing else
+            boolean config = (flags & FLAG_CONFIG) != 0;
+            if (config && !audioPcm && dec == null) {
+                dec = new OpusDecoding(opusDecoder(data));
+                thread(dec, "luch-audio-decoder");
+            }
+            // The track: once Opus has its OpusHead, at the first packet for PCM (which has none).
+            if (out == null && (audioPcm || dec != null)) openTrack();
+            if (config) return;   // PCM has none: one that comes anyway is not sound
+            if (out != null && out.underruns() >= 0 && SystemClock.uptimeMillis() - checkedAt >= 1000) {
+                checkTrack();
+            }
+            if (out == null) return;
+            boolean scheduled = sync != null && delay > 0;
+            if ((scheduled ? playout == null : own == null) || scheduled != groupClock) switchPlayout(scheduled, delay);
+            long arrivedUs = r.arrivedNs / 1000;
+            long full;
+            if (scheduled) {
+                if (!sync.synced()) return;   // its time cannot be known yet
+                full = sync.unwrap(pts32, arrivedUs);
+                sync.arrived(true, full, arrivedUs);
+            } else {
+                full = arrivals.onPacket(pts32, arrivedUs);
+                // The first half second is only measured: the path settles, and D is learnt from it.
+                if (!arrivals.ready()) return;
+            }
+            long d = scheduled ? delay : arrivals.delayUs();
+            // False when its copy came first: it was not lost after all, and nothing is played twice.
+            boolean fresh = copies.frame(seq, arrivedUs);
+            if ((flags & AudioRed.FLAG) != 0) redundant(r, HEADER + wire, n, seq, full, d, scheduled);
+            audioRecovered = copies.repaired();
+            if (!fresh || audioPcm && seen(seen, seq)) return;
+            deliver(playout, own, out, arrivals, scheduled, order, seen, new long[]{seq, full, d, r.arrivedNs}, data);
+        }
+
+        /** Copies of earlier frames in packet {@code r}: any not here yet (lost, or on its way) goes in its place. */
+        private void redundant(RxPacket r, int frameEnd, int n, long primary, long primaryPts, long primaryD,
+                               boolean g) {
+            byte[] buf = r.buf;
+            ByteBuffer h = r.h;
+            AudioRed.copies(buf, frameEnd, n, (at, payload, len) -> {
+                long cseq = h.getInt(at + 8) & 0xffffffffL;
+                boolean here = audioPcm ? seen[(int) (cseq % seen.length)] == cseq : order.has(cseq);
+                if (!copies.wanted(cseq, primary, here)) return;
+                byte[] c = openSound(buf, at, payload, len, cseq);
+                if (c == null) return;
+                long cpts = primaryPts + (h.getInt(at + 12) - (int) primaryPts);
+                long cd = g ? Wire.delayUs(java.util.Arrays.copyOfRange(buf, at, at + HEADER)) : primaryD;
+                if (audioPcm) seen(seen, cseq);
+                copies.played(cseq);
+                deliver(playout, own, out, arrivals, g, order, seen, new long[]{cseq, cpts, cd, r.arrivedNs}, c);
+            });
+        }
+
+        /** The track, at the first sound. */
+        private void openTrack() {
+            // At the output's own rate when it runs at another (44.1 kHz): the fast mixer takes no track it would
+            // have to resample, so AudioOut resamples instead.
+            int trackRate = AudioOut.trackRate(context, audioRate);
+            out = aaudioOut();
+            if (out == null) out = new AudioOut(audioTrack(trackRate), audioRate, trackRate, audioChannels);
+            else trackRate = audioRate;
+            out.tap = AudioTap.open(context, trackRate, audioChannels);
+            activeOut = out;
+            audioOut = out;
+            if (awaySince != 0) out.setMuted(true);
+            int frames;
+            if (out.aaudio != null || Build.VERSION.SDK_INT >= 24) {
+                // The system may hand out a far larger buffer than asked for (6924 frames, 144 ms, on the XGIMI): use
+                // only about 20 ms of it, so audio cannot fall behind the picture. Scheduled, it keeps two frames and
+                // 10 ms in the track.
+                int want = (int) (audioRate * Math.max(4 * audioFrameUs, 20_000) / 1_000_000);
+                if (sync != null) want = Math.max(want, (int) (audioRate * (2 * audioFrameUs + 10_000) / 1_000_000));
+                // And never less than two of the mixer's bursts: a track off the fast path is emptied a burst at a
+                // time (1088 frames, 23 ms, on the TV emulator), and less than two run dry.
+                int burst = AudioOut.outputProperty(context, AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER);
+                if (burst > 0 && !Boolean.TRUE.equals(out.fast())) want = Math.max(want, out.toStream(2 * burst));
+                frames = out.setBuffer(want);
+            } else {
+                // Android 5 and 6 cannot shorten the buffer: the sound runs this far behind. It may be more than
+                // asked for, and a track only starts once full: what it really has.
+                frames = out.toStream(AudioOut.frames(out.track, trackBytes / (2 * audioChannels)));
+            }
+            Log.i(LuchService.TAG, "audio track: " + out.describe(context, frames));
+            audioFast = out.fast();
+            audioTrackRate = trackRate;
+            useBuffer(frames);
+            buffer = new TrackBuffer(frames * 1000 / audioRate);
+            // Not played yet: a fast track that runs dry before the first sound arrives (the first half second is
+            // dropped below) is switched off by the mixer and stays silent for the session. It starts with the first
+            // sound written.
+        }
+
+        /**
+         * The AAudio stream for the sound, at the stream's rate, or null for the AudioTrack. By default a shared
+         * low-latency stream, kept only where the system says it is MMAP: it skips the mixer, which on an XGIMI MoGo 4
+         * held ~80 ms (D 154 -> 67 ms). A test may ask (AAudioSink.wanted) for "aaudio" (exclusive), "aaudio-shared"
+         * (kept without MMAP too) or "audiotrack". An exclusive stream the system shares is closed again.
+         */
+        private AudioOut aaudioOut() {
+            String w = AAudioSink.wanted();
+            if (w.equals("audiotrack") || !AAudioSink.available()) return null;
+            boolean asked = w.startsWith("aaudio");
+            StringBuilder why = new StringBuilder();
+            AAudioSink s = AAudioSink.open(audioRate, audioChannels, w.equals("aaudio"), why);
+            if (s != null && !asked && s.mmap != 1) {
+                why.append(s.describe()).append(", not MMAP");
+                s.release();
+                s = null;
+            }
+            if (s == null) {
+                Log.i(LuchService.TAG, "audio: " + why + "; the AudioTrack instead");
+                return null;
+            }
+            return new AudioOut(s, audioRate, audioChannels);
+        }
+
+        /** The track uses {@code frames} (stream frames) of its buffer: the playout keeps it that full. */
+        private void useBuffer(int frames) {
+            audioLatencyMs = frames * 1000 / audioRate;
+            if (audioSync) videoHoldNs = audioLatencyMs * 1_000_000L;
+            // The track is kept full: a track starts playing only once its buffer is full (the start threshold), so a
+            // fill short of it would never start.
+            target = frames;
+        }
+
+        /**
+         * Once a second: a track that ran dry (a late wake-up of this loop, a pause of the garbage collector) crackles;
+         * TrackBuffer says how much room to give it, and when to take it back. The playout keeps time across both
+         * (its D covers the path).
+         */
+        private void checkTrack() {
+            checkedAt = SystemClock.uptimeMillis();
+            int u = out.underruns();
+            boolean ran = u > Math.max(0, audioUnderruns);
+            audioUnderruns = u;
+            if (ran && (playout != null || own != null)) out.clock.rewarm();
+            int was = buffer.ms(), ms = buffer.check(checkedAt, u);
+            if (ms < 0) return;
+            boolean grew = ms > was;
+            int frames = out.setBuffer(audioRate * ms / 1000);
+            buffer.took(frames * 1000 / audioRate);
+            useBuffer(frames);
+            Log.i(LuchService.TAG, grew ? "audio underruns " + u + ": buffer now " + audioLatencyMs + " ms"
+                    : "audio steady: buffer back to " + audioLatencyMs + " ms");
+        }
+
+        /** The packets' D says whether the sound is a group's or this receiver's own: the playout for it. */
+        private void switchPlayout(boolean scheduled, long delay) {
+            if (scheduled) {
+                playout = new AudioPlayout(audioRate, audioChannels);
+                own = null;
+            } else {
+                own = new ArrivalPlayout(audioRate, audioChannels).frameUs(audioFrameUs);
+                // Arrival to the ear, as each chunk starts to play: stretches and catch-ups included.
+                own.onHeard(ms -> {
+                    synchronized (audioMs) {
+                        audioMs.add(ms);
+                    }
+                });
+                playout = null;
+            }
+            groupClock = scheduled;
+            order.reset();
+            copies.restart();
+            if (scheduled) {
+                audioDelayMs = audioJitterMs = audioPathMs = Double.NaN;   // the group's D, not one of its own
+                out.senderClock = sync::synced;
+                Log.i(LuchService.TAG, "audio at pts + " + delay / 1000 + " ms (" + sync.role + ", " + sync.mode + ")");
+            } else {
+                out.senderClock = arrivals::ready;
+                Log.i(LuchService.TAG, "audio at pts + D of its own, from the arrivals");
+            }
+        }
+
+        private void finish() {
+            activeOut = null;
             audioOut = null;
             soundScheduled = false;
             Probing left = probing != null ? probing : probeAsked.getAndSet(null);
             if (left != null) control.send(Calibration.error(left.msg, Calibration.NOT_PLAYING, "the session ended"));
             if (playout != null) {
                 Log.i(LuchService.TAG, "audio playout: " + playout.hardResyncs() + " resyncs, " + playout.concealed()
-                        + " concealed, " + playout.dropped() + " dropped, " + playout.repeated() + " repeated");
+                        + " concealed, " + playout.dropped() + " dropped, " + playout.repeated() + " repeated, "
+                        + (playout.late() + order.late()) + " late, " + audioRecovered + " repaired from copies");
+            }
+            if (own != null) {
+                Log.i(LuchService.TAG, "audio playout: " + own.hardResyncs() + " resyncs, " + own.concealed()
+                        + " concealed (" + own.stretches() + " stretched), " + own.accelerated() + " accelerated, "
+                        + own.underruns() + " faded out, " + own.dropped() + " dropped, " + own.repeated()
+                        + " repeated, " + (own.late() + order.late()) + " late, " + audioRecovered
+                        + " repaired from copies, D " + arrivals.delayMs() + " ms, jitter " + arrivals.jitterMs()
+                        + " ms, sender clock " + Math.round(arrivals.driftPpm()) + " ppm, D rose "
+                        + arrivals.rises() + " times");
+            }
+            if (out != null && out.underruns() >= 0) {
+                Log.i(LuchService.TAG, "audio track: " + out.underruns() + " underruns, buffer "
+                        + buffer.ms() + " ms (from " + buffer.startMs() + ", at most " + buffer.maxMs() + "), output"
+                        + " clock " + Math.round(out.clock.ppm()) + " ppm (" + out.clock.source() + "), "
+                        + audioRxDropped + " packets the receiving thread had no room for");
             }
             if (out != null) out.release();
-            if (dec != null) {
+            if (dec != null) dec.stop();
+        }
+    }
+
+    /**
+     * The Opus decoder on a thread of its own. Every MediaCodec call waits for the codec's looper, and on a slow TV
+     * (the XGIMI MoGo 4) those waits took well over half the audio thread's time: the track it should have kept filled
+     * ran dry while it waited. Packets in order come in ({meta, data}: meta {seq, pts, D, arrival}), their sound goes
+     * out ({meta, pcm}, meta with when it went into the decoder): an Opus decoder gives one output per input, in order
+     * (its own output pts are shifted by the pre-skip).
+     */
+    private final class OpusDecoding implements Runnable {
+        final java.util.concurrent.ArrayBlockingQueue<Object[]> in =
+                new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS), out =
+                new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS);
+        private final MediaCodec dec;
+        /** What is known of each packet in the decoder, {seq, pts, D, arrival, queued}, in order. */
+        private final java.util.ArrayDeque<long[]> pending = new java.util.ArrayDeque<>();
+        private final MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+        private volatile boolean stopped;
+        private final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+
+        OpusDecoding(MediaCodec dec) {
+            this.dec = dec;
+        }
+
+        @Override
+        public void run() {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
+            try {
+                while (!stopped && !ended) {
+                    // Waiting for nothing in the decoder, a moment for the next packet; else its outputs first.
+                    Object[] job = pending.isEmpty() ? in.poll(5, java.util.concurrent.TimeUnit.MILLISECONDS)
+                            : in.poll();
+                    if (job != null) queue(job);
+                    drain(job == null && !pending.isEmpty() ? 1_000 : 0);
+                }
+            } catch (InterruptedException | RuntimeException e) {
+                if (!stopped && !ended) {
+                    Log.w(LuchService.TAG, "audio decoder", e);
+                    report("audio", e);
+                }
+            } finally {
                 try {
                     dec.stop();
                 } catch (RuntimeException ignored) {
                 }
                 dec.release();
+                done.countDown();
             }
         }
+
+        private void queue(Object[] job) {
+            long[] meta = (long[]) job[0];
+            byte[] data = (byte[]) job[1];
+            int index = dec.dequeueInputBuffer(2_000);
+            if (index < 0) {
+                // No room in the decoder: this packet is lost (the playout stands in for it), and its meta stays
+                // out of pending so that the next outputs keep theirs.
+                audioDecoderBusy++;
+                return;
+            }
+            ByteBuffer b = dec.getInputBuffer(index);
+            b.clear();
+            b.put(data);
+            dec.queueInputBuffer(index, 0, data.length, meta[0] * audioFrameUs, 0);
+            pending.add(new long[]{meta[0], meta[1], meta[2], meta[3], System.nanoTime()});
+            if (pending.size() > 200) pending.poll();   // a decoder that keeps nothing: do not grow
+        }
+
+        /** What the decoder has made, waiting up to {@code waitUs} for the first. */
+        private void drain(long waitUs) {
+            int index;
+            while ((index = dec.dequeueOutputBuffer(info, waitUs)) >= 0) {
+                waitUs = 0;
+                ByteBuffer ob = dec.getOutputBuffer(index);
+                long[] m = pending.poll();
+                if (m != null && info.size > 0 && ob != null) {
+                    short[] chunk = new short[info.size / 2];
+                    ob.position(info.offset);
+                    ob.order(ByteOrder.nativeOrder()).asShortBuffer().get(chunk);
+                    if (!out.offer(new Object[]{m, chunk})) audioDecoderBusy++;
+                }
+                dec.releaseOutputBuffer(index, false);
+            }
+        }
+
+        /** Ends the thread, which releases the decoder; waits a moment for it. */
+        void stop() {
+            stopped = true;
+            try {
+                done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** Whether raw PCM frame {@code seq} has come already; marks it as come. */
+    private static boolean seen(long[] ring, long seq) {
+        int i = (int) (seq % ring.length);
+        if (ring[i] == seq) return true;
+        ring[i] = seq;
+        return false;
+    }
+
+    /**
+     * Opens a sound frame: its payload at {@code at} ({@code len} bytes on the wire), its header at {@code headerAt}
+     * (the associated data when sealed). A copy, or null when it does not open.
+     */
+    private byte[] openSound(byte[] buf, int headerAt, int at, int len, long seq) {
+        if (audioCrypt != null) {
+            len = audioCrypt.open(KIND_AUDIO, seq, MediaCrypt.aad(buf, headerAt), buf, at, len);
+            if (len <= 0) return null;
+        }
+        return java.util.Arrays.copyOfRange(buf, at, at + len);
+    }
+
+    /**
+     * A frame of sound that came (or its copy, {seq, pts, D, arrival}): raw PCM into the playout, Opus to the decoder
+     * in its turn.
+     */
+    private void deliver(AudioPlayout playout, ArrivalPlayout own, AudioOut out, ArrivalSchedule arrivals,
+                         boolean group, InOrder<Object[]> order, long[] seen, long[] meta, byte[] data) {
+        if (audioPcm) {
+            short[] chunk = pcmChunk(data, data.length, audioChannels);
+            if (chunk.length > 0) play(playout, own, out, arrivals, group, meta, chunk, System.nanoTime());
+            return;
+        }
+        order.offer(meta[0], new Object[]{meta, data});
+    }
+
+    /**
+     * Local ns by which a missing Opus packet must be in the decoder: where its sound is due, less the output's path and
+     * the decoder's own time. Its pts is the next held packet's, less the frames between them. Long.MIN_VALUE (no
+     * wait) while there is no time to go by.
+     */
+    private long deadlineNs(long missing, long heldSeq, long[] held, AudioOut out, boolean group,
+                            ArrivalSchedule arrivals, long nowNs) {
+        long pts = held[1] - (heldSeq - missing) * audioFrameUs;
+        long wantNs;
+        if (group) {
+            if (!sync.synced()) return Long.MIN_VALUE;
+            wantNs = sync.toLocal(pts + held[2]) * 1000 + Math.round(sync.offsetMs * 1e6);
+        } else {
+            if (!arrivals.ready()) return Long.MIN_VALUE;
+            wantNs = arrivals.localUs(pts + held[2]) * 1000;
+            // A packet comes no later than the lateness D covers (or, lost, as a copy that much later): past
+            // that it is not coming, and waiting on to its play time only holds every packet behind it, which
+            // then floods the decoder at once (its lag grew, D with it, and the waits longer still).
+            long comesBy = (arrivals.floorUs(pts) + arrivals.coverUs() + copies.backUs() + WAIT_SLACK_US) * 1000;
+            return Math.min(comesBy, wantNs - Math.max(0, out.hearNs(nowNs) - nowNs) - DECODE_MARGIN_NS
+                    - decodeLagUs * 1000);
+        }
+        return wantNs - Math.max(0, out.hearNs(nowNs) - nowNs) - DECODE_MARGIN_NS - decodeLagUs * 1000;
     }
 
     /** Hands a probe to the playout (one before it is dropped); null when it is too late to place. */
@@ -1250,10 +1710,41 @@ final class MirrorSession {
         return p;
     }
 
+    /**
+     * A chunk of sound, decoded or raw, with what is known of its packet ({seq, pts, D, arrival}): into the playout, to
+     * be heard at pts + D.
+     */
+    private void play(AudioPlayout playout, ArrivalPlayout own, AudioOut out, ArrivalSchedule arrivals,
+                      boolean group, long[] meta, short[] chunk, long now) {
+        audioChunks++;
+        if (!group) {
+            // Arrival to the ear is told by the playout as the chunk starts to play.
+            own.push(meta[0], meta[1], chunk, meta[3]);
+            return;
+        }
+        playout.push(meta[0], meta[1], meta[2], chunk);
+        out.poll(now);
+        // Arrival to the ear: a group's as its sync has always measured it.
+        double ms = (out.hearNs(now) - meta[3]) / 1e6;
+        synchronized (audioMs) {
+            audioMs.add(ms);
+        }
+    }
+
+    /** A raw PCM packet's sound (PROTOCOL.md 4, audio): 16-bit little-endian, interleaved, whole frames only. */
+    static short[] pcmChunk(byte[] data, int len, int channels) {
+        int frames = channels <= 0 ? 0 : len / (2 * channels);
+        short[] out = new short[frames * channels];
+        ByteBuffer.wrap(data, 0, frames * 2 * channels).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out);
+        return out;
+    }
+
     private MediaCodec opusDecoder(byte[] opusHead) throws IOException {
         MediaFormat f = MediaFormat.createAudioFormat("audio/opus", audioRate, audioChannels);
         f.setByteBuffer("csd-0", ByteBuffer.wrap(opusHead));
-        f.setByteBuffer("csd-1", leLong(6_500_000L));
+        // The codec delay is the OpusHead's pre-skip (libopus in RESTRICTED_LOWDELAY: 120 samples, 2.5 ms; Android's
+        // encoder: 312), so that the decoder drops what the encoder put in front and no more.
+        f.setByteBuffer("csd-1", leLong(preSkipNs(opusHead)));
         f.setByteBuffer("csd-2", leLong(80_000_000L));
         MediaCodec dec = MediaCodec.createDecoderByType("audio/opus");
         dec.configure(f, null, null, 0);
@@ -1264,14 +1755,15 @@ final class MirrorSession {
     /** Size of the track's buffer, in bytes. */
     private int trackBytes;
 
-    private AudioTrack audioTrack() {
+    /** A track for the session's sound at {@code rate} (the stream's, or the output's own). */
+    private AudioTrack audioTrack(int rate) {
         int mask = audioChannels == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO;
-        int frameBytes = audioRate * audioChannels * 2 * audioFrameMs / 1000;
-        int min = AudioTrack.getMinBufferSize(audioRate, mask, AudioFormat.ENCODING_PCM_16BIT);
+        int frameBytes = (int) (rate * audioChannels * 2 * audioFrameUs / 1_000_000);
+        int min = AudioTrack.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
         trackBytes = Math.max(min, frameBytes * 2);
         if (Build.VERSION.SDK_INT < 23) {
             // Android 5: no Builder; the stream type stands for the usage.
-            return new AudioOut.OldTrack(android.media.AudioManager.STREAM_MUSIC, audioRate, mask,
+            return new AudioOut.OldTrack(android.media.AudioManager.STREAM_MUSIC, rate, mask,
                     AudioFormat.ENCODING_PCM_16BIT, trackBytes, AudioTrack.MODE_STREAM);
         }
         AudioTrack.Builder b = new AudioTrack.Builder()
@@ -1279,13 +1771,20 @@ final class MirrorSession {
                         .setUsage(AudioAttributes.USAGE_GAME)
                         .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
                 .setAudioFormat(new AudioFormat.Builder()
-                        .setSampleRate(audioRate)
+                        .setSampleRate(rate)
                         .setChannelMask(mask)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setBufferSizeInBytes(trackBytes)
                 .setTransferMode(AudioTrack.MODE_STREAM);
         if (Build.VERSION.SDK_INT >= 26) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY);
         return b.build();
+    }
+
+    /** The OpusHead's pre-skip (bytes 10-11, samples at 48 kHz) in ns; 6.5 ms when it has none. */
+    static long preSkipNs(byte[] opusHead) {
+        if (opusHead == null || opusHead.length < 12) return 6_500_000L;
+        int samples = (opusHead[10] & 0xff) | (opusHead[11] & 0xff) << 8;
+        return samples * 1_000_000_000L / 48000;
     }
 
     private static ByteBuffer leLong(long v) {
@@ -1442,7 +1941,10 @@ final class MirrorSession {
                         .put("dropped", framesDropped)
                         .put("shown_seq", shownSeq)
                         .put("decoder", decoderName)
-                        .put("audio_latency_ms", audioLatencyMs)
+                        // The same on every receiver: arrival to ear, p50 (0 before the first numbers). How far
+                        // the sound trails the picture is a key of its own.
+                        .put("audio_latency_ms", Math.round(arrivalToEarP50()))
+                        .put("audio_after_video_ms", audioLatencyMs)
                         .put("video_hold_ms", videoHoldNs / 1_000_000);
                 if (sync != null) {
                     if (outPaths == null) outPaths = new JSONObject();
@@ -1450,6 +1952,8 @@ final class MirrorSession {
                             outPaths.optDouble("video_ms", Double.NaN));
                 }
                 if (outPaths != null && outPaths.length() > 0) s.put("out", outPaths);
+                JSONObject sound = soundStats();
+                if (sound != null) s.put("audio", sound);
                 // Thermal headroom rises toward 1.0 before severe throttling, so a sender can warn early.
                 double headroom = DeviceState.headroom(context);
                 if (headroom >= 0) s.put("thermal_headroom", Math.round(headroom * 100) / 100.0);
@@ -1475,6 +1979,13 @@ final class MirrorSession {
      * null before the first numbers. With "sync" the picture is held by what the sound takes beyond the picture: the
      * track's mixer, HAL and DAC included, which the buffer size alone left out.
      */
+    private double arrivalToEarP50() {
+        synchronized (audioMs) {
+            double m = audioMs.median();
+            return Double.isNaN(m) ? 0 : m;
+        }
+    }
+
     private JSONObject paths() {
         double a, v;
         synchronized (audioMs) {
@@ -1495,11 +2006,51 @@ final class MirrorSession {
             if (o != null && o.clock.source() != null) out.put("audio_src", o.clock.source());
             if (o != null) out.put("route", o.route());
             if (!Double.isNaN(v)) out.put("video_ms", round1(v));
-            if (audioResyncs >= 0) out.put("audio_resyncs", audioResyncs).put("audio_concealed", audioConcealed);
+            if (audioResyncs >= 0) out.put("audio_resyncs", audioResyncs);
+            if (o != null) out.put("audio_concealed", audioConcealed);
             return out;
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    /**
+     * How the sound fares (stats' "audio", PROTOCOL.md 4: the same names on every receiver), counters since the
+     * session's start; null without sound.
+     */
+    private JSONObject soundStats() throws JSONException {
+        if (audioOut == null) return null;
+        double p50, p99;
+        synchronized (audioMs) {
+            p50 = audioMs.median();
+            p99 = audioMs.quantile(0.99);
+        }
+        JSONObject a = new JSONObject()
+                .put("underruns", Math.max(0, audioUnderruns))
+                // Without a group, chunks the playout threw away (too late to start with, skipped to catch up); a
+                // group's playout never writes more than the track has room for.
+                .put("overflow_dropped", audioOverflow)
+                .put("plc", audioConcealed)
+                .put("late", audioLate)
+                .put("dropped", audioDropped)
+                .put("repeated", audioRepeated)
+                .put("resyncs", Math.max(0, audioResyncs))
+                .put("rate_ppm", Math.round(audioRatePpm));
+        if (!Double.isNaN(audioDelayMs)) a.put("target_ms", round1(audioDelayMs));
+        else if (sync != null) a.put("target_ms", round1(lastDelayMs));
+        if (!Double.isNaN(p50)) a.put("audio_ms_p50", round1(p50)).put("audio_ms_p99", round1(p99));
+        // Android's own, beyond the common set.
+        a.put("stretches", audioStretches);
+        if (!Double.isNaN(audioJitterMs)) a.put("accelerated", audioAccelerated).put("faded_out", audioDry);
+        a.put("repaired", audioRecovered).put("decoder_full", audioDecoderBusy).put("track_rate", audioTrackRate);
+        if (!audioPcm) a.put("decode_ms", round1(decodeLagUs / 1000.0));
+        if (audioFast != null) a.put("fast", audioFast.booleanValue());
+        if (!Double.isNaN(audioJitterMs)) {
+            if (!Double.isNaN(audioPathMs)) a.put("output_ms", round1(audioPathMs));
+            a.put("jitter_ms", round1(audioJitterMs)).put("sender_ppm", Math.round(audioDriftPpm))
+                    .put("target_rises", audioRises);
+        }
+        return a;
     }
 
     private static double round1(double x) {
@@ -1523,6 +2074,8 @@ final class MirrorSession {
         input.close();
         if (videoSocket != null) videoSocket.close();
         if (audioSocket != null) audioSocket.close();
+        WifiHold w = wifi;
+        if (w != null) w.release();
         MediaCodec d = takeDecoder();
         if (d != null) releaseWithin(d, 2_000);
         synchronized (MirrorSession.class) {

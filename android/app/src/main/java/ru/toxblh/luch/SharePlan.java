@@ -43,11 +43,19 @@ final class SharePlan {
         final int index;
         final String url, mime, name;
 
+        /** A photo the receiver cannot read, sent as a JPEG made from it on this phone. */
+        final boolean converted;
+
         Thing(int index, String url, String mime, String name) {
+            this(index, url, mime, name, false);
+        }
+
+        private Thing(int index, String url, String mime, String name, boolean converted) {
             this.index = index;
             this.url = url;
             this.mime = mime;
             this.name = name;
+            this.converted = converted;
         }
 
         boolean isLink() {
@@ -87,14 +95,35 @@ final class SharePlan {
     final int skipped;
     final String youtubeId;
     final double start;
+    /** The photo up first (the gallery's tapped one); a video sent paused (the gallery paged onto it). */
+    final int index;
+    final boolean paused;
 
     private SharePlan(Kind kind, List<Thing> things, Problem problem, int skipped, String youtubeId, double start) {
+        this(kind, things, problem, skipped, youtubeId, start, 0, false);
+    }
+
+    private SharePlan(Kind kind, List<Thing> things, Problem problem, int skipped, String youtubeId, double start,
+            int index, boolean paused) {
         this.kind = kind;
         this.things = Collections.unmodifiableList(things);
         this.problem = problem;
         this.skipped = skipped;
         this.youtubeId = youtubeId;
         this.start = start;
+        this.index = index;
+        this.paused = paused;
+    }
+
+    /**
+     * The same plan with the photo at {@code index} of what was shared up first (it is the first photo when that one
+     * is not a photo), and a video {@code paused}.
+     */
+    SharePlan at(int sharedIndex, boolean paused) {
+        int up = 0;
+        for (int i = 0; i < things.size(); i++) if (things.get(i).index == sharedIndex) up = i;
+        return new SharePlan(kind, new ArrayList<>(things), problem, skipped, youtubeId, start,
+                kind == Kind.PHOTOS ? up : 0, kind == Kind.MEDIA && paused);
     }
 
     private static SharePlan of(Kind kind, List<Thing> things, int skipped) {
@@ -166,6 +195,28 @@ final class SharePlan {
         return byType(things.get(0).url, m);
     }
 
+    /**
+     * The same plan for a receiver that said {@code image_types} in its welcome: a photo it does not read (a HEIC on a
+     * TV without HEIF) goes as a JPEG made from it, when this phone reads it ({@code phoneReads}); else as it is, as
+     * to a receiver that says no list. The rest go as the originals.
+     */
+    SharePlan forReceiver(JSONObject welcome, List<String> phoneReads) {
+        JSONArray tv = welcome == null ? null : welcome.optJSONArray("image_types");
+        if (kind != Kind.PHOTOS || tv == null) return this;
+        List<Thing> out = new ArrayList<>();
+        boolean changed = false;
+        for (Thing t : things) {
+            String m = ImageTypes.normal(t.mime);
+            if (!t.isLink() && !ImageTypes.asIs(tv, m) && phoneReads.contains(m)) {
+                out.add(new Thing(t.index, t.url, "image/jpeg", ImageTypes.jpegName(t.name), true));
+                changed = true;
+            } else {
+                out.add(t);
+            }
+        }
+        return changed ? new SharePlan(kind, out, problem, skipped, youtubeId, start, index, paused) : this;
+    }
+
     /** What the receiver must list in {@code modes} for this, and what the hello asks for. */
     String mode() {
         switch (kind) {
@@ -198,7 +249,7 @@ final class SharePlan {
                     Thing t = things.get(i);
                     items.put(new JSONObject().put("url", links.get(i)).put("mime", t.mime).put("name", t.name));
                 }
-                return new JSONObject().put("t", "photo").put("index", 0).put("items", items);
+                return new JSONObject().put("t", "photo").put("index", index).put("items", items);
             }
             case DOC: {
                 Thing t = things.get(0);
@@ -210,8 +261,10 @@ final class SharePlan {
                 boolean direct = links.get(0) == null;
                 JSONObject src = new JSONObject().put("url", direct ? t.url : links.get(0));
                 if (!t.mime.isEmpty()) src.put("mime", t.mime);
-                return new JSONObject().put("t", "media").put("via", direct ? "direct" : "sender")
+                JSONObject m = new JSONObject().put("t", "media").put("via", direct ? "direct" : "sender")
                         .put("src", new JSONArray().put(src)).put("title", title(t.name));
+                if (paused) m.put("paused", true);
+                return m;
             }
             default:
                 throw new JSONException("nothing to send for " + kind);
