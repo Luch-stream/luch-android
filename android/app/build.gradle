@@ -116,6 +116,18 @@ android {
         }
     }
 
+    // libluchaudio (src/main/cpp): an AAudio output for MirrorSession, tried only where a test asks for it
+    // (AAudioSink, docs/audio.md). Built with -PluchDev only for now: the release and F-Droid builds stay without native
+    // code of their own, and AAudioSink falls back to the AudioTrack where the library is missing.
+    if (project.hasProperty('luchDev')) {
+        ndkVersion = '27.1.12297006'
+        externalNativeBuild {
+            cmake {
+                path = file('src/main/cpp/CMakeLists.txt')
+            }
+        }
+    }
+
     // The language is chosen in the app (Lang), not only by the system: an app bundle must keep every language.
     bundle {
         language {

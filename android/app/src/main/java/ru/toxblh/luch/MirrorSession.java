@@ -149,8 +149,8 @@ final class MirrorSession {
     private Surface standIn;
     /** Uptime when the screen was left, 0 while it is shown. */
     private volatile long awaySince;
-    /** The audio track while it exists: silent while the screen is away, so a minimised stream does not play on. */
-    private volatile AudioTrack activeTrack;
+    /** The audio output while it exists: silent while the screen is away, so a minimised stream does not play on. */
+    private volatile AudioOut activeOut;
     private final Object surfaceLock = new Object();
     /** The screen came back with a new surface: the decoder is made again for it, from the next IDR. */
     private volatile boolean surfaceSwapped;
@@ -495,13 +495,8 @@ final class MirrorSession {
     void setAway(boolean away) {
         if (ended) return;
         awaySince = away ? SystemClock.uptimeMillis() : 0;
-        AudioTrack t = activeTrack;
-        if (t != null) {
-            try {
-                t.setVolume(away ? 0f : 1f);
-            } catch (RuntimeException ignored) {
-            }
-        }
+        AudioOut o = activeOut;
+        if (o != null) o.setMuted(away);
         broadcast(context, true, away);
     }
 
@@ -1096,7 +1091,6 @@ final class MirrorSession {
     private final class SoundLoop {
         /** Opus: the decoder, on a thread of its own. */
         OpusDecoding dec;
-        AudioTrack track;
         AudioOut out;
         TrackBuffer buffer;
         long checkedAt = SystemClock.uptimeMillis(), countedAt;
@@ -1252,8 +1246,8 @@ final class MirrorSession {
             long hardSeq = groupClock ? playout.lastHardSeq() : own.lastHardSeq();
             long hardNs = groupClock ? playout.lastHardErrorNs() : own.lastHardErrorNs();
             Log.i(LuchService.TAG, "audio resync at chunk " + hardSeq + ": error " + Math.round(hardNs / 1e5) / 10.0
-                    + " ms, clock jumps " + out.clock.jumps() + (Build.VERSION.SDK_INT >= 24
-                    ? ", underruns " + track.getUnderrunCount() : "")
+                    + " ms, clock jumps " + out.clock.jumps() + (out.underruns() >= 0
+                    ? ", underruns " + out.underruns() : "")
                     + (groupClock ? "" : ", D " + Math.round(arrivals.delayMs() * 10) / 10.0 + " ms"));
         }
 
@@ -1333,7 +1327,7 @@ final class MirrorSession {
             // The track: once Opus has its OpusHead, at the first packet for PCM (which has none).
             if (out == null && (audioPcm || dec != null)) openTrack();
             if (config) return;   // PCM has none: one that comes anyway is not sound
-            if (track != null && Build.VERSION.SDK_INT >= 24 && SystemClock.uptimeMillis() - checkedAt >= 1000) {
+            if (out != null && out.underruns() >= 0 && SystemClock.uptimeMillis() - checkedAt >= 1000) {
                 checkTrack();
             }
             if (out == null) return;
@@ -1383,14 +1377,15 @@ final class MirrorSession {
             // At the output's own rate when it runs at another (44.1 kHz): the fast mixer takes no track it would
             // have to resample, so AudioOut resamples instead.
             int trackRate = AudioOut.trackRate(context, audioRate);
-            out = new AudioOut(audioTrack(trackRate), audioRate, trackRate, audioChannels);
+            out = aaudioOut();
+            if (out == null) out = new AudioOut(audioTrack(trackRate), audioRate, trackRate, audioChannels);
+            else trackRate = audioRate;
             out.tap = AudioTap.open(context, trackRate, audioChannels);
-            track = out.track;
-            activeTrack = track;
+            activeOut = out;
             audioOut = out;
-            if (awaySince != 0) track.setVolume(0f);
+            if (awaySince != 0) out.setMuted(true);
             int frames;
-            if (Build.VERSION.SDK_INT >= 24) {
+            if (out.aaudio != null || Build.VERSION.SDK_INT >= 24) {
                 // The system may hand out a far larger buffer than asked for (6924 frames, 144 ms, on the XGIMI): use
                 // only about 20 ms of it, so audio cannot fall behind the picture. Scheduled, it keeps two frames and
                 // 10 ms in the track.
@@ -1404,7 +1399,7 @@ final class MirrorSession {
             } else {
                 // Android 5 and 6 cannot shorten the buffer: the sound runs this far behind. It may be more than
                 // asked for, and a track only starts once full: what it really has.
-                frames = out.toStream(AudioOut.frames(track, trackBytes / (2 * audioChannels)));
+                frames = out.toStream(AudioOut.frames(out.track, trackBytes / (2 * audioChannels)));
             }
             Log.i(LuchService.TAG, "audio track: " + out.describe(context, frames));
             audioFast = out.fast();
@@ -1414,6 +1409,23 @@ final class MirrorSession {
             // Not played yet: a fast track that runs dry before the first sound arrives (the first half second is
             // dropped below) is switched off by the mixer and stays silent for the session. It starts with the first
             // sound written.
+        }
+
+        /**
+         * An AAudio stream where a test asked for one (AAudioSink.wanted: "aaudio" exclusive, "aaudio-shared"), at the
+         * stream's rate; null for the AudioTrack: not asked, or no such stream opens (an exclusive one the system
+         * shares is closed again).
+         */
+        private AudioOut aaudioOut() {
+            String w = AAudioSink.wanted();
+            if (!w.startsWith("aaudio")) return null;
+            StringBuilder why = new StringBuilder();
+            AAudioSink s = AAudioSink.open(audioRate, audioChannels, !w.equals("aaudio-shared"), why);
+            if (s == null) {
+                Log.i(LuchService.TAG, "audio: " + why + "; the AudioTrack instead");
+                return null;
+            }
+            return new AudioOut(s, audioRate, audioChannels);
         }
 
         /** The track uses {@code frames} (stream frames) of its buffer: the playout keeps it that full. */
@@ -1432,7 +1444,7 @@ final class MirrorSession {
          */
         private void checkTrack() {
             checkedAt = SystemClock.uptimeMillis();
-            int u = track.getUnderrunCount();
+            int u = out.underruns();
             boolean ran = u > Math.max(0, audioUnderruns);
             audioUnderruns = u;
             if (ran && (playout != null || own != null)) out.clock.rewarm();
@@ -1475,7 +1487,7 @@ final class MirrorSession {
         }
 
         private void finish() {
-            activeTrack = null;
+            activeOut = null;
             audioOut = null;
             soundScheduled = false;
             Probing left = probing != null ? probing : probeAsked.getAndSet(null);
@@ -1494,8 +1506,8 @@ final class MirrorSession {
                         + " ms, sender clock " + Math.round(arrivals.driftPpm()) + " ppm, D rose "
                         + arrivals.rises() + " times");
             }
-            if (track != null && Build.VERSION.SDK_INT >= 24) {
-                Log.i(LuchService.TAG, "audio track: " + track.getUnderrunCount() + " underruns, buffer "
+            if (out != null && out.underruns() >= 0) {
+                Log.i(LuchService.TAG, "audio track: " + out.underruns() + " underruns, buffer "
                         + buffer.ms() + " ms (from " + buffer.startMs() + ", at most " + buffer.maxMs() + "), output"
                         + " clock " + Math.round(out.clock.ppm()) + " ppm (" + out.clock.source() + "), "
                         + audioRxDropped + " packets the receiving thread had no room for");

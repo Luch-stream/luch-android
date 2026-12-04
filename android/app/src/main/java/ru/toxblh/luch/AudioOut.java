@@ -19,7 +19,12 @@ import ru.toxblh.luch.sync.Resampler;
  * opened at that rate and the sound resampled here (sync.Resampler), so that the system's fast mixer can take it.
  */
 final class AudioOut implements AudioPlayout.Output {
+    /** The AudioTrack, or null where the sound goes to an AAudio stream instead ({@link #aaudio}). */
     final AudioTrack track;
+    final AAudioSink aaudio;
+    /** AAudio has no volume of its own: muted, silence is written in the sound's place. */
+    private volatile boolean muted;
+    private short[] silence = new short[0];
     final int channels;
     /** The stream's rate (the playout's frames) and the track's (the output's own, or the same). */
     final int rate, trackRate;
@@ -41,7 +46,16 @@ final class AudioOut implements AudioPlayout.Output {
     AudioTap tap;
 
     AudioOut(AudioTrack track, int rate, int trackRate, int channels) {
+        this(track, null, rate, trackRate, channels);
+    }
+
+    AudioOut(AAudioSink aaudio, int rate, int channels) {
+        this(null, aaudio, rate, rate, channels);
+    }
+
+    private AudioOut(AudioTrack track, AAudioSink aaudio, int rate, int trackRate, int channels) {
         this.track = track;
+        this.aaudio = aaudio;
         this.channels = channels;
         this.rate = rate;
         this.trackRate = trackRate;
@@ -80,6 +94,7 @@ final class AudioOut implements AudioPlayout.Output {
 
     /** Asks the track to use {@code frames} (stream frames) of its buffer, Android 7+; what it uses, in stream frames. */
     int setBuffer(int frames) {
+        if (aaudio != null) return toStream(aaudio.setBuffer(toTrack(frames)));
         if (Build.VERSION.SDK_INT < 24) return frames;   // callers ask only on 7+
         return toStream(track.setBufferSizeInFrames(toTrack(frames)));
     }
@@ -89,6 +104,7 @@ final class AudioOut implements AudioPlayout.Output {
      * be told.
      */
     Boolean fast() {
+        if (aaudio != null) return aaudio.performance == AAudioSink.LOW_LATENCY;
         if (Build.VERSION.SDK_INT < 26) return null;
         return track.getPerformanceMode() == AudioTrack.PERFORMANCE_MODE_LOW_LATENCY;
     }
@@ -96,6 +112,12 @@ final class AudioOut implements AudioPlayout.Output {
     /** What the system made of the track, for the log: its mode, buffer, rate against the output's, the route. */
     String describe(Context context, int usedFrames) {
         StringBuilder b = new StringBuilder();
+        if (aaudio != null) {
+            return b.append(aaudio.describe()).append(", using ").append(usedFrames).append(" frames at ").append(rate)
+                    .append(" Hz; output ").append(outputProperty(context, AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE))
+                    .append(" Hz, ").append(outputProperty(context, AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER))
+                    .append(" frames a burst").toString();
+        }
         Boolean f = fast();
         b.append(f == null ? "mode unknown" : f ? "low latency" : "not low latency (" + (Build.VERSION.SDK_INT >= 26 ? track.getPerformanceMode() : -1) + ")");
         if (Build.VERSION.SDK_INT >= 24) b.append(", capacity ").append(track.getBufferCapacityInFrames()).append(" frames");
@@ -169,7 +191,14 @@ final class AudioOut implements AudioPlayout.Output {
     private int writeTrack(short[] pcm, int from, int frames) {
         if (frames <= 0) return 0;
         int n;
-        if (Build.VERSION.SDK_INT >= 23) {
+        if (aaudio != null) {
+            if (muted) {
+                if (silence.length < frames * channels) silence = new short[frames * channels];
+                n = aaudio.write(silence, 0, frames);
+            } else {
+                n = aaudio.write(pcm, from, frames);
+            }
+        } else if (Build.VERSION.SDK_INT >= 23) {
             n = track.write(pcm, from * channels, frames * channels, AudioTrack.WRITE_NON_BLOCKING);
             n = n <= 0 ? 0 : n / channels;
         } else {
@@ -187,7 +216,8 @@ final class AudioOut implements AudioPlayout.Output {
             if (tap != null) tap.write(pcm, from, n);
             written += n;
             if (!playing) {
-                track.play();
+                if (aaudio != null) aaudio.start();
+                else track.play();
                 playing = true;
                 startedNs = System.nanoTime();
             }
@@ -215,7 +245,7 @@ final class AudioOut implements AudioPlayout.Output {
         if (!playing || nowNs < clock.nextPollNs()) return;
         boolean ok;
         try {
-            ok = track.getTimestamp(ts);
+            ok = aaudio != null ? aaudio.timestamp(ts) : track.getTimestamp(ts);
         } catch (RuntimeException e) {
             ok = false;
         }
@@ -231,6 +261,7 @@ final class AudioOut implements AudioPlayout.Output {
 
     /** The playback head in frames, unwrapped (getPlaybackHeadPosition is an int that wraps after a day at 48 kHz). */
     private long head() {
+        if (aaudio != null) return aaudio.framesRead();
         long h = track.getPlaybackHeadPosition() & 0xffffffffL;
         if (h < lastHead) headWraps += 1L << 32;
         lastHead = h;
@@ -272,6 +303,7 @@ final class AudioOut implements AudioPlayout.Output {
 
     /** Where the sound goes, as the protocol names it ("builtin", "hdmi", "hdmi_arc", "bluetooth", "usb", "other"). */
     String route() {
+        if (aaudio != null) return "unknown";
         if (Build.VERSION.SDK_INT < 24) return "unknown";
         AudioDeviceInfo d = track.getRoutedDevice();
         return d == null ? "unknown" : route(d.getType());
@@ -307,8 +339,29 @@ final class AudioOut implements AudioPlayout.Output {
         }
     }
 
+    /** Underruns so far, -1 where they cannot be told (before Android 7). */
+    int underruns() {
+        if (aaudio != null) return aaudio.xruns();
+        return Build.VERSION.SDK_INT >= 24 ? track.getUnderrunCount() : -1;
+    }
+
+    /** Silent (the screen is away) or not. */
+    void setMuted(boolean m) {
+        muted = m;
+        if (track != null) {
+            try {
+                track.setVolume(m ? 0f : 1f);
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
     void release() {
         if (tap != null) tap.close();
+        if (aaudio != null) {
+            aaudio.release();
+            return;
+        }
         try {
             track.stop();
         } catch (RuntimeException ignored) {
