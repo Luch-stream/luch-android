@@ -91,6 +91,8 @@ public final class ArrivalPlayout {
     private int hLen;
     /** Frames concealed in a row; frames of real sound since the start; the concealment's continuation. */
     private int concealedRun, heardRun;
+    /** The lag the concealment run goes on with. */
+    private double runLag = Double.NaN;
     private short[] tail = new short[0];
     /** The gain the sound goes into the fifo with; frames left out of the next chunk's start. */
     private double gain;
@@ -102,6 +104,8 @@ public final class ArrivalPlayout {
     private int packet;
     /** A 5 ms frame made for the output and not taken by it yet. */
     private final short[] pending;
+    /** lag()'s: the match's weights, the history summed to one channel, the score of each lag. */
+    private final double[] weights, monoBuf, scores;
     private int pendingFrames;
     private double framesPerSecond, skew;
     private long delayUs;
@@ -125,6 +129,13 @@ public final class ArrivalPlayout {
         prev = new short[ch];
         hist = new short[history * ch];
         pending = new short[frame * ch];
+        weights = new double[frame];
+        for (int j = 0; j < frame; j++) {
+            double w = (j + 1) / (double) frame;
+            weights[j] = w * w;
+        }
+        monoBuf = new double[history];
+        scores = new double[maxLag - minLag + 1];
     }
 
     /** The sender's frame length (start.audio.frame_ms), µs: how long a lost chunk is before any came. */
@@ -288,7 +299,10 @@ public final class ArrivalPlayout {
             // late. With chunks after it here, it was lost (or comes later than they): concealed for its length.
             boolean expand = queue.isEmpty();
             plcAt = concealedRun;
-            double lag = lag();
+            // In a run of concealment the history since its start is the sound one lag before, so that lag is still
+            // the best: it is searched for once a run, not each period (a search took 10 ms of a slow TV's CPU).
+            double lag = concealedRun > 0 && !Double.isNaN(runLag) ? runLag : lag();
+            runLag = lag;
             boolean stretch = expand && !Double.isNaN(lag);
             fr = conceal(lag, stretch ? (int) Math.round(lag) : packet);
             concealedRun += fr.length / ch;
@@ -479,10 +493,10 @@ public final class ArrivalPlayout {
         hLen = keep + add;
     }
 
-    /** The history's channels summed, a frame each. */
+    /** The history's channels summed, a frame each (in a buffer reused). */
     private double[] mono() {
         int len = hLen / ch;
-        double[] m = new double[len];
+        double[] m = monoBuf;
         for (int i = 0; i < len; i++) {
             double v = 0;
             for (int c = 0; c < ch; c++) v += hist[i * ch + c];
@@ -501,14 +515,15 @@ public final class ArrivalPlayout {
         if (len < maxLag + frame) return Double.NaN;
         double[] m = mono();
         int last = Math.min(maxLag, len - frame);
-        double[] scores = new double[last - minLag + 1];
+        double[] scores = this.scores;
         int k = 0;
+        double[] wt = weights;
+        int from = len - frame;
         for (int l = minLag; l <= last; l++) {
             double xy = 0, yy = 0;
-            for (int i = len - frame; i < len; i++) {
-                // The latest frames count most: the continuation starts from them.
-                double w = (i + frame + 1 - len) / (double) frame;
-                w *= w;
+            // The latest frames count most: the continuation starts from them.
+            for (int i = from, j = 0; i < len; i++, j++) {
+                double w = wt[j];
                 double y = m[i - l];
                 xy += w * m[i] * y;
                 yy += w * y * y;
@@ -525,9 +540,8 @@ public final class ArrivalPlayout {
         for (int d = -10; d <= 10; d++) {
             double l = Math.max(minLag, Math.min(last - 2.0, rough + d * 0.05));
             double xy = 0, yy = 0;
-            for (int i = len - frame; i < len; i++) {
-                double w = (i + frame + 1 - len) / (double) frame;
-                w *= w;
+            for (int i = from, n = 0; i < len; i++, n++) {
+                double w = wt[n];
                 double x = i - l;
                 int j = (int) Math.floor(x);
                 double y = cr(m[j - 1], m[j], m[j + 1], m[Math.min(j + 2, len - 1)], x - j);
