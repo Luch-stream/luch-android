@@ -50,14 +50,14 @@ final class Ways {
     static List<String> can(String way) {
         switch (way) {
             case "luch": return Arrays.asList("mirror", "media", "photo", "doc", "apps", "volume", "subs", "rate", "audio");
-            case "cast": return Arrays.asList("mirror", "media", "photo", "volume", "subs", "rate", "audio");
+            case "cast": return Arrays.asList("mirror", "media", "photo", "doc", "volume", "subs", "rate", "audio");
             case "miracast":
             case "mice": return Collections.singletonList("mirror");
             // An Apple TV's; a speaker's row says audio and volume itself, with "screen": false.
-            case "airplay": return Arrays.asList("mirror", "media", "photo", "audio", "volume", "rate");
+            case "airplay": return Arrays.asList("mirror", "media", "photo", "doc", "audio", "volume", "rate");
             // luchd's web receiver shows the screen and plays its sound, no files.
             case "browser": return Arrays.asList("mirror", "audio");
-            case "dlna": return Arrays.asList("media", "photo", "volume", "subs");
+            case "dlna": return Arrays.asList("media", "photo", "doc", "volume", "subs");
             default: return Collections.emptyList();
         }
     }

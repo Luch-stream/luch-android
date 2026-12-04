@@ -14,7 +14,7 @@
     <string name="way_mice_line">PC Windows, Surface Hub, adattatori Microsoft: schermo ~100–250 ms, il Wi-Fi resta connesso</string>
     <string name="way_airplay_name">AirPlay</string>
     <string name="way_airplay_line">Apple TV, molte TV Samsung/LG/Roku: schermo ~250 ms, video</string>
-    <string name="way_airplay_line_no_mirror">HomePod, altoparlanti AirPlay: l\'audio di questo computer</string>
+    <string name="way_airplay_line_no_mirror">HomePod, altoparlanti AirPlay, TV con AirPlay 1: l\'audio di questo computer</string>
     <string name="way_browser_name">Browser della TV</string>
     <string name="way_browser_line">Il browser della TV apre la pagina di Luch: schermo ~150–400 ms, niente da installare</string>
     <string name="way_dlna_name">DLNA</string>

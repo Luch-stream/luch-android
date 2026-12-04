@@ -14,7 +14,7 @@
     <string name="way_mice_line">Компьютеры с Windows, Surface Hub, адаптеры Microsoft: экран ~100–250 мс, Wi-Fi не прерывается</string>
     <string name="way_airplay_name">AirPlay</string>
     <string name="way_airplay_line">Apple TV, многие ТВ Samsung/LG/Roku: экран ~250 мс, видео</string>
-    <string name="way_airplay_line_no_mirror">HomePod, колонки AirPlay: звук этого компьютера</string>
+    <string name="way_airplay_line_no_mirror">HomePod, колонки AirPlay, ТВ с AirPlay 1: звук этого компьютера</string>
     <string name="way_browser_name">Браузер ТВ</string>
     <string name="way_browser_line">Браузер самого ТВ открывает страницу Луча: экран ~150–400 мс, ничего не ставить</string>
     <string name="way_dlna_name">DLNA</string>
