@@ -353,7 +353,10 @@ final class Link implements Closeable {
             try {
                 return tls(context, to.address, tls);
             } catch (IOException | GeneralSecurityException e) {
-                if (pinned) throw e instanceof IOException ? (IOException) e : new IOException(e);
+                // a VPN that took the TLS port takes the plain one too: no second wait
+                if (pinned || e instanceof LanRoute.InTheWay) {
+                    throw e instanceof IOException ? (IOException) e : new IOException(e);
+                }
                 Log.w(LuchService.TAG, "TLS to " + to.name + " failed, the plain port then: " + e);
             }
         }
