@@ -358,7 +358,14 @@ final class Link implements Closeable {
             }
         }
         Socket s = new Socket();
-        s.connect(new InetSocketAddress(to.address, to.port), 4000);
+        InetSocketAddress at = new InetSocketAddress(to.address, to.port);
+        boolean vpn = LanRoute.bind(context, s, at.getAddress());
+        try {
+            s.connect(at, 4000);
+        } catch (IOException e) {
+            s.close();
+            throw LanRoute.explain(context, e, vpn);
+        }
         return new Link(s, null, null);
     }
 
@@ -377,7 +384,14 @@ final class Link implements Closeable {
         SSLContext ctx = SSLContext.getInstance("TLS");
         ctx.init(new KeyManager[]{Identity.keyManager(me.key, me.cert)}, new TrustManager[]{pin}, null);
         Socket raw = new Socket();
-        raw.connect(new InetSocketAddress(host, port), 4000);
+        InetSocketAddress at = new InetSocketAddress(host, port);
+        boolean vpn = LanRoute.bind(context, raw, at.getAddress());
+        try {
+            raw.connect(at, 4000);
+        } catch (IOException e) {
+            raw.close();
+            throw LanRoute.explain(context, e, vpn);
+        }
         SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(raw, host, port, true);
         s.setSoTimeout(8000);
         s.startHandshake();
@@ -388,7 +402,9 @@ final class Link implements Closeable {
     /** The receiver's TLS port from its welcome to a probe (PROTOCOL.md 1b): 0 for an older one, or none answering. */
     private static int probeTls(Context context, Luch.Receiver to) {
         try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(to.address, to.port), 3000);
+            InetSocketAddress at = new InetSocketAddress(to.address, to.port);
+            LanRoute.bind(context, s, at.getAddress());
+            s.connect(at, 3000);
             Link l = new Link(s, null, null);
             l.send(helloFrom(context).put("v", Luch.VERSION).put("probe", true));
             JSONObject w = l.next(3000);

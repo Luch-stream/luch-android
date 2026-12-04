@@ -570,6 +570,9 @@ public class CastService extends Service {
                         : service.getString(R.string.cast_failed, f.getMessage()), false);
             } catch (InterruptedException e) {
                 fail(null, false);
+            } catch (LanRoute.InTheWay v) {
+                Log.w(TAG, "cast failed: a VPN takes the local traffic: " + v.getCause());
+                fail(ended ? null : v.getMessage(), false);
             } catch (Exception e) {
                 if (!ended) {
                     Log.w(TAG, "cast failed", e);

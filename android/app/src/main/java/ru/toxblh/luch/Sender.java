@@ -39,7 +39,8 @@ final class Sender {
      * error answer), or the network did not get there (the TV off, another network, a firewall). Not error reports.
      */
     static boolean expectedFailure(Throwable e) {
-        return e instanceof Link.Refused || e instanceof Link.Failure || e instanceof java.net.SocketTimeoutException
+        return e instanceof Link.Refused || e instanceof Link.Failure || e instanceof LanRoute.InTheWay
+                || e instanceof java.net.SocketTimeoutException
                 || e instanceof java.net.ConnectException || e instanceof java.net.NoRouteToHostException
                 || e instanceof java.net.UnknownHostException || e instanceof java.net.PortUnreachableException;
     }
@@ -462,9 +463,10 @@ final class Sender {
             int port = ready.getInt("video_port");
             audioPort = ready.optInt("audio_port");
             crypt = crypt(ready);
-            udp = media(TOS_VIDEO);
-            wifi = WifiHold.take(context, "luch-send");
             InetAddress peer = InetAddress.getByName(to.address);
+            udp = media(TOS_VIDEO);
+            LanRoute.bind(context, udp, peer);
+            wifi = WifiHold.take(context, "luch-send");
             dpi = dm.densityDpi;
             currentSize = size;
             Surface input = makeEncoder(mime, size[0], size[1]);
@@ -480,6 +482,7 @@ final class Sender {
             if (sound != null && audioPort > 0) {
                 // the sound goes to the receiver and the phone itself goes quiet while it does
                 soundUdp = media(TOS_AUDIO);
+                LanRoute.bind(context, soundUdp, peer);
                 feed = new AudioFeed(context, projection, soundUdp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
                         redundant(welcome));
                 feed.setCrypt(crypt(ready));   // a cipher of its own: the sound has a thread of its own
