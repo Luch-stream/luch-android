@@ -208,6 +208,18 @@ The floor is the output's path: the track's timestamps put the speaker 113 to 11
 not to be had on this route; D sits 12 to 17 ms above the path (jitter, decoder, 3 ms margin). Not yet checked
 against the speaker with a microphone.
 
+**Below the mixer: AAudio (an experiment, not measured yet).** The track already reports the low-latency mode (20 ms used
+of a 144 ms buffer; the 'F' in `dumpsys media.audio_flinger` not yet checked), so the 113 ms behind the mixer look
+like the HAL's own, which no AudioTrack option takes off. Only MMAP,
+where the app writes into the HAL's buffer itself, can skip them. A `-PluchDev` build carries `libluchaudio`
+(`src/main/cpp`, AAudio through `dlopen`, as the APK runs from 5.0) and `AAudioSink`: with
+`adb shell setprop debug.luch.audio_out aaudio` the next session's sound goes to an AAudio stream asked for exclusive
+use and low latency (`aaudio-shared`: shared), and the log's "audio track:" line says what was granted (sharing,
+MMAP, burst). A stream the system shares when exclusive was asked, or one that does not open, is closed and the
+AudioTrack used, as without the property. The playout and its D are the same on both: the output path comes from
+the stream's own timestamps (`AAudioStream_getTimestamp`). Before trying it on a TV: `getprop aaudio.mmap_policy`
+(2 or 3: MMAP is there) and `dumpsys media.audio_flinger` (an MMAP thread).
+
 ## How others do it (November 2026)
 
 Read from the source of Sunshine `738edb6` (host), moonlight-common-c `b618ef2`, moonlight-android `b48494c` and
