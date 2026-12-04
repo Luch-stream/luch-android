@@ -1896,7 +1896,9 @@ public class StatusActivity extends Activity {
         });
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(44), dp(40));
         pp.rightMargin = dp(8);
-        row.addView(photos, pp);
+        // Only where its way plays files: a TV's browser shows the screen and plays the sound, no photos.
+        List<String> can = Ways.can(Ways.chosen(Ways.forReceiver(r), pickedWay(r.id)).key);
+        if (can.contains("media") || can.contains("photo")) row.addView(photos, pp);
         TextView go = Ui.text(this, getString(R.string.tv_show_screen), 14, receivingNow ? Ui.MUTED : Ui.ON_AMBER, true);
         go.setGravity(Gravity.CENTER);
         go.setBackground(Ui.round(this, receivingNow ? Ui.CARD_HIGH : Ui.AMBER, 20, 0));
