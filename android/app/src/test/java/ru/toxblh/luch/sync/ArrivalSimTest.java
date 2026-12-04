@@ -11,10 +11,10 @@ import java.util.Random;
 import org.junit.Test;
 
 /**
- * Sound without a group (PROTOCOL.md 4): the real ArrivalSchedule and AudioPlayout against a sender whose clock drifts,
- * a DAC on a crystal of its own, and a path that delays, reorders and loses packets. Before them a full track dropped
- * what did not fit and a late packet was a click; here nothing but the lost frames may be stood in for, the track never
- * runs dry, and the delay stays bounded.
+ * Sound without a group (PROTOCOL.md 4): the real ArrivalSchedule and ArrivalPlayout against a sender whose clock
+ * drifts, a DAC on a crystal of its own, and a path that delays, reorders and loses packets. Before them a full track
+ * dropped what did not fit and a late packet was a click; here nothing but the lost frames may be concealed (a late one
+ * is stretched over, then caught up), the track never runs dry, and the delay stays bounded.
  */
 public class ArrivalSimTest {
     static final int RATE = 48000, CHUNK = 240, TARGET = 2 * CHUNK + RATE / 100;
@@ -30,10 +30,11 @@ public class ArrivalSimTest {
         /** From this true µs on, the jitter is {@code laterJitterMs} (a calm or a busy network). */
         double changeAt = Double.MAX_VALUE, laterJitterMs;
         final ArrivalSchedule schedule = new ArrivalSchedule();
-        final AudioPlayout playout = new AudioPlayout(RATE, 2);
+        final ArrivalPlayout playout = new ArrivalPlayout(RATE, 2);
         final Out out;
         int fills, atCap;
-        int lost, sent, resyncsAfterWarmup = -1, concealedAfterWarmup, lostAfterWarmup, lateAfterWarmup;
+        int lost, sent, resyncsAfterWarmup = -1, concealedAfterWarmup, lostAfterWarmup, lateAfterWarmup,
+                stretchedAfterWarmup, fadedAfterWarmup;
         /** Frames a packet (start.audio.frame_ms): 240 for luchd's 5 ms, 960 for a Mac's 20 ms Opus. */
         int chunk = CHUNK;
         double maxDelayMs, minDelayMs = Double.MAX_VALUE;
@@ -51,6 +52,7 @@ public class ArrivalSimTest {
             PriorityQueue<long[]> path = new PriorityQueue<>((a, b) -> Long.compare(a[0], b[0]));
             double rate = 1 + senderPpm * 1e-6;
             long seq = 0, chunkUs = chunk * 1_000_000L / RATE;
+            playout.frameUs(chunkUs);
             for (double t = 0; t < seconds * 1e6; t += 500) {
                 // The sender: chunk seq has pts P0 + seq·5 ms on its clock, sent when its clock reads that + 5 ms.
                 while ((P0 + (seq + 1) * chunkUs) / rate - P0 / rate <= t) {
@@ -70,20 +72,22 @@ public class ArrivalSimTest {
                     long[] a = path.poll();
                     long full = schedule.onPacket((int) a[2], a[0]);
                     if (!schedule.ready()) continue;   // the first half second is only measured
-                    playout.push(a[1], full, schedule.delayUs(), chunk == CHUNK ? pcmOf(a[1]) : pcmOf(a[1], chunk));
+                    playout.push(a[1], full, chunk == CHUNK ? pcmOf(a[1]) : pcmOf(a[1], chunk), a[0] * 1000);
                 }
                 out.step(t);
                 long now = Math.round(t) * 1000;
                 schedule.tick(Math.round(t), Math.max(0, out.hearNs() - now) / 1000, 0);
-                playout.fill(out, now, TARGET, x -> schedule.localUs(x) * 1000, schedule.skew());
+                playout.fill(out, now, TARGET, x -> schedule.localUs(x) * 1000, schedule.delayUs(), schedule.skew());
                 if (t >= warmupS * 1e6) {
                     fills++;
-                    if (Math.abs(playout.rate()) >= AudioPlayout.MAX_RATE * 0.999) atCap++;
+                    if (Math.abs(playout.rate()) >= ArrivalPlayout.MAX_RATE * 0.999) atCap++;
                 }
                 if (t >= warmupS * 1e6) {
                     if (resyncsAfterWarmup < 0) {
                         resyncsAfterWarmup = playout.hardResyncs();
-                        concealedAfterWarmup = playout.concealed();
+                        concealedAfterWarmup = playout.concealed() - playout.stretches();
+                        stretchedAfterWarmup = playout.stretches();
+                        fadedAfterWarmup = playout.underruns();
                         lateAfterWarmup = playout.late();
                         out.underruns = 0;
                     }
@@ -92,17 +96,21 @@ public class ArrivalSimTest {
                 }
             }
             resyncsAfterWarmup = playout.hardResyncs() - resyncsAfterWarmup;
-            concealedAfterWarmup = playout.concealed() - concealedAfterWarmup;
+            concealedAfterWarmup = playout.concealed() - playout.stretches() - concealedAfterWarmup;
+            stretchedAfterWarmup = playout.stretches() - stretchedAfterWarmup;
+            fadedAfterWarmup = playout.underruns() - fadedAfterWarmup;
             lateAfterWarmup = playout.late() - lateAfterWarmup;
         }
 
         String log() {
             return String.format(Locale.US, "sender %+.0f ppm (seen %+.1f), dac %+.0f ppm, jitter %.0f ms, loss %.1f %%: "
-                            + "D %.1f..%.1f ms (need %.1f, jitter quantile %.1f), %d rises; after warm-up %d resyncs, "
-                            + "%d concealed of %d lost, %d late, %d underruns, %d dropped/%d repeated frames",
+                            + "D %.1f..%.1f ms (need %.1f, jitter %.1f), %d rises; after warm-up %d resyncs, "
+                            + "%d concealed of %d lost, %d stretched, %d accelerated, %d faded out, %d late, %d underruns,"
+                            + " %d dropped/%d repeated frames",
                     senderPpm, schedule.driftPpm(), dacPpm, jitterMs, loss * 100, minDelayMs, maxDelayMs,
                     schedule.needMs(), schedule.jitterMs(), schedule.rises(), resyncsAfterWarmup, concealedAfterWarmup,
-                    lostAfterWarmup, lateAfterWarmup, out.underruns, playout.dropped(), playout.repeated());
+                    lostAfterWarmup, stretchedAfterWarmup, playout.accelerated(), fadedAfterWarmup, lateAfterWarmup,
+                    out.underruns, playout.dropped(), playout.repeated());
         }
     }
 
@@ -190,9 +198,18 @@ public class ArrivalSimTest {
         assertEquals(log, 0, run.resyncsAfterWarmup);
         assertEquals(log, 0, run.out.underruns);
         assertEquals(log, 0, run.lateAfterWarmup);
-        // Only what was lost is stood in for (a loss at the warm-up's edge may count on either side).
-        assertTrue(log, Math.abs(run.concealedAfterWarmup - run.lostAfterWarmup) <= 1);
+        assertEquals(log, 0, run.fadedAfterWarmup);
+        assertConcealedOnlyTheLost(run, log);
         assertTrue(log, run.playout.dropped() + run.playout.repeated() <= 0.001 * run.sent * run.chunk + 50);
+    }
+
+    /**
+     * Only what was lost is concealed (a loss at the warm-up's edge may count on either side), but for a lost one in
+     * the packets a catch-up left out (up to three 5 ms packets each).
+     */
+    private static void assertConcealedOnlyTheLost(Run run, String log) {
+        assertTrue(log, run.concealedAfterWarmup <= run.lostAfterWarmup + 1);
+        assertTrue(log, run.concealedAfterWarmup >= run.lostAfterWarmup - 3 * run.playout.accelerated() - 1);
     }
 
     /**
@@ -230,7 +247,10 @@ public class ArrivalSimTest {
         assertTrue(run.log(), run.maxDelayMs < 1 + PATH_MS + 8);
     }
 
-    /** Heavy loss on a calm path (5 % and 10 %): the lost frames are stood in for, and nothing stalls. */
+    /**
+     * Heavy loss on a calm path (5 % and 10 %): the lost frames are concealed (a loss with nothing after it here yet
+     * is first waited for, the sound stretched, and caught up after), and nothing runs dry.
+     */
     @Test
     public void heavyLossWithoutJitterNeverStalls() {
         for (double loss : new double[]{0.05, 0.10}) {
@@ -241,34 +261,42 @@ public class ArrivalSimTest {
             assertEquals(log, 0, run.resyncsAfterWarmup);
             assertEquals(log, 0, run.out.underruns);
             assertEquals(log, 0, run.lateAfterWarmup);
-            assertTrue(log, Math.abs(run.concealedAfterWarmup - run.lostAfterWarmup) <= 1);
-            assertTrue(log, run.atCap < run.fills / 100);
+            assertEquals(log, 0, run.fadedAfterWarmup);
+            assertConcealedOnlyTheLost(run, log);
         }
     }
 
-    /** A busy network: D rises once, with a fade; calm again, it glides back down with single frames, no resync. */
+    /**
+     * A busy network: D rises at once, the sound stretched rather than faded; calm again, it comes back down within
+     * seconds once the half seconds of the busy network are out of the slots' 30 s (1 % a second: 10 ms a second), the
+     * playout leaving out periods, no resync. (Before, D glided down by 0.5 ms a second, minutes.)
+     */
     @Test
-    public void dRisesOnceForMoreJitterAndGlidesBackSilently() {
+    public void dRisesAtOnceForMoreJitterAndFallsBackWithinSeconds() {
         Run up = new Run(3, 100, 0, 2, 0);
         up.changeAt = 60e6;
         up.laterJitterMs = 25;
         up.run(180, 30);
         String log = up.log();
         System.out.println("arrival rise: " + log);
-        assertTrue(log, up.schedule.rises() >= 1 && up.schedule.rises() <= 3);
-        assertTrue(log, up.resyncsAfterWarmup <= up.schedule.rises());
+        assertTrue(log, up.schedule.rises() >= 1);
+        assertEquals(log, 0, up.resyncsAfterWarmup);
+        assertEquals(log, 0, up.fadedAfterWarmup);
+        assertEquals(log, 0, up.out.underruns);
         assertTrue(log, up.maxDelayMs > 25);
 
         Run down = new Run(4, 100, 0, 25, 0);
         down.changeAt = 60e6;
         down.laterJitterMs = 2;
-        down.run(400, 30);
+        down.run(100, 30);
         log = down.log();
-        System.out.println("arrival glide: " + log);
+        System.out.println("arrival fall: " + log + ", accelerated " + down.playout.accelerated());
         assertEquals(log, 0, down.resyncsAfterWarmup);
         assertEquals(log, 0, down.out.underruns);
-        // 0.1 ms a second for the 23 ms it no longer needs: about four minutes from ten seconds after the calm.
-        assertTrue(log, down.schedule.delayMs() < down.schedule.needMs() + ArrivalSchedule.FALL_SLACK_US / 1000.0 + 1);
+        // 40 s after the calm: the slots have forgotten the busy network, and D is at its need.
+        assertEquals(log, down.schedule.needMs(), down.schedule.delayMs(), 0.5);
+        assertTrue(log, down.schedule.delayMs() < 2 + PATH_MS + 8);
+        assertTrue(log, down.playout.accelerated() > 0);
     }
 
     /** A sender that started over (its pts jump by minutes): the schedule starts again on the new timeline. */

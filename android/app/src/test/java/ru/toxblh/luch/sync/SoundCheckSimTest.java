@@ -15,7 +15,8 @@ import org.junit.Test;
  * send, raw PCM cut from 20 ms buffers into four 5 ms frames sent at once, packets that queued while the receiver set
  * its track up, a stall of the network, Opus with redundant copies on a network that loses nothing. The receiver is
  * MirrorSession's audio loop as it runs: a wake-up on each packet or every 2 ms, the schedule's tick and the playout's
- * fill before the packet is taken in, Opus through InOrder, a track whose mixer takes a burst at a time.
+ * fill before the packet is taken in, Opus through InOrder (decoded at once), a track whose mixer takes a burst at a
+ * time. A Wi-Fi link that stalls is played as a tone, and what the track got is listened to for clicks (Crackles).
  */
 public class SoundCheckSimTest {
     static final int RATE = 48000, CHUNK = 240;
@@ -47,21 +48,17 @@ public class SoundCheckSimTest {
         double jitterMs;
         /** The length of a frame (start.audio.frame_ms), µs. */
         long frameUs = FRAME_US;
-        /**
-         * What was heard as a fault, when ({t µs, kind}): a frame stood in for (0), one that came after its time (1), a
-         * resync (2), the track run dry (3). D's falls in one step (ArrivalSchedule.steps) are a resync each too, and
-         * deliberate: when each came.
-         */
-        final java.util.List<Double> steps = new java.util.ArrayList<>();
-        final java.util.List<double[]> faults = new java.util.ArrayList<>();
-        private final int[] counted = new int[4];
+        /** The packets carry the 997 Hz tone (Crackles), and the track keeps what it is given, left channel. */
+        boolean tone;
+        /** Arrival to the ear of each chunk, as the playout tells it (ms). */
+        final java.util.List<Double> heard = new java.util.ArrayList<>();
         /** Shown each pass of the loop, at its true µs. */
         java.util.function.DoubleConsumer watch = t -> { };
         /** The mixer's burst (frames) and how much the loop keeps in the track. */
         int burst = CHUNK, target = 2 * CHUNK + RATE / 100;
 
         final ArrivalSchedule schedule = new ArrivalSchedule();
-        final AudioPlayout playout = new AudioPlayout(RATE, 2);
+        final ArrivalPlayout playout = new ArrivalPlayout(RATE, 2);
         final Out out = new Out();
         final InOrder<long[]> order = new InOrder<>();
         Copies red;
@@ -78,6 +75,9 @@ public class SoundCheckSimTest {
             PriorityQueue<long[]> path = new PriorityQueue<>((a, b) -> a[0] != b[0] ? Long.compare(a[0], b[0])
                     : Long.compare(a[1], b[1]));
             red = new Copies(frameUs);
+            playout.frameUs(frameUs);
+            playout.onHeard(heard::add);
+            if (tone) out.record = new short[(int) (seconds * RATE) + RATE];
             long seq = 0;
             double nextSend = framesPerSend * frameUs, wake = 0, readerFreeAt = -1, lastAt = 0;
             while (wake < seconds * 1e6) {
@@ -130,18 +130,13 @@ public class SoundCheckSimTest {
             long us = Math.round(t), nowNs = us * 1000;
             out.step(t);
             schedule.tick(us, Math.max(0, out.hearNs() - nowNs) / 1000, red.waitUs(us));
-            playout.fill(out, nowNs, target, x -> schedule.localUs(x) * 1000, schedule.skew());
+            playout.fill(out, nowNs, target, x -> schedule.localUs(x) * 1000, schedule.delayUs(), schedule.skew());
             if (schedule.ready()) {
                 fingerprint = fingerprint * 31 + schedule.delayUs();
                 if (Double.isNaN(firstDelayMs)) firstDelayMs = schedule.delayMs();
                 maxDelayMs = Math.max(maxDelayMs, schedule.delayMs());
                 if (t >= 10e6) maxDelayLateMs = Math.max(maxDelayLateMs, schedule.delayMs());
                 lastDelayMs = schedule.delayMs();
-            }
-            if (schedule.steps() > steps.size()) steps.add(t);
-            int[] now = {playout.concealed(), late(), playout.hardResyncs(), out.underruns};
-            for (int k = 0; k < now.length; k++) {
-                for (; counted[k] < now[k]; counted[k]++) faults.add(new double[]{t, k});
             }
             if (opus) {
                 long[] next;
@@ -159,10 +154,10 @@ public class SoundCheckSimTest {
                 long c = seq - back;
                 if (c >= 0 && red.wanted(c, seq, order.has(c))) {
                     red.played(c);
-                    deliver(new long[]{c, full - back * frameUs, d});
+                    deliver(new long[]{c, full - back * frameUs, d, us});
                 }
             }
-            if (fresh) deliver(new long[]{seq, full, d});
+            if (fresh) deliver(new long[]{seq, full, d, us});
         }
 
         void deliver(long[] meta) {
@@ -172,8 +167,10 @@ public class SoundCheckSimTest {
 
         void push(long[] meta) {
             fingerprint = ((fingerprint * 31 + meta[0]) * 31 + meta[1]) * 31 + meta[2];
-            playout.push(meta[0], meta[1], meta[2], frameUs == FRAME_US ? SimDevice.pcmOf(meta[0])
-                    : ArrivalSimTest.pcmOf(meta[0], (int) (frameUs * RATE / 1_000_000)));
+            int frames = (int) (frameUs * RATE / 1_000_000);
+            playout.push(meta[0], meta[1], tone ? Crackles.packet(meta[0], frames, RATE)
+                    : frameUs == FRAME_US ? SimDevice.pcmOf(meta[0]) : ArrivalSimTest.pcmOf(meta[0], frames),
+                    meta[3] * 1000);
         }
 
         /** The frames back a sender copies for this frame length (AudioRed.distances). */
@@ -195,11 +192,29 @@ public class SoundCheckSimTest {
 
         String log() {
             return String.format(Locale.US, "%s, %d a send, timer late ≤ %.0f ms, backlog %.0f ms: D first %.1f,"
-                            + " max %.1f, max from 10 s %.1f ms (jitter p95 %.1f, need %.1f), %d rises, %d steps;"
-                            + " %d concealed, %d late, %d resyncs, %d underruns",
+                            + " max %.1f, max from 10 s %.1f ms (jitter %.1f, need %.1f), %d rises;"
+                            + " %d concealed (%d stretched), %d accelerated, %d faded out, %d late, %d resyncs,"
+                            + " %d underruns",
                     opus ? "opus" : "pcm", framesPerSend, timerLateMs, backlogMs, firstDelayMs, maxDelayMs,
-                    maxDelayLateMs, schedule.jitterMs(), schedule.needMs(), schedule.rises(), schedule.steps(),
-                    playout.concealed(), late(), playout.hardResyncs(), out.underruns);
+                    maxDelayLateMs, schedule.jitterMs(), schedule.needMs(), schedule.rises(), playout.concealed(),
+                    playout.stretches(), playout.accelerated(), playout.underruns(), late(), playout.hardResyncs(),
+                    out.underruns);
+        }
+
+        /** The {@code q}th fraction of the chunks' arrival to the ear (0.5, 0.99), ms. */
+        double heardMs(double q) {
+            if (heard.isEmpty()) return 0;
+            Double[] v = heard.toArray(new Double[0]);
+            java.util.Arrays.sort(v);
+            return v[(int) Math.round((v.length - 1) * q)];
+        }
+
+        /** What the track was given, left channel, scaled to ±1. */
+        double[] played() {
+            int n = (int) Math.min(out.written, out.record.length);
+            double[] x = new double[n];
+            for (int i = 0; i < n; i++) x[i] = out.record[i] / 32768.0;
+            return x;
         }
     }
 
@@ -213,6 +228,8 @@ public class SoundCheckSimTest {
         double now, start = -1;
         long written;
         int underruns;
+        /** The left channel of what was written, when kept. */
+        short[] record;
 
         double pos(double t) {
             return start < 0 ? 0 : (t - start) * RATE / 1e6;
@@ -249,6 +266,9 @@ public class SoundCheckSimTest {
         @Override
         public int write(short[] pcm, int frames) {
             if (start < 0) start = now;
+            if (record != null) {
+                for (int i = 0; i < frames && written + i < record.length; i++) record[(int) written + i] = pcm[2 * i];
+            }
             written += frames;
             return frames;
         }
@@ -317,133 +337,121 @@ public class SoundCheckSimTest {
     }
 
     /**
-     * The network stalls for 300 ms and then lets all it held through at once. The sound runs dry: nothing was there to
-     * play. The stall's length is then held for a minute (up to 250 ms, STALL_MAX_US), so that the next as long is
-     * played through, however slowly the burst is read; a minute after it D comes back down to where it was.
+     * The network stalls for 300 ms and then lets all it held through at once. The sound is stretched over the stall,
+     * its last 60 ms fading, and fades out by 90 ms (once); the track never runs dry. Nothing of it is kept as a delay:
+     * one stall in the half seconds of 30 s is in too few of them, and the quantile of 2 s is capped at 30 ms, so a few
+     * seconds after it D is where it is without the stall. (Before, the stall's length was held for a minute, up to
+     * 250 ms.)
      */
     @Test
-    public void aStallIsConcealedOnceAndItsLengthHeldForAMinute() {
+    public void aStallIsStretchedOverOnceAndNotKeptAsADelay() {
         for (long seed = 1; seed <= 3; seed++) {
-            Run calm = new Run(seed).run(100);
+            Run calm = new Run(seed).run(30);
             // Read as fast as it came, and on a slow device a millisecond apart (still one burst).
             for (double readUs : new double[]{0, 1000}) {
                 Run stall = new Run(seed);
                 stall.stallAtS = 10;
                 stall.stallMs = 300;
                 stall.readUs = readUs;
-                double[] held = {0};
-                stall.watch = t -> {
-                    if (Math.abs(t - 60e6) < 1000) held[0] = stall.schedule.delayMs();
-                };
-                stall.run(100);
+                stall.run(30);
                 report(stall);
-                String log = stall.log() + ", read " + readUs + " µs apart, D " + held[0] + " ms at 60 s / without the"
-                        + " stall: " + calm.log();
-                assertTrue(log, stall.playout.concealed() >= 50);
-                double cap = ArrivalSchedule.STALL_MAX_US / 1000.0;
-                assertTrue(log, held[0] > calm.maxDelayLateMs + cap - 10);
-                assertTrue(log, stall.maxDelayLateMs < calm.maxDelayLateMs + cap + 15);
-                assertTrue(log, stall.lastDelayMs < calm.lastDelayMs + 3);
+                String log = stall.log() + ", read " + readUs + " µs apart / without the stall: " + calm.log();
+                assertEquals(log, 1, stall.playout.underruns());
+                assertTrue(log, stall.playout.stretches() >= 3);
                 assertEquals(log, 0, stall.out.underruns);
+                assertEquals(log, 0, stall.playout.hardResyncs());
+                assertTrue(log, stall.maxDelayLateMs < calm.maxDelayLateMs + ArrivalSchedule.MAX_WAIT_US / 1000.0 + 3);
+                assertTrue(log, stall.lastDelayMs < calm.lastDelayMs + 3);
             }
         }
     }
 
-    /** Stalls of a Wi-Fi link: every 5 to 20 s for {@code secs}, each 80 to 250 ms long (seeded), {from, to} in µs. */
-    static double[][] stalls(double secs, long seed) {
-        Random r = new Random(seed);
+    /** A small seeded generator, luch-recv's (its tests' Wi-Fi stalls come from it). */
+    static final class Rng {
+        long x;
+
+        Rng(long seed) {
+            x = seed;
+        }
+
+        double next() {
+            x ^= x << 13;
+            x ^= x >>> 7;
+            x ^= x << 17;
+            return (x >>> 11) / (double) (1L << 53);
+        }
+    }
+
+    /**
+     * A Mac's Wi-Fi as real runs showed it (luch-recv's tests' {@code wifi}): nothing through for 40 to 80 ms every 0.3
+     * to 1.2 s, for 150 to 250 ms every 10 to 20 s; {from, to} in µs.
+     */
+    static double[][] wifi(double secs, long seed) {
+        Rng r = new Rng(seed);
         java.util.List<double[]> v = new java.util.ArrayList<>();
-        for (double t = 5e6 + 15e6 * r.nextDouble(); t < secs * 1e6; t += 5e6 + 15e6 * r.nextDouble()) {
-            v.add(new double[]{t, t + 80e3 + 170e3 * r.nextDouble()});
+        double t = 0, longAt = 10e6 * r.next();
+        while (t < secs * 1e6) {
+            double len;
+            if (t >= longAt) {
+                longAt = t + 10e6 + 10e6 * r.next();
+                len = 150e3 + 100e3 * r.next();
+            } else {
+                len = 40e3 + 40e3 * r.next();
+            }
+            if (t > 0) v.add(new double[]{t, t + len});
+            t += len + 300e3 + 900e3 * r.next();
         }
         return v.toArray(new double[0][]);
     }
 
     /**
-     * Wi-Fi that stalls, as a Mac's did on real runs: nothing through for 40 to 420 ms every few seconds, then all of
-     * it at once, 4 ms on the way otherwise. Here 80 to 250 ms every 5 to 20 s for 90 s, then 150 s without one; Opus of
-     * 5, 10 and 20 ms with copies and without, and PCM.
-     *
-     * <p>The first stall runs the sound dry: nothing was there to play. Its length is then held as a late packet's
-     * lateness is, so the stalls after it that are no longer are played through: nothing stood in for, nothing late,
-     * no resync. D covers the longest stall of the last minute and not much more, and a minute after it comes down.
+     * A Mac's Wi-Fi as real runs showed it ({@link #wifi}: 40 to 80 ms with nothing through every 0.3 to 1.2 s, 150 to
+     * 250 ms every 10 to 20 s, a burst after each, 4 ms on the way otherwise), 60 s of a 997 Hz tone: PCM in 5 ms
+     * packets, and through the Opus path (InOrder) in 5, 10 and 20 ms packets with copies and without. The short stalls
+     * are waited out within the cap (30 ms) and stretched past it, what they leave behind caught up by leaving out
+     * periods; only the long ones run dry, faded. No click anywhere (a sample off the tone's course by −30 dB), every
+     * gap soft, the track never dry, and the wait low: arrival to the ear p50 under 85 ms here, the track's 20 ms, its
+     * mixer's burst and the 10 ms behind its timestamps included. (Before, each stall's length was held for a minute:
+     * 250 to 300 ms of delay.)
      */
     @Test
-    public void stallsNoLongerThanTheMinutesLongestArePlayedThrough() {
+    public void aWifiThatStallsPlaysWithoutAClickAtALowWait() {
+        double secs = 60;
         StringBuilder bad = new StringBuilder();
-        // Seed 11: eight stalls, three the longest of their minute (one once the first's minute is over); 33: eight,
-        // two (222 and 245 ms), six from 138 to 217 ms between.
-        for (long seed : new long[]{11, 33}) stallsPlayedThrough(stalls(90, seed), 240, bad);
-        assertTrue(bad.toString(), bad.length() == 0);
-    }
-
-    private static void stallsPlayedThrough(double[][] st, double secs, StringBuilder bad) {
-        // The stalls longer than any in the minute before: only these may be heard.
-        java.util.List<Integer> records = new java.util.ArrayList<>();
-        for (int i = 0; i < st.length; i++) {
-            double longest = 0;
-            for (int k = 0; k < i; k++) if (st[i][1] - st[k][1] < 60e6) longest = Math.max(longest, st[k][1] - st[k][0]);
-            if (st[i][1] - st[i][0] > longest) records.add(i);
-        }
-        double[] last = st[st.length - 1];
-        double heldUs = 0;
-        for (double[] s : st) if (last[1] - s[1] < 60e6) heldUs = Math.max(heldUs, s[1] - s[0]);
-        for (long ms : new long[]{5, 10, 20}) {
-            for (int kind = 0; kind < 3; kind++) {
-                if (kind == 2 && ms != 5) continue;   // raw PCM comes in 5 ms frames only
-                Run run = new Run(1);
-                run.frameUs = ms * 1000;
-                run.opus = kind < 2;
-                run.copies = kind == 1;
-                run.timerLateMs = 0;
-                run.netMs = 4;
-                run.jitterMs = 0.25;
-                run.stalls = st;
-                // D after the last stall, less what it holds besides the lateness; and at the end.
-                double[] at = new double[3];
-                run.watch = t -> {
-                    if (Math.abs(t - (last[1] + 1e6)) < 1000) {
-                        at[0] = run.schedule.delayMs();
-                        at[1] = run.schedule.delayMs() - run.schedule.pathMs()
-                                - (ArrivalSchedule.MARGIN_US + run.red.waitUs(Math.round(t))) / 1000.0;
-                    }
-                };
-                run.run(secs);
-                at[2] = run.lastDelayMs;
-                int stray = 0, heard = 0;
-                int[] kinds = new int[4];
-                for (double[] s : st) {
-                    boolean any = false;
-                    for (double[] f : run.faults) any |= f[0] > s[0] && f[0] < s[1] + 300e3;
-                    if (any) heard++;
+        for (long seed : new long[]{5, 6}) {
+            double[][] st = wifi(secs, seed);
+            int longOnes = 0;
+            for (double[] s : st) if (s[1] - s[0] > 100e3) longOnes++;
+            for (long ms : new long[]{5, 10, 20}) {
+                for (int kind = 0; kind < 3; kind++) {
+                    if (kind == 2 && ms != 5) continue;   // raw PCM comes in 5 ms frames only
+                    Run run = new Run(seed);
+                    run.tone = true;
+                    run.frameUs = ms * 1000;
+                    run.opus = kind < 2;
+                    run.copies = kind == 1;
+                    run.timerLateMs = 0;
+                    run.netMs = 4;
+                    run.jitterMs = 0.25;
+                    run.stalls = st;
+                    run.run(secs);
+                    Crackles c = Crackles.of(run.played(), RATE);
+                    String line = String.format(Locale.US, "seed %d %s %d ms%s: %s; p50 %.1f ms, p99 %.1f ms;"
+                                    + " %d stalls (%d long), %d stretched, %d accelerated, %d faded out, %d resyncs,"
+                                    + " %d late, %d track underruns, D at the end %.1f ms",
+                            seed, run.opus ? "opus" : "pcm", ms, run.copies ? " with copies" : "", c, run.heardMs(0.5),
+                            run.heardMs(0.99), st.length, longOnes, run.playout.stretches(), run.playout.accelerated(),
+                            run.playout.underruns(), run.playout.hardResyncs(), run.late(), run.out.underruns,
+                            run.lastDelayMs);
+                    System.out.println("wifi " + line);
+                    boolean ok = c.clicks.isEmpty() && c.softGaps() == c.gaps.size() && run.heardMs(0.5) < 85
+                            && run.playout.underruns() <= longOnes + 1 && run.playout.hardResyncs() == 0
+                            && run.out.underruns == 0;
+                    if (!ok) bad.append(line).append('\n');
                 }
-                for (double[] f : run.faults) {
-                    if (f[0] < 2e6) continue;   // the start
-                    kinds[(int) f[1]]++;
-                    boolean inRecord = false;
-                    for (int i : records) inRecord |= f[0] > st[i][0] && f[0] < st[i][1] + 300e3;
-                    // D's fall in one step, past 100 ms over the need, as a held stall is let go: a fade, on purpose,
-                    // once the frames queued at the old D have played.
-                    for (double s : run.steps) {
-                        inRecord |= f[1] == 2 && f[0] >= s && f[0] < s + 2 * ArrivalSchedule.STALL_MAX_US;
-                    }
-                    if (!inRecord) stray++;
-                }
-                String line = String.format(Locale.US, "%s %d ms%s: %d stalls, %d the longest of their minute, %d"
-                                + " heard; %d steps down; %d faults beyond those (%d concealed, %d late, %d resyncs, %d dry); D %.1f ms after"
-                                + " the last stall (%.1f of lateness for a %.1f ms stall), %.1f at the end",
-                        run.opus ? "opus" : "pcm", ms, run.copies ? " with copies" : "", st.length, records.size(),
-                        heard, run.steps.size(), stray, kinds[0], kinds[1], kinds[2], kinds[3], at[0], at[1], heldUs / 1000, at[2]);
-                System.out.println("stalls " + line);
-                boolean ok = stray == 0
-                        // It covers the longest stall of the minute, and not much more: a packet (the stall may
-                        // have begun just after one was sent) and the rise's headroom.
-                        && at[1] >= heldUs / 1000 && at[1] <= heldUs / 1000 + ms + 15
-                        // And comes down after.
-                        && at[2] <= at[0] - 50;
-                if (!ok) bad.append(line).append('\n');
             }
         }
+        assertTrue(bad.toString(), bad.length() == 0);
     }
 
     /**

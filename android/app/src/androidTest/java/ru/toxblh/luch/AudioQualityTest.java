@@ -37,9 +37,8 @@ import java.util.List;
  * <p>Other arguments: {@code audioFormat} pcm (default) or opus (5 ms packets of libopus from
  * {@code /data/local/tmp/luch-sine.opus}, made by {@code tools/audio_check.py opus}), {@code driftPpm} (200),
  * {@code lossPct} (1), {@code delayMs} (5), {@code jitterMs} (10), {@code seed}, {@code red} (1: copies of earlier frames
- * in each packet, AudioRed), {@code quantile} (of lateness for D; default ArrivalSchedule.QUANTILE), {@code lateMode} (0 worst of the
- * last 0.5 s, 1 a late packet held 60 s, 2 the quantile alone; ArrivalSchedule). The media volume is turned to zero for the
- * run (the track still plays and is timed) and put back after.
+ * in each packet, AudioRed), {@code quantile} (of the last 2 s's lateness for D; default ArrivalSchedule.QUANTILE). The
+ * media volume is turned to zero for the run (the track still plays and is timed) and put back after.
  */
 @RunWith(AndroidJUnit4.class)
 public class AudioQualityTest {
@@ -60,8 +59,8 @@ public class AudioQualityTest {
         File tap = new File(context.getFilesDir(), AudioTap.FILE);
         if (tap.exists()) assertTrue(tap.delete());
         File q = new File(context.getFilesDir(), "audio_quantile");
-        if (arg("quantile", 0) > 0 || arg("lateMode", -1) >= 0) {
-            String v = arg("quantile", 0) + (arg("lateMode", -1) >= 0 ? " " + (int) arg("lateMode", -1) : "");
+        if (arg("quantile", 0) > 0) {
+            String v = String.valueOf(arg("quantile", 0));
             try (java.io.FileOutputStream o = new java.io.FileOutputStream(q)) {
                 o.write(v.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             }
