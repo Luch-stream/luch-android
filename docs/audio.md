@@ -176,6 +176,38 @@ stall is stretched over and fades out once, and D a few seconds after is what it
 jitter (5 % and 10 %) never runs dry; a lost frame with nothing after it yet is first waited for (stretched), then
 concealed, and the regulator is at its cap for a while after each (1 to 17 % of the loop's passes), as on luch-recv.
 
+**On a real TV: the XGIMI MoGo 4 Laser (December 2026).** Android 14 (MStar m7332, a 32-bit process on a slow
+CPU), built-in speaker, a fast track (18 ms bursts), luchd's 440 Hz tone over Wi-Fi in 5 ms packets. The first runs
+of the `-PluchDev` build heard the sound 300 ms and more late. What was wrong, in the receiver:
+
+- `audioLoop` was one method of 17 074 instructions, over ART's compiler limit ("Method exceeds compiler instruction
+  limit"): it ran interpreted. It is now `MirrorSession.SoundLoop`, a method a step.
+- The socket was read by the thread that decoded and played, so a packet that came while it worked was stamped
+  late: the jitter D covers read 130 to 300 ms, and a backlog it could not clear raised the arrivals' floor until the
+  sender's clock read the fit's −999 ppm limit. A receiving thread (`luch-audio-rx`) now stamps each packet as it
+  comes: the jitter reads 2 to 10 ms, the sender's clock 1 to 8 ppm.
+- Every MediaCodec call waits for the codec's looper: over half the audio thread's time. The Opus decoder now has a
+  thread of its own (`luch-audio-decoder`). All three run at URGENT_AUDIO.
+- Each underrun grew the track's buffer 10 ms, up to 200 ms, and it came back a step only after 10 s quiet: 20 to
+  144 ms in half a minute. Now at most 20 ms above the start, back a step after 3 s (`sync/TrackBuffer`); an underrun
+  beyond that is the playout's to stretch over, once, where a larger buffer costs its length for the rest of the
+  session.
+- In a debug build the concealment's pitch search took about 10 ms of this CPU and ran for every 10 to 15 ms period
+  stretched; it is now searched once a run of concealment. A debug build is still several times slower here than a
+  release one (ART's debuggable mode): the numbers below give both.
+
+| 120 s, Opus / PCM | D at the end (max), ms | output path, ms | jitter, ms | underruns | buffer max, ms | stretched | resyncs |
+|---|---|---|---|---|---|---|---|
+| debug, before | 285 (307) / 158 (218) | 202 / 154 | 116 / 20 | 24 / 11 | 110 / 70 | 1800 / 31 | 21 / 1 |
+| debug, after | 178 (218) / 149 (187) | 154 / 135 | 9 / 11 | 138 / 59 | 40 / 40 | 587 / 108 | 6 / 0 |
+| not debuggable, before | 159 (255) / 149 (150) | 134 / 135 | 16 / 11 | 10 / 0 | 60 / 20 | 96 / 8 | 2 / 0 |
+| not debuggable, after | 152 (198) / 147 (169) | 135 / 133 | 9 / 8 | 3 / 0 | 30 / 20 | 12 / 37 | 0 / 0 |
+
+The floor is the output's path: the track's timestamps put the speaker 113 to 115 ms behind the mixer (the HAL says
+99 ms, `dumpsys media.audio_flinger`), and 20 ms of track on top. D of 60 to 80 ms, as on a desktop receiver, is
+not to be had on this route; D sits 12 to 17 ms above the path (jitter, decoder, 3 ms margin). Not yet checked
+against the speaker with a microphone.
+
 ## How others do it (November 2026)
 
 Read from the source of Sunshine `738edb6` (host), moonlight-common-c `b618ef2`, moonlight-android `b48494c` and
