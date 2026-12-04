@@ -1496,7 +1496,8 @@ final class MirrorSession {
             }
             if (track != null && Build.VERSION.SDK_INT >= 24) {
                 Log.i(LuchService.TAG, "audio track: " + track.getUnderrunCount() + " underruns, buffer "
-                        + audioLatencyMs + " ms (from " + buffer.startMs() + ", at most " + buffer.maxMs() + "), "
+                        + buffer.ms() + " ms (from " + buffer.startMs() + ", at most " + buffer.maxMs() + "), output"
+                        + " clock " + Math.round(out.clock.ppm()) + " ppm (" + out.clock.source() + "), "
                         + audioRxDropped + " packets the receiving thread had no room for");
             }
             if (out != null) out.release();
