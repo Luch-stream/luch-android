@@ -210,7 +210,7 @@ against the speaker with a microphone.
 
 **Below the mixer: AAudio.** The track already reports the low-latency mode (20 ms used of a 144 ms buffer), so the
 113 ms behind the mixer are the HAL's own, which no AudioTrack option takes off. Only MMAP, where the audio service
-writes into the HAL's buffer itself, skips them. A `-PluchDev` build carries `libluchaudio` (`src/main/cpp`, AAudio
+writes into the HAL's buffer itself, skips them. Every build carries `libluchaudio` (`src/main/cpp`, AAudio
 through `dlopen`, as the APK runs from 5.0) and `AAudioSink`, and by default sends the sound to a shared low-latency
 AAudio stream where the system says that stream is MMAP; otherwise (no MMAP, not told, Android before 8, no library)
 the AudioTrack, as before. `adb shell setprop debug.luch.audio_out` picks for a test: `audiotrack`, `aaudio-shared`
@@ -227,8 +227,8 @@ Measured on the MoGo 4 (2026-12-04, the devRelease build, a 440 Hz tone from luc
 
 Exclusive is refused there: the HAL's MMAP buffer is not shareable ("exclusive FD cannot be used by client" in
 `AAudioServiceEndpointMMAP`), so AAudio's service mixes into it for the app. The output path is the system's
-timestamp, not yet checked against the speaker with a microphone. Release and F-Droid builds carry no native code
-yet, so they keep the AudioTrack: shipping it there is still to decide.
+timestamp, not yet checked against the speaker with a microphone. Release and F-Droid builds carry it too (F-Droid
+builds it from source: its recipe needs `ndk: 27.1.12297006`).
 
 ## How others do it (November 2026)
 
@@ -251,7 +251,6 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset). Paths a
 
 - libopus PLC instead of the fade (MediaCodec cannot; it needs libopus in the APK, which F-Droid's build would have
   to build from source).
-- The AAudio output in release and F-Droid builds (native code they build from source); a microphone check of its
-  output path.
+- A microphone check of the AAudio output path.
 - The senders: luchd's capture (pipewiresrc on the sink's monitor, 48 kHz, pre-skip 120), the Mac's, Windows' and
   the browser's receivers: the same playout, copies and fades.
