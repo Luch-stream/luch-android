@@ -143,6 +143,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         super.onCreate(saved);
         Ui.theme(this, true);   // over a picture: always dark
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         surface = new SurfaceView(this);

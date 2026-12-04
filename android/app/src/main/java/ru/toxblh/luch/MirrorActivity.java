@@ -77,13 +77,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         }
         // A sender may start while the TV's screen is asleep (issue #1): come up over it and turn it on.
-        if (Build.VERSION.SDK_INT >= 27) {
-            setShowWhenLocked(true);
-            setTurnScreenOn(true);
-        } else {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
-        }
+        comeUp(this);
         // Ask the display for its game mode: the least picture processing, the least delay (Moonlight does the same).
         if (Build.VERSION.SDK_INT >= 30) getWindow().setPreferMinimalPostProcessing(true);
         // Never chosen on this screen: a phone running Luch (a gallery on its side has black bars of its own) is shown
@@ -164,6 +158,21 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         root.addView(badge, badgeParams);
         hotBadge = badge;
         bindSession();
+    }
+
+    /**
+     * What a sender shows comes up over the TV's sleep, its lock screen and its screensaver: turning the screen on
+     * wakes the TV from a dream too, which otherwise stays over the new screen and hides it.
+     */
+    @SuppressWarnings("deprecation")   // the flags are the way before Android 8.1
+    static void comeUp(android.app.Activity a) {
+        if (Build.VERSION.SDK_INT >= 27) {
+            a.setShowWhenLocked(true);
+            a.setTurnScreenOn(true);
+        } else {
+            a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+        }
     }
 
     /** The picture keeps its proportions on any screen: fit it in the window, bars on the sides. */

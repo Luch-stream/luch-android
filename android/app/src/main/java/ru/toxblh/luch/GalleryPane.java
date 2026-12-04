@@ -809,6 +809,7 @@ final class GalleryPane implements CastService.Watcher {
         if (position < 0 || position >= items.size()) return;
         boolean was = pagerOpen();
         pagerLayer.setVisibility(View.VISIBLE);
+        pagerLayer.requestApplyInsets();   // its bars clear of the status bar from the first frame
         pager.show(position, false);
         chromeShown = true;
         if (!was) {
@@ -992,6 +993,38 @@ final class GalleryPane implements CastService.Watcher {
         pagerLayer.addView(pagerBottom, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         pagerLayer.setVisibility(View.GONE);
+        safeZone();
+    }
+
+    /**
+     * The full screen view lies over the whole window, the status bar, the camera's cutout and the gesture bar
+     * included (Android 15 lays every window out under them): the picture goes under them, the bar on top and the
+     * keys below keep clear of them, each by what its edge loses.
+     */
+    private void safeZone() {
+        int topL = dp(8), topT = dp(8), topR = dp(12), topB = dp(24);
+        int botL = dp(16), botT = dp(28), botR = dp(16), botB = dp(16);
+        pagerLayer.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Rect e = edges(in);
+            pagerTop.setPadding(topL + e.left, topT + e.top, topR + e.right, topB);
+            pagerBottom.setPadding(botL + e.left, botT, botR + e.right, botB + e.bottom);
+            return in;
+        });
+    }
+
+    /** What the system bars and the cutout take of each edge, shown or not: the bars come back with a swipe. */
+    @SuppressWarnings("deprecation")   // the window's own insets before Android 11
+    private static android.graphics.Rect edges(android.view.WindowInsets in) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets i = in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.displayCutout());
+            r.set(i.left, i.top, i.right, i.bottom);
+        } else {
+            r.set(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(),
+                    in.getSystemWindowInsetBottom());
+        }
+        return r;
     }
 
     /** The photo's file, for the zoom to decode the part seen from. */

@@ -115,6 +115,7 @@ public class DocActivity extends Activity {
         Ui.theme(this, true);   // over a picture: always dark
         instance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(48, 48, 52));
         scroll = new ScrollView(this);
