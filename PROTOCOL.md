@@ -365,28 +365,40 @@ The datagram stays within the header and one shard (1400 bytes): a copy that doe
 frame it has not had, and ignores the rest; while losses come, its playout delay also covers the copies' wait. An older
 receiver reads `frame length` bytes and never looks past them.
 
-**Playout.** Every sound frame is played at its `pts + D`. With a group (4k) D is the group's, on the group's clock.
-Otherwise (D = 0 in the header, what senders without a group send) the receiver chooses D itself: it reads the
-sender's clock from the arrivals (the floor of arrival − pts over the last half minute, whose slope is the two
-clocks' drift), and takes for D the 95th percentile of how late packets came above that floor over the last 10 s
-(packets that come within 0.5 ms of each other, sent together or held together, count once, as late as the latest),
-or the lateness of a packet later than that, held 60 s (at most 100 ms; one run of late packets at most 5 ms past
-the 95th percentile: more only when as late a run comes again within a second), or the length of a stall of the
-network (nothing for longer than the last packets' sound, then several at once), held 60 s, at most 250 ms; the
-most of what the last minute held counts, plus its output's own path (at its recent peak), its decoder's lag and a 3 ms margin. D rises at
-once when more is needed, by whole pitch periods of the sound just played where it has them (no fade, no step in
-the wave; the regulator takes the remainder), else behind a fade; it falls by gliding 0.5 ms a second once it has
-been 4 ms over the need for 10 s, in one step only if more than 100 ms over. The
-playout keeps the track filled to its buffer and nothing beyond, so nothing is ever dropped for want of room; the
-sender's and the DAC's clocks are followed by dropping or repeating single frames (at most 0.1 %, each folded into its
-neighbours), and anything more than 20 ms off is set right at once behind a 3 ms fade. The receiver measures the first
-half second before it plays.
+**Playout.** Every sound frame is played at its `pts + D`. With a group (4k) D is the group's, on the group's clock:
+a new D is taken at once, rising by whole pitch periods of the sound just played where it has them (no fade, no step
+in the wave; the regulator takes the remainder), else behind a fade. The playout keeps the track filled to its buffer
+and nothing beyond, so nothing is ever dropped for want of room; the sender's and the DAC's clocks are followed by
+dropping or repeating single frames (at most 0.1 %, each folded into its neighbours), and anything more than 20 ms off
+is set right at once behind a 3 ms fade.
+
+Otherwise (D = 0 in the header, what senders without a group send) the receiver chooses D itself, as luch-recv and
+the web receiver do: it reads the sender's clock from the arrivals (the floor of arrival − pts over the last half
+minute, whose slope is the two clocks' drift; a floor that no packet comes within 2 ms of for half a second goes up to
+the least of them, and comes down at once to any packet below it), and takes for D the larger of the 95th percentile
+of how late packets came above that floor over the last 2 s (packets that come within 0.5 ms of each other, sent
+together or held together, count once, as late as the latest) and the 95th percentile of the latest arrival of each
+half second over the last 30 s (the fourth latest of 60), at most 30 ms, plus its output's own path (at its recent
+peak), the wait for copies and its decoder's lag (at most 50 ms together) and a 3 ms margin. D rises at once and
+falls by at most 1 % of the time passed. Nothing is held: neither a late packet's lateness nor a stall's length (a
+Wi-Fi link that stalls for 40 to 80 ms every second or so has a stall in most half seconds, so D covers them up to
+the cap; a long stall now and then is stretched over, then caught up). The playout keeps to D by dropping or
+repeating single frames (at most 0.1 %, each spread over 20 ms); later than D by a whole pitch period and 1 ms, it
+leaves one period out, cross-faded, at most every 100 ms (every 30 ms beyond 50 ms late); beyond 120 ms late it skips
+at once, cross-faded; more than 20 ms early it fades out and waits in silence. With nothing at all to play (a stall),
+the sound is stretched a whole pitch period at a time and the frame still to come is waited for and played, not
+dropped; the stretch is full for 30 ms, fades by 90 ms, and the sound then starts again at D. No gain moves faster
+than 1/240 a frame: every start, stop, skip and fade takes 5 ms or more. The receiver measures the first half second
+before it plays.
 
 **Loss.** A sound frame that never comes (a gap in the sequence, no copy in time) is stood in for when its time comes,
-never left as a click: the end of the frame before it played backwards under a short fade (3 ms, raised cosine) to
-silence, for the lost frame's length, and the frame after it faded in. A frame that comes late or out of order is
-played in its place if its time has not come (Opus is decoded in sequence: the decoder waits for a missing packet until
-its time, then goes on without it). The same for both formats (Opus after its decoder).
+never left as a click. With a group: the end of the frame before it played backwards under a short fade (3 ms, raised
+cosine) to silence, for the lost frame's length, and the frame after it faded in. Without one: the sound before it
+continued a pitch period at a time (the stretch 10 to 15 ms back that best matches the last 5 ms, the sound waiting
+blended into it over 2 ms), at full level for 30 ms, silent by 90 ms, and blended into the frame after it. A frame
+that comes late or out of order is played in its place if its time has not come (Opus is decoded in sequence: the
+decoder waits for a missing packet until its time, then goes on without it). The same for both formats (Opus after
+its decoder).
 
 **Sound stats.** `stats` carries `"audio"` in every session with sound, the same names on every receiver, counted
 from the session's start:
@@ -394,7 +406,7 @@ from the session's start:
 | Field | |
 |---|---|
 | `underruns` | the output ran dry (Android: `AudioTrack.getUnderrunCount`) |
-| `overflow_dropped` | frames dropped because the output was full (0 where the playout never overfills) |
+| `overflow_dropped` | frames thrown away unplayed: too late to start with, skipped to catch up (0 with a group, whose playout never overfills) |
 | `plc` | frames stood in for (lost, or not in time) |
 | `late` | frames that came after their time had gone by |
 | `dropped`, `repeated` | single frames dropped or repeated to follow the clocks |
@@ -403,8 +415,10 @@ from the session's start:
 | `target_ms` | D now |
 | `audio_ms_p50`, `audio_ms_p99` | arrival to the ear, ms, over the last frames |
 
-A receiver may add its own fields; Android adds `stretches` (rises of D taken as whole pitch periods of the sound just
-played, not counted in `resyncs`), `repaired` (frames played from a redundant copy), `decoder_full`
+A receiver may add its own fields; Android adds `stretches` (with a group: rises of D taken as whole pitch periods of
+the sound just played, not counted in `resyncs`; without one: pitch periods stretched while nothing was there to play,
+also counted in `plc`), without a group `accelerated` (periods left out to catch up) and `faded_out` (stretches that
+ran out, the sound faded to silence), `repaired` (frames played from a redundant copy), `decoder_full`
 (packets the Opus decoder had no room for), `decode_ms` (the Opus decoder's lag, p99, which D also covers), `output_ms` (the output's own path that D covers: `audio_ms_p50` less it is the receiver's own share), `track_rate` (the rate the track runs at: the output's own, 44100 on some
 TVs, the sound resampled to it), `fast` (the track got the system's low-latency path, Android 8+), and without a group
 `jitter_ms` (the lateness D covers), `sender_ppm` (the sender's clock against this one) and `target_rises`.

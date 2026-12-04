@@ -25,15 +25,28 @@ Read from the code, then measured (below):
 
 ## How it plays now
 
-All sound goes through the playout that groups already used (`sync/AudioPlayout`), at `pts + D`:
+All sound is played at `pts + D`: with a group by the group's playout (`sync/AudioPlayout`), without one by
+`sync/ArrivalPlayout`, the same algorithm as luch-recv's playout (`playout.rs`) and the web receiver's:
 
 - **Without a group** (`sync/ArrivalSchedule`) the sender's clock comes from the arrivals: the floor of
   `arrival − pts` per second, a line fitted over the last 30 s (its slope is the drift; within 2 ppm of the truth in the
-  simulator). D is the 95th percentile of lateness above that floor over 10 s, or a packet later than that held 60 s,
-  at most 100 ms, or a stall of the network (nothing, then a burst) held 60 s, at most 250 ms, plus the output's path
-  (`hearNs − now`: the track and what the platform reports behind it), the decoder's lag and 3 ms. It rises at once,
-  by whole pitch periods of what was just played (`sync/Stretch`: in phase, no fade; the regulator takes the
-  remainder), and falls by gliding 0.5 ms a second (single dropped frames, inaudible), in one step only past 100 ms.
+  simulator). A floor that no packet comes within 2 ms of for half a second goes up to the least of them (a longer way
+  for good), and comes down at once to any packet below it. D covers the larger of the 95th percentile of lateness
+  above that floor over the last 2 s and, as WebRTC's NetEq keeps it, the 95th percentile of the latest arrival of
+  each half second over 30 s (the fourth latest of 60), at most 30 ms; plus the output's path (`hearNs − now`: the
+  track and what the platform reports behind it), the wait for copies and the decoder's lag (at most 50 ms) and 3 ms.
+  It rises at once and falls by at most 1 % of the time passed (10 ms a second). Nothing is held: a late packet or a
+  stall now and then is in too few half seconds to raise D, and is stretched over instead.
+- **Keeping to D without a group** (`sync/ArrivalPlayout`): single frames dropped or repeated (at most 0.1 %, each
+  spread over 20 ms by reading the sound a quarter frame faster or slower); later than D by a whole pitch period and
+  1 ms, one period (10 to 15 ms) left out, cross-faded, at most every 100 ms (every 30 ms beyond 50 ms late: NetEq's
+  "accelerate"); beyond 120 ms late a skip, cross-faded; over 20 ms early a fade out and silence. With nothing to play
+  (a stall, or a loss with nothing after it yet) the sound is stretched a whole pitch period at a time (NetEq's
+  "expand") and the frame still awaited is played when it comes, not dropped; what the stretch added is caught up by
+  leaving periods out. The stretch is whole for 30 ms and silent by 90 ms, when the sound stops and starts again at
+  D; within 40 ms (or one packet) of a start it fades out instead (the history then is the decoder's first
+  milliseconds and the fade in). The gain moves 1/240 a frame at most: every start, stop, skip and fade takes 5 ms or
+  more.
 - **The track is kept full and never overfilled**: nothing is dropped for want of room, and its buffer is at least two
   mixer bursts when the system did not give the fast path.
 - **Clock drift** (sender against TV, DAC against TV) is followed by dropping or repeating single frames, at most
@@ -41,8 +54,9 @@ All sound goes through the playout that groups already used (`sync/AudioPlayout`
 - **Out of order is put back in order**: raw PCM by the playout's queue, Opus by `sync/InOrder` in front of the
   decoder, which waits for a missing packet until its own deadline and no longer.
 - **Loss**: redundant copies of earlier frames in each packet (`AudioRed`, flags bit5, only to receivers that list
-  `hw.audio_red`): n−2 and n−4 with 5 ms frames, n−1 with the phone's 20 ms. What is still missing when its time comes is
-  the frame before it played backwards and faded out (`sync/Conceal`), the next faded in. Raw PCM frames (960 bytes)
+  `hw.audio_red`): n−2 and n−4 with 5 ms frames, n−1 with the phone's 20 ms. What is still missing when its time comes is,
+  with a group, the frame before it played backwards and faded out (`sync/Conceal`), the next faded in; without one,
+  the sound before it continued a pitch period at a time and blended into the next. Raw PCM frames (960 bytes)
   are too large for a copy to fit a datagram: PCM has no repair.
 - **Output**: the track opens at the output's own rate (44.1 kHz on some TVs, resampled by `sync/Resampler`, a 32-tap
   Kaiser sinc), so the fast mixer can take it; whether it did (`fast`), the burst and the route are logged.
@@ -139,13 +153,28 @@ than the quantile raises D to its lateness for 60 s, then 1 ms a second); "nothi
 
 On this steady path the quantile alone is as clean and 2 to 8 ms shorter. When the jitter grows, though (2 to
 25 ms, the JVM simulator), the quantile alone lags behind it for seconds: 10 rises, 6 resyncs, 135 frames late,
-against 1 rise, 0 resyncs and 4 late with the hold. Clicks first: the hold is the default, as on the other receivers. The PCM drift run's earlier clicks (0.8 a
+against 1 rise, 0 resyncs and 4 late with the hold. Clicks first: the hold was the default then, as on the other
+receivers (since replaced without a group: below). The PCM drift run's earlier clicks (0.8 a
 minute, 5 resyncs; 0 in the run before) were D's small rises for the worst of the last half second, each a fade, and
 one step down after the start: neither the 50 ms cap nor the Opus wait (both Opus only). With rises as stretches and
 a step only past 100 ms, it has no resync left. Heavy loss without jitter (5 % and 10 %, the JVM
 simulator) never stalls: a lost frame takes its own length, so the regulator is never at its cap.
 
 Not yet measured on a real TV.
+
+**Without a group, since December 2026: no holds, stretches and catch-ups.** A Mac sending over Wi-Fi stalled for
+40 to 80 ms every 0.3 to 1.2 s and for 150 to 250 ms every 10 to 20 s, then sent all it kept at once. Holding each
+stall's length for a minute (the step before this) played the stalls through at 250 to 300 ms of delay; without it,
+each ran the sound dry. Now D is NetEq's target capped at 30 ms (above), and what a stall leaves is stretched over
+and caught up, as luch-recv and the web receiver do (verified there on real hardware). In the JVM simulator
+(`SoundCheckSimTest.aWifiThatStallsPlaysWithoutAClickAtALowWait`: 60 s of a 997 Hz tone, that Wi-Fi with 4 ms on
+the way, PCM in 5 ms packets and Opus in 5, 10 and 20 ms through `InOrder`, seeds 5 and 6, the track 20 ms with a
+5 ms burst and 10 ms behind its timestamps): no click (a sample off the tone's course by −30 dB), every gap soft (the
+long stalls only: 3 to 4 of 75 to 80 stalls), the track never dry, no resync; arrival to the ear p50 72 to 75 ms, p99
+93 to 101 ms, of which about 35 ms is the simulated output; D 66 to 67 ms (30 of it the network's). A single 300 ms
+stall is stretched over and fades out once, and D a few seconds after is what it is without it. Heavy loss without
+jitter (5 % and 10 %) never runs dry; a lost frame with nothing after it yet is first waited for (stretched), then
+concealed, and the regulator is at its cap for a while after each (1 to 17 % of the loop's passes), as on luch-recv.
 
 ## How others do it (November 2026)
 
