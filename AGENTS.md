@@ -98,6 +98,10 @@ sides together.
   (`BuildConfig.SELF_UPDATE`; the install permissions are only in `src/github`). See [docs/updates.md](docs/updates.md).
 - `cd android && ./gradlew assembleFdroidRelease`: unsigned, as F-Droid builds it; `assembleGithubRelease
   -PluchDebugSign` signs with the debug key.
+- `cd android && ./gradlew assembleGithubDevRelease -PluchDev`: the release as it ships (R8, not debuggable) but as
+  `ru.toxblh.luch.dev`, signed with the debug key, so `adb install -r` puts it over the `-PluchDev` debug build
+  (`app/build/outputs/apk/github/devRelease/`). Measure latency and CPU with it: on a slow TV the debuggable build
+  is several times slower. `BuildConfig.DEBUG` is false there (no `AudioTap`, no `audio_quantile`).
 - `ANDROID_SERIAL=<emulator> ./gradlew connectedGithubDebugAndroidTest` on an Android TV emulator (API 34
   `android-tv;arm64-v8a` works on Apple Silicon). **Always set `ANDROID_SERIAL`**: Gradle otherwise runs the tests on
   every connected device, including a real TV on `adb connect`.

@@ -104,6 +104,7 @@ JDK 17 and the Android SDK (platform 34):
 cd android
 ./gradlew assembleFdroidRelease                    # unsigned, as F-Droid builds it (no self-update)
 ./gradlew assembleGithubRelease -PluchDebugSign    # signed with the debug key, for adb install
+./gradlew assembleGithubDevRelease -PluchDev       # the same, as ru.toxblh.luch.dev beside a release (timing)
 ```
 
 There are three builds: `github` (the APK on the Releases page, which updates itself), `fdroid` and `play` (the store

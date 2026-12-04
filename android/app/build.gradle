@@ -101,6 +101,19 @@ android {
                 signingConfig = signingConfigs.debug
             }
         }
+        // -PluchDev also adds devRelease (assembleGithubDevRelease -PluchDev): the release as it ships (R8, not
+        // debuggable, BuildConfig.DEBUG false) but installed as ru.toxblh.luch.dev and signed with the debug key, so it
+        // replaces the debug -PluchDev build in place. For timing on a slow TV, where ART's debuggable mode makes the
+        // debug build several times slower. Not defined otherwise: CI and F-Droid see the same variants as before.
+        if (project.hasProperty('luchDev')) {
+            devRelease {
+                initWith release
+                applicationIdSuffix = '.dev'
+                versionNameSuffix = '-dev'
+                signingConfig = signingConfigs.debug
+                matchingFallbacks = ['release']
+            }
+        }
     }
 
     // The language is chosen in the app (Lang), not only by the system: an app bundle must keep every language.
