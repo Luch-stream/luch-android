@@ -111,6 +111,8 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="media_subs">Sottotitoli</string>
     <string name="media_subs_off">Disattivati</string>
     <string name="photo_failed">Impossibile caricare la foto</string>
+    <string name="photo_loading">Caricamento della foto</string>
+    <string name="photo_opening">Apertura…</string>
     <string name="share_label">Mostra sulla TV</string>
     <string name="share_mirror_label">Luch: mostra questo schermo</string>
     <string name="share_pick">Dove mostrare</string>

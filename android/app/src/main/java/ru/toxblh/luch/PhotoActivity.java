@@ -45,6 +45,10 @@ public class PhotoActivity extends Activity {
     /** The photo up, zoomed into from the remote or the sender (photo_view, PROTOCOL.md 4a). */
     private ZoomImage zoom;
     private TextView badge, message;
+    /** In the corner while the photo turned to is fetched and opened: the old one stays up meanwhile. */
+    private android.widget.LinearLayout loading;
+    private TextView loadingText;
+    private Runnable loadingLater;
     /** The presenter's pointer and ink over the photo, one layer per photo (PROTOCOL.md 4h). */
     private InkView ink;
     private PhotoSession inked;
@@ -103,6 +107,24 @@ public class PhotoActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         bp.bottomMargin = Ui.dp(this, 32);
         root.addView(badge, bp);
+        loading = new android.widget.LinearLayout(this);
+        loading.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        loading.setGravity(Gravity.CENTER_VERTICAL);
+        loading.setBackground(Ui.round(this, 0xB0121318, 20, 0));
+        loading.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        android.widget.ProgressBar spin = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleSmall);
+        loading.addView(spin, new android.widget.LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+        loadingText = Ui.text(this, "", 16, Ui.TEXT, false);
+        android.widget.LinearLayout.LayoutParams tp = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.leftMargin = Ui.dp(this, 10);
+        loading.addView(loadingText, tp);
+        loading.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        lp.topMargin = Ui.dp(this, 28);
+        lp.rightMargin = Ui.dp(this, 32);
+        root.addView(loading, lp);
         message = Ui.text(this, "", 20, Ui.MUTED, false);
         root.addView(message, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
@@ -271,6 +293,16 @@ public class PhotoActivity extends Activity {
         } catch (org.json.JSONException ignored) {
         }
         message.setText("");
+        // Said only when it takes a while: a photo from the cache comes up before anyone would read it.
+        main.removeCallbacks(loadingLater);
+        loadingLater = () -> {
+            if (wanted == index && !isDestroyed()) {
+                if (loadingText.getText().length() == 0) loadingText.setText(R.string.photo_loading);
+                loading.setVisibility(View.VISIBLE);
+            }
+        };
+        loadingText.setText("");
+        main.postDelayed(loadingLater, 400);
         if (s.items.size() > 1) {
             badge.setText((index + 1) + " / " + s.items.size());
             badge.animate().cancel();
@@ -294,7 +326,11 @@ public class PhotoActivity extends Activity {
             Bitmap bmp = null;
             String why = null;
             try {
-                bmp = fetch(item);
+                bmp = fetch(item, percent -> main.post(() -> {
+                    if (wanted != index) return;
+                    loadingText.setText(percent < 0 ? getString(R.string.photo_opening)
+                            : getString(R.string.photo_loading) + " · " + percent + "%");
+                }));
             } catch (Exception e) {
                 why = String.valueOf(e.getMessage());
             }
@@ -302,6 +338,8 @@ public class PhotoActivity extends Activity {
             final String error = why;
             main.post(() -> {
                 if (wanted != index || isDestroyed()) return;
+                main.removeCallbacks(loadingLater);
+                loading.setVisibility(View.GONE);
                 if (result != null) {
                     image.setAlpha(0f);
                     image.setImageBitmap(result);
@@ -311,10 +349,11 @@ public class PhotoActivity extends Activity {
                     message.setText(getString(R.string.photo_failed) + (error == null ? "" : "\n" + error));
                 }
             });
-            // the neighbour is fetched while this one is looked at
-            if (index + 1 < s.items.size()) {
+            // the neighbour is fetched while this one is looked at, unless the person has turned on already: the
+            // photo they want would wait behind it
+            if (wanted == index && index + 1 < s.items.size()) {
                 try {
-                    fetch(s.items.get(index + 1));
+                    fetch(s.items.get(index + 1), null);
                 } catch (Exception ignored) {
                 }
             }
@@ -325,7 +364,12 @@ public class PhotoActivity extends Activity {
      * A plain HTTP/1.0 GET over a socket. Android's own HTTP stack refuses cleartext, and the link is to a device on this
      * network, so the app does not turn cleartext on for everything just for this.
      */
-    private static void download(String link, File file) throws Exception {
+    /** How far a fetch is: a percent of the file while it comes, -1 once it is being opened. */
+    interface Progress {
+        void at(int percent);
+    }
+
+    private static void download(String link, File file, Progress progress) throws Exception {
         URL u = new URL(link);
         int port = u.getPort() > 0 ? u.getPort() : 80;
         try (java.net.Socket sock = new java.net.Socket()) {
@@ -338,17 +382,29 @@ public class PhotoActivity extends Activity {
             String status = line(in);
             if (status == null || !status.contains(" 200")) throw new java.io.IOException("sender answered: " + status);
             String h;
+            long length = -1;
             while ((h = line(in)) != null && !h.isEmpty()) {
-                // headers are not needed: the body runs to the end of the connection
+                // the body runs to the end of the connection; its length only tells the progress
+                if (h.regionMatches(true, 0, "Content-Length:", 0, 15)) {
+                    try {
+                        length = Long.parseLong(h.substring(15).trim());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
             }
             try (FileOutputStream out = new FileOutputStream(file)) {
                 byte[] buf = new byte[64 * 1024];
                 long total = 0;
-                int n;
+                int n, told = -1;
                 while ((n = in.read(buf)) > 0) {
                     total += n;
                     if (total > MAX_BYTES) throw new java.io.IOException("file too large");
                     out.write(buf, 0, n);
+                    int percent = length > 0 ? (int) Math.min(99, total * 100 / length) : -2;
+                    if (progress != null && percent >= 0 && percent != told) {
+                        told = percent;
+                        progress.at(percent);
+                    }
                 }
             }
         } catch (Exception e) {
@@ -369,17 +425,22 @@ public class PhotoActivity extends Activity {
     }
 
     /** Downloads one item (kept in the cache for the next look), decodes it no larger than the screen can use, and turns it upright. */
-    private Bitmap fetch(PhotoSession.Item item) throws Exception {
+    private Bitmap fetch(PhotoSession.Item item, Progress progress) throws Exception {
         File file = cached(item);
         File dir = file.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
-        if (!file.isFile() || file.length() == 0) {
-            download(item.url, file);
+        long t0 = android.os.SystemClock.elapsedRealtime();
+        boolean fetched = !file.isFile() || file.length() == 0;
+        if (fetched) {
+            download(item.url, file, progress);
         }
+        long t1 = android.os.SystemClock.elapsedRealtime();
+        if (progress != null) progress.at(-1);
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), o);
         if (o.outWidth <= 0) throw new java.io.IOException("not an image");
+        final int fullW = o.outWidth, fullH = o.outHeight;
         int want = Math.min(MAX_SIDE, Math.max(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 3 / 2);
         // Also no more than a sixth of the app's heap: the photo up, the one fading out and the neighbour being decoded
         // are held at once, and a TV's heap can be small (a 12 MP photo is 48 MB whole).
@@ -401,12 +462,18 @@ public class PhotoActivity extends Activity {
             }
         }
         if (bmp == null) throw new java.io.IOException("too big for this TV's memory");
+        long t2 = android.os.SystemClock.elapsedRealtime();
         int rotate = rotation(file);
         if (rotate != 0) {
             Matrix m = new Matrix();
             m.postRotate(rotate);
             bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
         }
+        // where a slow photo's time goes: the network, the decoder (a HEIC through the platform's), the turn
+        android.util.Log.i("LuchPhoto", item.mime + " " + fullW + "x" + fullH + " "
+                + file.length() / 1024 + " KB: " + (fetched ? "fetched " + (t1 - t0) + " ms, " : "cached, ")
+                + "decoded 1/" + o.inSampleSize + " to " + bmp.getWidth() + "x" + bmp.getHeight() + " in " + (t2 - t1)
+                + " ms, turned " + rotate + " in " + (android.os.SystemClock.elapsedRealtime() - t2) + " ms");
         return bmp;
     }
 

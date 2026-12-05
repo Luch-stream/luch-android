@@ -109,6 +109,8 @@
     <string name="media_subs">Субтитры</string>
     <string name="media_subs_off">Выкл.</string>
     <string name="photo_failed">Не удалось загрузить фото</string>
+    <string name="photo_loading">Загрузка фото</string>
+    <string name="photo_opening">Открываем…</string>
     <string name="share_label">Показать на ТВ</string>
     <string name="share_mirror_label">Луч: показать экран</string>
     <string name="share_pick">Куда показать</string>

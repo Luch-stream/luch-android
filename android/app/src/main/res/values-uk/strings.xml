@@ -109,6 +109,8 @@
     <string name="media_subs">Субтитри</string>
     <string name="media_subs_off">Вимкнено</string>
     <string name="photo_failed">Не вдалося завантажити фото</string>
+    <string name="photo_loading">Завантаження фото</string>
+    <string name="photo_opening">Відкриваємо…</string>
     <string name="share_label">Показати на телевізорі</string>
     <string name="share_mirror_label">Luch: показати цей екран</string>
     <string name="share_pick">Де показати</string>

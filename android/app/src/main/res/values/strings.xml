@@ -110,6 +110,8 @@
     <string name="media_subs">Subtitles</string>
     <string name="media_subs_off">Off</string>
     <string name="photo_failed">Could not load the photo</string>
+    <string name="photo_loading">Loading the photo</string>
+    <string name="photo_opening">Opening…</string>
     <string name="share_label">Show on TV</string>
     <string name="share_mirror_label">Luch: show this screen</string>
     <string name="share_pick">Where to show</string>
