@@ -431,17 +431,20 @@ final class MirrorSession {
     }
 
     /**
-     * Before Android 8.1 an activity cannot turn the screen on by itself (FLAG_TURN_SCREEN_ON only works for a window
-     * that is already showing): wake it with a lock, as apps did then. From 8.1 MirrorActivity's setTurnScreenOn does
-     * it (issue #1).
+     * A session wakes the TV, as a press of its remote would: from sleep, and from its screensaver too. The new screen
+     * coming up does neither by itself: before Android 8.1 FLAG_TURN_SCREEN_ON only works for a window already showing,
+     * and setTurnScreenOn turns a dark screen on but leaves a dream over the new one (issue #1). Nor does it count as
+     * the person's activity: a TV whose screensaver started 10 minutes ago went to sleep 14 s into a song (Horizon,
+     * Android 14). The wake-up ends the dream and starts the idle count again; from there the screen's
+     * FLAG_KEEP_SCREEN_ON keeps it awake. Asked always: a dreaming TV still says it is interactive. From Android 14 the
+     * wake-up needs TURN_SCREEN_ON (the manifest).
      */
-    @SuppressWarnings("deprecation")   // SCREEN_BRIGHT_WAKE_LOCK and ACQUIRE_CAUSES_WAKEUP: the way on those versions
+    @SuppressWarnings("deprecation")   // SCREEN_BRIGHT_WAKE_LOCK and ACQUIRE_CAUSES_WAKEUP: no other way for an app
     private static void wakeScreen(Context context) {
-        if (Build.VERSION.SDK_INT >= 27) return;
         PowerManager pm = Compat.service(context, PowerManager.class);
-        if (pm == null || pm.isInteractive()) return;
+        if (pm == null) return;
         pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "luch:start")
-                .acquire(3_000);   // released by itself; the screen's FLAG_KEEP_SCREEN_ON keeps it on from there
+                .acquire(3_000);   // released by itself
     }
 
     static synchronized void stopFromSender(Control control) {
