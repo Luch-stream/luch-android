@@ -48,6 +48,14 @@ public class StatusActivity extends Activity {
     private QrView qr;
     private TextView whoView;
     private final java.util.List<android.animation.Animator> pulses = new java.util.ArrayList<>();
+    /** The pulses rest a while after the last key: a TV that never sleeps (a projector, an emulator) does not
+     *  redraw its home sixty times a second for hours. */
+    private static final long PULSE_FOR_MS = 120_000;
+    private boolean calmed;
+    private final Runnable calm = () -> {
+        calmed = true;
+        for (android.animation.Animator a : pulses) rest(a);
+    };
     private android.window.OnBackInvokedCallback backCb;
     private boolean backOn;
     /** 0 receive, 1 send. */
@@ -200,7 +208,9 @@ public class StatusActivity extends Activity {
             ReceiverBrowse.hold(this);
             browsing = true;
         }
+        calmed = false;
         render();
+        stir();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
         // Back from Android's "install unknown apps" page with the switch on: go on with the update asked for.
@@ -256,8 +266,35 @@ public class StatusActivity extends Activity {
         }
         updateAnswer = null;
         Luch.removeListener(listener);
+        root.removeCallbacks(calm);
         for (android.animation.Animator a : pulses) a.pause();
         super.onPause();
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        stir();
+    }
+
+    /** Someone is here: the pulses go on, and rest again a while after. */
+    private void stir() {
+        root.removeCallbacks(calm);
+        root.postDelayed(calm, PULSE_FOR_MS);
+        if (!calmed) return;
+        calmed = false;
+        for (android.animation.Animator a : pulses) a.start();
+    }
+
+    private static void rest(android.animation.Animator a) {
+        a.cancel();
+        if (a instanceof android.animation.ObjectAnimator
+                && ((android.animation.ObjectAnimator) a).getTarget() instanceof View) {
+            View v = (View) ((android.animation.ObjectAnimator) a).getTarget();
+            v.setScaleX(1f);
+            v.setScaleY(1f);
+            v.setAlpha(1f);
+        }
     }
 
     private void render() {
@@ -942,7 +979,7 @@ public class StatusActivity extends Activity {
         a.setRepeatCount(android.animation.ValueAnimator.INFINITE);
         a.setRepeatMode(android.animation.ValueAnimator.REVERSE);
         a.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-        a.start();
+        if (!calmed) a.start();
         pulses.add(a);
     }
 

@@ -87,6 +87,15 @@ final class QrView extends View {
         pulseAnim.start();
     }
 
+    /** Not drawn while its window is hidden (another app in front, the screen asleep). */
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (pulseAnim == null) return;
+        if (visibility == VISIBLE) pulseAnim.resume();
+        else pulseAnim.pause();
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         if (pulseAnim != null) pulseAnim.cancel();
