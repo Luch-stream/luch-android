@@ -44,6 +44,7 @@ static struct {
     int64_t (*framesRead)(AAudioStream *);
     aaudio_result_t (*timestamp)(AAudioStream *, clockid_t, int64_t *, int64_t *);
     int32_t (*xruns)(AAudioStream *);
+    int32_t (*state)(AAudioStream *);
     aaudio_result_t (*start)(AAudioStream *);
     aaudio_result_t (*stop)(AAudioStream *);
     aaudio_result_t (*close)(AAudioStream *);
@@ -77,6 +78,7 @@ static int load(void) {
     SYM(framesRead, "AAudioStream_getFramesRead");
     SYM(timestamp, "AAudioStream_getTimestamp");
     SYM(xruns, "AAudioStream_getXRunCount");
+    SYM(state, "AAudioStream_getState");
     SYM(start, "AAudioStream_requestStart");
     SYM(stop, "AAudioStream_requestStop");
     SYM(close, "AAudioStream_close");
@@ -141,6 +143,8 @@ FN(jboolean, timestamp)(JNIEnv *env, jclass c, jlong h, jlongArray out) {
 
 FN(jlong, framesRead)(JNIEnv *env, jclass c, jlong h) { return A.framesRead(S(h)); }
 FN(jint, xruns)(JNIEnv *env, jclass c, jlong h) { return A.xruns(S(h)); }
+// AAUDIO_STREAM_STATE_*: 13 DISCONNECTED once the route it played to is gone.
+FN(jint, state)(JNIEnv *env, jclass c, jlong h) { return A.state(S(h)); }
 FN(jint, setBufferSize)(JNIEnv *env, jclass c, jlong h, jint frames) { return A.setBufferSize(S(h), frames); }
 FN(jint, start)(JNIEnv *env, jclass c, jlong h) { return A.start(S(h)); }
 

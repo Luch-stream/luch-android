@@ -1043,6 +1043,8 @@ final class MirrorSession {
             new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS);
     /** Packets the receiving thread had no room for: the audio thread was that far behind. */
     private volatile int audioRxDropped;
+    /** Times the sound's output failed (a route change disconnects an AAudio stream) and was opened again. */
+    private volatile int audioReopens;
 
     /**
      * The receiving thread: takes the sound's packets off the socket as they come and notes when, for the audio thread.
@@ -1101,6 +1103,8 @@ final class MirrorSession {
         int target, resyncsSeen;
         long lastDelayUs;
         Probing probing;
+        /** When the output fails (a route change): when to open it again, and whether AAudio still may be. */
+        final OutputRecovery recovery = new OutputRecovery();
         /**
          * Opus: packets go to the decoder in sequence (InOrder: {meta, data}), a missing one waited for until its time.
          */
@@ -1157,6 +1161,9 @@ final class MirrorSession {
             if (sync != null) {
                 sync.poll(us);
                 if (got && sync.onPacket(r.buf, r.p.getLength(), r.arrivedNs / 1000)) got = false;
+            }
+            if (out != null && recovery.check(out.error(nowNs), out.aaudio != null, nowNs) == OutputRecovery.REOPEN) {
+                reopen();
             }
             if ((playout != null || own != null) && out != null) {
                 out.poll(nowNs);
@@ -1325,7 +1332,7 @@ final class MirrorSession {
                 thread(dec, "luch-audio-decoder");
             }
             // The track: once Opus has its OpusHead, at the first packet for PCM (which has none).
-            if (out == null && (audioPcm || dec != null)) openTrack();
+            if (out == null && (audioPcm || dec != null) && recovery.mayOpen(nowNs)) openOutput();
             if (config) return;   // PCM has none: one that comes anyway is not sound
             if (out != null && out.underruns() >= 0 && SystemClock.uptimeMillis() - checkedAt >= 1000) {
                 checkTrack();
@@ -1370,6 +1377,58 @@ final class MirrorSession {
                 copies.played(cseq);
                 deliver(playout, own, out, arrivals, g, order, seen, new long[]{cseq, cpts, cd, r.arrivedNs}, c);
             });
+        }
+
+        /**
+         * The output failed: an AAudio stream disconnected by a route change (headphones, Bluetooth, HDMI-ARC plugged
+         * in or out) plays nothing more and, unlike an AudioTrack, does not follow the route by itself. It is closed
+         * and another opened as at the start (AAudio again where the new route is MMAP, unless it has failed
+         * OutputRecovery.AAUDIO_FAILURES times; else the AudioTrack), with its own clock and buffer. The playout
+         * starts over on it, and without a group D is learnt again from the arrivals: the new output's path is
+         * another.
+         */
+        private void reopen() {
+            int err = out.error(nowNs);
+            boolean was = out.aaudio != null;
+            AudioOut old = out;
+            out = null;
+            activeOut = null;
+            audioOut = null;
+            old.release();
+            recovery.reopened(nowNs);
+            audioReopens = recovery.reopens();
+            Log.i(LuchService.TAG, "audio output failed (" + (was ? "AAudio " : "AudioTrack ") + err
+                    + ", the route changed?): opening it again, " + recovery.failures() + " failures so far"
+                    + (was && !recovery.aaudio() ? "; the AudioTrack for the rest of the session" : ""));
+            if (probing != null) {
+                control.send(Calibration.error(probing.msg, Calibration.NOT_PLAYING, "the sound's output changed"));
+                probing = null;
+            }
+            playout = null;
+            own = null;
+            resyncsSeen = 0;
+            audioUnderruns = -1;
+            arrivals.reset();
+            openOutput();
+        }
+
+        /**
+         * The output, at the first sound or after a failure. One that does not open after a failure (a route still
+         * changing) is tried again after OutputRecovery's wait; one that does not open at the start ends the sound,
+         * as before.
+         */
+        private void openOutput() {
+            try {
+                openTrack();
+            } catch (RuntimeException e) {
+                if (recovery.failures() == 0) throw e;
+                if (out != null) out.release();
+                out = null;
+                activeOut = null;
+                audioOut = null;
+                recovery.reopened(nowNs);
+                Log.w(LuchService.TAG, "audio output did not open again: " + e);
+            }
         }
 
         /** The track, at the first sound. */
@@ -1419,7 +1478,7 @@ final class MirrorSession {
          */
         private AudioOut aaudioOut() {
             String w = AAudioSink.wanted();
-            if (w.equals("audiotrack") || !AAudioSink.available()) return null;
+            if (w.equals("audiotrack") || !AAudioSink.available() || !recovery.aaudio()) return null;
             boolean asked = w.startsWith("aaudio");
             StringBuilder why = new StringBuilder();
             AAudioSink s = AAudioSink.open(audioRate, audioChannels, w.equals("aaudio"), why);
@@ -2043,6 +2102,7 @@ final class MirrorSession {
         a.put("stretches", audioStretches);
         if (!Double.isNaN(audioJitterMs)) a.put("accelerated", audioAccelerated).put("faded_out", audioDry);
         a.put("repaired", audioRecovered).put("decoder_full", audioDecoderBusy).put("track_rate", audioTrackRate);
+        if (audioReopens > 0) a.put("output_reopens", audioReopens);
         if (!audioPcm) a.put("decode_ms", round1(decodeLagUs / 1000.0));
         if (audioFast != null) a.put("fast", audioFast.booleanValue());
         if (!Double.isNaN(audioJitterMs)) {

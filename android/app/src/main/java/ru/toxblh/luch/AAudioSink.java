@@ -12,6 +12,8 @@ import android.os.Build;
 final class AAudioSink {
     /** AAudio's sharing modes, and its low-latency performance mode. */
     static final int EXCLUSIVE = 0, SHARED = 1, LOW_LATENCY = 12;
+    /** AAUDIO_STREAM_STATE_DISCONNECTED, and the error a write returns then (AAUDIO_ERROR_DISCONNECTED). */
+    static final int STATE_DISCONNECTED = 13, ERROR_DISCONNECTED = -899;
     private static final boolean LOADED = load();
 
     final long handle;
@@ -90,10 +92,17 @@ final class AAudioSink {
         return s;
     }
 
-    /** Frames taken from {@code pcm} at frame {@code from}, without blocking. */
+    /**
+     * Frames taken from {@code pcm} at frame {@code from}, without blocking; below zero an AAudio error
+     * ({@link #ERROR_DISCONNECTED} once the route changed: the stream plays nothing more and must be opened again).
+     */
     int write(short[] pcm, int from, int frames) {
-        int n = write(handle, pcm, from * channels, frames);
-        return Math.max(0, n);
+        return write(handle, pcm, from * channels, frames);
+    }
+
+    /** Whether the route it played to is gone (a device plugged in or out): it must be closed and another opened. */
+    boolean disconnected() {
+        return state(handle) == STATE_DISCONNECTED;
     }
 
     /** {frame, System.nanoTime} of the frame heard at that time, or false. */
@@ -147,6 +156,8 @@ final class AAudioSink {
     private static native int xruns(long h);
 
     private static native int setBufferSize(long h, int frames);
+
+    private static native int state(long h);
 
     private static native int start(long h);
 

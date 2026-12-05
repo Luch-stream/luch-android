@@ -217,6 +217,11 @@ the AudioTrack, as before. `adb shell setprop debug.luch.audio_out` picks for a 
 (kept without MMAP too) or `aaudio` (exclusive; a stream the system shares instead is closed). The log's
 "audio track:" line says what was granted (sharing, MMAP, burst). The playout and its D are the same on both: the
 output path comes from the stream's own timestamps (`AAudioStream_getTimestamp`).
+Unlike an AudioTrack, an AAudio stream does not follow a route change (headphones, Bluetooth or HDMI-ARC plugged
+in or out): it goes DISCONNECTED and its writes fail. The sound loop sees the failed write or the state (asked every
+50 ms) and opens the output again as at the start, with a fresh clock, buffer and playout (D learnt again); the wait
+between reopens doubles from 250 ms, and after three AAudio failures in a session the AudioTrack is used for the rest
+of it (`OutputRecovery`; the stats' `output_reopens`).
 
 Measured on the MoGo 4 (2026-12-04, the devRelease build, a 440 Hz tone from luchd on Wi-Fi, 2 minutes each):
 

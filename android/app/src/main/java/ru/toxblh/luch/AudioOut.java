@@ -42,6 +42,9 @@ final class AudioOut implements AudioPlayout.Output {
     private final AudioTimestamp ts = new AudioTimestamp();
     private long headWraps, lastHead;
     private final int frameBytes;
+    /** The first error the output gave (a write's, or AAudio's disconnected state), 0 while there is none. */
+    private int error;
+    private long stateCheckedNs;
     /** A copy of what the track takes, in a debug build that asks for it (AudioTap); null otherwise. */
     AudioTap tap;
 
@@ -198,8 +201,14 @@ final class AudioOut implements AudioPlayout.Output {
             } else {
                 n = aaudio.write(pcm, from, frames);
             }
+            if (n < 0) {
+                // Not a full buffer: the stream is gone (DISCONNECTED after a route change) and takes nothing more.
+                if (error == 0) error = n;
+                n = 0;
+            }
         } else if (Build.VERSION.SDK_INT >= 23) {
             n = track.write(pcm, from * channels, frames * channels, AudioTrack.WRITE_NON_BLOCKING);
+            if (n == AudioTrack.ERROR_DEAD_OBJECT && error == 0) error = n;
             n = n <= 0 ? 0 : n / channels;
         } else {
             int bytes = frames * frameBytes;
@@ -210,6 +219,7 @@ final class AudioOut implements AudioPlayout.Output {
             shorts.asShortBuffer().put(pcm, from * channels, frames * channels);
             shorts.limit(bytes);
             n = track.write(shorts, bytes, AudioTrack.WRITE_NON_BLOCKING);
+            if (n == AudioTrack.ERROR_DEAD_OBJECT && error == 0) error = n;
             n = n <= 0 ? 0 : n / frameBytes;
         }
         if (n > 0) {
@@ -223,6 +233,19 @@ final class AudioOut implements AudioPlayout.Output {
             }
         }
         return n;
+    }
+
+    /**
+     * The first error the output gave, 0 while it plays: a write's (AAudio's, or a dead track's), or, asked of an
+     * AAudio stream every 50 ms, its disconnected state (a full stream is not written to, and its write would not
+     * tell). An output with an error plays nothing more: the sound loop opens another (OutputRecovery).
+     */
+    int error(long nowNs) {
+        if (error == 0 && aaudio != null && nowNs - stateCheckedNs >= 50_000_000L) {
+            stateCheckedNs = nowNs;
+            if (aaudio.disconnected()) error = AAudioSink.ERROR_DISCONNECTED;
+        }
+        return error;
     }
 
     /** Stream frames per local second the output really plays, from the track's timestamps (0 while not known). */
