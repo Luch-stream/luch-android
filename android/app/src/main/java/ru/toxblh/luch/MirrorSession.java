@@ -1099,7 +1099,8 @@ final class MirrorSession {
         AudioPlayout playout;
         ArrivalPlayout own;
         boolean groupClock;
-        final ArrivalSchedule arrivals = new ArrivalSchedule();
+        final ArrivalSchedule arrivals =
+                new ArrivalSchedule(audioOnly ? ArrivalSchedule.ALONE_WAIT_US : ArrivalSchedule.SLOW_WAIT_US);
         int target, resyncsSeen;
         long lastDelayUs;
         Probing probing;

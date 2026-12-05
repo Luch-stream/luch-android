@@ -16,10 +16,10 @@ import java.util.Arrays;
  * packet comes within 2 ms of for half a second (a longer way for good) goes up to the least of them.
  *
  * <p>D covers the larger of the 95th percentile of the last 2 s's lateness and, as WebRTC's NetEq keeps it, the 95th
- * percentile of the latest arrival of each half second over the last 30 s (the fourth latest of 60), never more than
- * 30 ms; then the output's own path (the track's buffer and what is behind it), the wait for redundant copies and the
- * decoder (at most 50 ms) and a margin. A Wi-Fi link that stalls for 40 to 80 ms every second or so has a stall in
- * most half seconds, so D covers them up to the cap; one late packet or one long stall a minute is in too few, and is
+ * percentile of the latest arrival of each half second over the last 30 s (the fourth latest of 60), the first never
+ * more than 30 ms, the second never more than 80 (150 for sound alone, SLOW_WAIT_US); then the output's own path (the track's buffer and what is behind it), the wait for redundant copies and the
+ * decoder (at most 50 ms) and a margin. A Wi-Fi link that stalls for 40 to 80 ms every second or so (a Mac's AWDL:
+ * every 460 ms) has a stall in most half seconds, so D covers them; one late packet or one long stall a minute is in too few, and is
  * stretched over and caught up instead of kept as a delay (the minute-long holds of late packets and stalls before
  * kept the sound 250 to 300 ms behind on a Mac's Wi-Fi). D rises at once and falls by at most 1 % of the time passed
  * (10 ms a second), which the playout follows by leaving out periods of the sound. Pure code: the simulator runs it
@@ -53,6 +53,14 @@ public final class ArrivalSchedule {
      * top.
      */
     static final long MAX_WAIT_US = 30_000;
+    /**
+     * The half seconds' percentile may hold more: it rises only when a stall is in nearly every half second, as a
+     * Mac's AWDL (AirDrop, Handoff, AirPlay) takes its Wi-Fi away for 50 to 80 ms every 460 ms, and there every stall
+     * stretched over and caught up again is heard in music, 5 to 7 times a second (a tone hides it). With a picture,
+     * up to 80 ms, the sound then up to about 130 ms behind it, within what BT.1359 finds acceptable; sound alone,
+     * up to 150 ms. One stall in a minute is in too few half seconds to raise it.
+     */
+    public static final long SLOW_WAIT_US = 80_000, ALONE_WAIT_US = 150_000;
     /** How fast D falls, a share of the time passed (1 %: 10 ms a second). */
     static final double SHRINK = 0.01;
     /** A rise of D by more than this is counted ({@link #rises}). */
@@ -97,6 +105,17 @@ public final class ArrivalSchedule {
     private long lastTick = -1;
     private int rises, resets, rebases;
     private double quantileUs, slowUs;
+    /** The most the half seconds' percentile holds: SLOW_WAIT_US, or ALONE_WAIT_US for sound alone. */
+    private final long slowCapUs;
+
+    public ArrivalSchedule() {
+        this(SLOW_WAIT_US);
+    }
+
+    /** {@code slowCapUs}: SLOW_WAIT_US with a picture, ALONE_WAIT_US for sound alone. */
+    public ArrivalSchedule(long slowCapUs) {
+        this.slowCapUs = slowCapUs;
+    }
     private long needUs, pathUs, extraUs;
     /** The output's path at its recent peak, forgetting 1 ms a second: a path that wobbles moves D once, not each time. */
     private double pathHoldUs = -1;
@@ -380,11 +399,11 @@ public final class ArrivalSchedule {
     }
 
     /**
-     * The lateness D covers now: the larger of the 2 s quantile and the slots' 95th percentile, at most
-     * {@link #MAX_WAIT_US}, µs.
+     * The lateness D covers now: the larger of the 2 s quantile, at most {@link #MAX_WAIT_US}, and the slots' 95th
+     * percentile, at most the slow cap, µs.
      */
     public long coverUs() {
-        return Math.round(Math.max(0, Math.min(MAX_WAIT_US, Math.max(quantileUs, slowUs))));
+        return Math.round(Math.max(0, Math.max(Math.min(MAX_WAIT_US, quantileUs), Math.min(slowCapUs, slowUs))));
     }
 
     /** D now, ms. */
@@ -405,10 +424,10 @@ public final class ArrivalSchedule {
     /** What the need is made of, for the log. */
     public String explain() {
         return String.format(java.util.Locale.US, "D %.1f ms: jitter p%s of 2 s %.1f, of the half seconds' latest"
-                        + " over 30 s %.1f (at most %.0f), output %.1f, copies and decoder %.1f, margin %.1f",
+                        + " over 30 s %.1f (at most %.0f and %.0f), output %.1f, copies and decoder %.1f, margin %.1f",
                 delayMs(), new java.text.DecimalFormat("0.##",
                         java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US)).format(quantile * 100),
-                quantileUs / 1000, slowUs / 1000, MAX_WAIT_US / 1000.0, pathUs / 1000.0, extraUs / 1000.0,
+                quantileUs / 1000, slowUs / 1000, MAX_WAIT_US / 1000.0, slowCapUs / 1000.0, pathUs / 1000.0, extraUs / 1000.0,
                 MARGIN_US / 1000.0);
     }
 

@@ -408,10 +408,10 @@ public class SoundCheckSimTest {
      * A Mac's Wi-Fi as real runs showed it ({@link #wifi}: 40 to 80 ms with nothing through every 0.3 to 1.2 s, 150 to
      * 250 ms every 10 to 20 s, a burst after each, 4 ms on the way otherwise), 60 s of a 997 Hz tone: PCM in 5 ms
      * packets, and through the Opus path (InOrder) in 5, 10 and 20 ms packets with copies and without. The short stalls
-     * are waited out within the cap (30 ms) and stretched past it, what they leave behind caught up by leaving out
-     * periods; only the long ones run dry, faded. No click anywhere (a sample off the tone's course by −30 dB), every
-     * gap soft, the track never dry, and the wait low: arrival to the ear p50 under 85 ms here, the track's 20 ms, its
-     * mixer's burst and the 10 ms behind its timestamps included. (Before, each stall's length was held for a minute:
+     * come in most half seconds, so D holds them (up to SLOW_WAIT_US); only the long ones run dry, faded. No click
+     * anywhere (a sample off the tone's course by −30 dB), every gap soft, the track never dry, and the wait: arrival
+     * to the ear p50 under 125 ms here, the track's 20 ms, its mixer's burst and the 10 ms behind its timestamps
+     * included. (Before, each stall's length was held for a minute:
      * 250 to 300 ms of delay.)
      */
     @Test
@@ -444,11 +444,52 @@ public class SoundCheckSimTest {
                             run.playout.underruns(), run.playout.hardResyncs(), run.late(), run.out.underruns,
                             run.lastDelayMs);
                     System.out.println("wifi " + line);
-                    boolean ok = c.clicks.isEmpty() && c.softGaps() == c.gaps.size() && run.heardMs(0.5) < 85
+                    boolean ok = c.clicks.isEmpty() && c.softGaps() == c.gaps.size() && run.heardMs(0.5) < 125
                             && run.playout.underruns() <= longOnes + 1 && run.playout.hardResyncs() == 0
                             && run.out.underruns == 0;
                     if (!ok) bad.append(line).append('\n');
                 }
+            }
+        }
+        assertTrue(bad.toString(), bad.length() == 0);
+    }
+
+    /**
+     * A Mac's Wi-Fi with AWDL busy (AirDrop for everyone, Handoff, AirPlay), as a ping from one showed it: nothing
+     * through for 50 to 80 ms every 460 ms. The stall is in nearly every half second, so D holds it (up to
+     * SLOW_WAIT_US): 20 stretches or fewer in a minute, most while D finds its level, instead of 5 a second, each heard in
+     * music (with the cap at 30 ms: about 300 stretched and 290 periods left out in 60 s, as the Horizon logged), for
+     * about 40 ms more of wait (p50 116 ms against 75).
+     */
+    @Test
+    public void aMacsAwdlStallsAreHeldNotStretchedOver() {
+        double secs = 60;
+        StringBuilder bad = new StringBuilder();
+        for (long seed : new long[]{5, 6}) {
+            Rng r = new Rng(seed);
+            java.util.List<double[]> v = new java.util.ArrayList<>();
+            for (double t = 400e3; t < secs * 1e6; t += 455e3 + 10e3 * r.next()) {
+                v.add(new double[]{t, t + 50e3 + 30e3 * r.next()});
+            }
+            for (long ms : new long[]{5, 20}) {
+                Run run = new Run(seed);
+                run.tone = true;
+                run.frameUs = ms * 1000;
+                run.opus = ms != 5;
+                run.timerLateMs = 0;
+                run.netMs = 4;
+                run.jitterMs = 0.25;
+                run.stalls = v.toArray(new double[0][]);
+                run.run(secs);
+                Crackles c = Crackles.of(run.played(), RATE);
+                String line = String.format(Locale.US, "seed %d %d ms: %s; p50 %.1f ms, %d stretched, %d accelerated,"
+                                + " %d faded out, %d track underruns, D at the end %.1f ms", seed, ms, c,
+                        run.heardMs(0.5), run.playout.stretches(), run.playout.accelerated(), run.playout.underruns(),
+                        run.out.underruns, run.lastDelayMs);
+                System.out.println("awdl " + line);
+                boolean ok = c.clicks.isEmpty() && run.playout.stretches() <= 25 && run.playout.accelerated() <= 25
+                        && run.out.underruns == 0 && run.heardMs(0.5) < 170;
+                if (!ok) bad.append(line).append('\n');
             }
         }
         assertTrue(bad.toString(), bad.length() == 0);
