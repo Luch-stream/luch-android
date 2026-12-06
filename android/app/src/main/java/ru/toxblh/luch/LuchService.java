@@ -41,9 +41,22 @@ public class LuchService extends Service {
     private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
     private boolean resolving;
 
+    /**
+     * Starts the receiver. From a screen of the app it is a plain start: startForegroundService would bind it to be in
+     * the foreground within seconds, which a busy main thread or a stop in between can miss, and Android then ends the
+     * app (ForegroundServiceDidNotStartInTimeException, seen on an OPPO). Android 8+ refuses a plain start from the
+     * background; then, as after a boot, it is a foreground start.
+     */
     static void start(Context context) {
+        Intent intent = new Intent(context, LuchService.class);
         try {
-            Compat.startForegroundService(context, new Intent(context, LuchService.class));
+            context.startService(intent);
+            return;
+        } catch (IllegalStateException background) {
+            // not in the foreground: below
+        }
+        try {
+            Compat.startForegroundService(context, intent);
         } catch (IllegalStateException notNow) {
             // Android 12+: not from the background (ForegroundServiceStartNotAllowedException is one); the next boot,
             // the app's screen or the tile start it.
@@ -54,10 +67,11 @@ public class LuchService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        // Battery, charging and thermal: cached from system callbacks, reported only on change.
-        DeviceState.attach(this);
+        // The foreground first, before anything that could take time.
         goForeground();
         if (refused) return;
+        // Battery, charging and thermal: cached from system callbacks, reported only on change.
+        DeviceState.attach(this);
         nsd = Compat.service(this, NsdManager.class);
         server = new ControlServer(this);
         int port = server.start();
@@ -92,6 +106,8 @@ public class LuchService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        // Each startForegroundService asks for the foreground again, also of a service already running.
+        if (!refused) goForeground();
         return START_STICKY;
     }
 
