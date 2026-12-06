@@ -52,8 +52,13 @@ public class ScanActivity extends ComponentActivity {
         setTheme(Ui.windowTheme());
         super.onCreate(state);
         Ui.bars(this, android.graphics.Color.BLACK);
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) start();
-        else requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA);
+        // Before Android 6 the camera is granted at install, and neither call exists
+        if (android.os.Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            start();
+        } else {
+            requestPermissions(new String[] {Manifest.permission.CAMERA}, CAMERA);
+        }
     }
 
     @Override
