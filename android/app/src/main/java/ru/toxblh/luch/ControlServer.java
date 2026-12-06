@@ -1229,12 +1229,15 @@ final class ControlServer {
             return true;
         }
 
+        /** The sender is told no; on the writer's thread, as Deny, Back and the timeout come on the main one. */
         private void busy(String why) {
-            try {
-                send(out, new JSONObject().put("t", "error").put("code", "busy").put("for", what).put("detail", why));
-            } catch (IOException | JSONException ignored) {
-                // the sender is gone
-            }
+            WRITER.execute(() -> {
+                try {
+                    send(out, new JSONObject().put("t", "error").put("code", "busy").put("for", what).put("detail", why));
+                } catch (IOException | JSONException ignored) {
+                    // the sender is gone
+                }
+            });
         }
     }
 

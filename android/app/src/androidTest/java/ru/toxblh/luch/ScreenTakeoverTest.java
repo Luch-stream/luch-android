@@ -127,6 +127,33 @@ public class ScreenTakeoverTest {
     }
 
     /**
+     * Deny is pressed on the TV's main thread, as a person's press is: the "busy" answer goes over the network from
+     * another thread (it crashed the app with NetworkOnMainThreadException on a Horizon, 2026-12-06).
+     */
+    @Test
+    public void denyPressedOnTheScreenAnswersBusyWithoutCrashing() throws Exception {
+        caster = TestSender.connect(10_000);
+        caster.id = "another-laptop";
+        caster.name = "Bedroom laptop";
+        caster.hello("media");
+
+        caster.send(media());
+        waitFor(() -> PairPrompt.current != null, 5_000, "the TV did not ask");
+        PairPrompt prompt = PairPrompt.current;
+        Throwable[] thrown = new Throwable[1];
+        instrumentation.runOnMainSync(() -> {
+            try {
+                prompt.pressDeny();
+            } catch (Throwable t) {
+                thrown[0] = t;
+            }
+        });
+        assertNull("Deny on the main thread threw " + thrown[0], thrown[0]);
+        assertEquals("busy", until(caster, "error", 5_000).optString("code"));
+        assertNotNull("the mirroring goes on", MirrorSession.current);
+    }
+
+    /**
      * One question on the TV at a time: a second computer asking while the first one's question is up is told busy at
      * once and the card stays the first one's; the question goes when its sender leaves, and the card is free again.
      */
