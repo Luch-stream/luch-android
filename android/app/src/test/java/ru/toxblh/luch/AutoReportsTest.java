@@ -43,6 +43,15 @@ public class AutoReportsTest {
     }
 
     @Test
+    public void theReleaseIsTheVersionThatMetTheErrorNotTheOneSendingIt() throws Exception {
+        JSONObject kept = report("error", "x", "").put("app", "0.5.1");
+        JSONObject e = AutoReports.event(kept, "0123456789abcdef0123456789abcdef", NOW, "0.6.1", "ru.toxblh.luch", "github");
+        assertEquals("luch-android@0.5.1", e.getString("release"));
+        assertEquals("0.6.1", e.getJSONObject("tags").getString("sent_by"));
+        assertEquals("0.6.1", AutoReports.recordedBy(report("error", "x", "").put("app", "?"), "0.6.1"));
+    }
+
+    @Test
     public void aCrashIsAFatalEventWithItsCauseFirst() throws Exception {
         JSONObject e = AutoReports.event(report("crash", "java.lang.ExceptionInInitializerError", CRASH),
                 "0123456789abcdef0123456789abcdef", NOW, "0.4", "ru.toxblh.luch", "github");

@@ -132,7 +132,11 @@ final class AutoReports {
 
     // ---- the event ----------------------------------------------------------------------------------------------
 
-    /** A Sentry event for one report: a fatal crash or an error, its stack as an exception, grouped by signature. */
+    /**
+     * A Sentry event for one report: a fatal crash or an error, its stack as an exception, grouped by signature. Its
+     * release is the version that met the error (the report's "app"), not the one sending it ({@code version}, a tag
+     * of its own): a report kept over an update would otherwise be counted against the new version.
+     */
     static JSONObject event(JSONObject r, String eventId, Date now, String version, String appId, String flavor)
             throws JSONException {
         String kind = r.optString("kind", "error");
@@ -143,7 +147,8 @@ final class AutoReports {
                 .put("flavor", flavor)
                 .put("hardware", r.optString("hardware"))
                 .put("sdk", String.valueOf(r.optInt("sdk")))
-                .put("thread", r.optString("thread"));
+                .put("thread", r.optString("thread"))
+                .put("sent_by", version);
         JSONObject extra = new JSONObject()
                 .put("count", r.optInt("count", 1))
                 .put("details", r.optJSONObject("details") == null ? new JSONObject() : r.optJSONObject("details"))
@@ -157,7 +162,7 @@ final class AutoReports {
                 .put("level", "crash".equals(kind) ? "fatal" : "error")
                 .put("logger", "luch.auto")
                 .put("platform", "java")
-                .put("release", "luch-android@" + version)
+                .put("release", "luch-android@" + recordedBy(r, version))
                 .put("fingerprint", new JSONArray().put(r.optString("signature", kind + "|" + what)))
                 .put("tags", tags)
                 .put("contexts", new JSONObject()
@@ -175,6 +180,12 @@ final class AutoReports {
             e.put("message", new JSONObject().put("formatted", ReportUpload.firstLine(what)));
         }
         return e;
+    }
+
+    /** The version a report was written by: its "app", the sender's {@code version} when it has none or "?". */
+    static String recordedBy(JSONObject r, String version) {
+        String app = r.optString("app", "");
+        return app.isEmpty() || "?".equals(app) ? version : app;
     }
 
     // A class name: dotted (also R8's short ones like "y0.q1", which have no capital to go by), or a bare one ending
