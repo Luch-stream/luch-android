@@ -205,6 +205,7 @@
     <string name="cast_youtube">Playing in YouTube on “%s”</string>
     <string name="cast_busy">“%s” is showing something else and was not let go</string>
     <string name="cast_failed">Could not show it: %s</string>
+    <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
     <string name="cast_vpn">A VPN is on and takes this phone\'s local traffic into its tunnel, so the TV can\'t be reached. In the VPN app, exclude Luch (WireGuard: Excluded applications) or let local network traffic through, then try again.</string>
     <string name="cast_no_link">Nothing to show: no file and no link</string>
     <string name="cast_web_page">This link is a web page. The TV shows videos, music, photos and PDFs; a page can be shown with this screen.</string>

@@ -14,6 +14,8 @@ import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.IBinder;
 
+import org.json.JSONObject;
+
 /** Keeps the screen capture alive while this device shows its screen on a receiver (Android requires a foreground service). */
 public class SenderService extends Service {
     private static final String CHANNEL = "sender";
@@ -44,15 +46,51 @@ public class SenderService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        project(intent, to, true);
+        return START_NOT_STICKY;
+    }
+
+    /**
+     * The capture from the person's answer, then the session. Android 14+ may refuse it with a SecurityException
+     * ("Media projections require a foreground service of type MEDIA_PROJECTION") just after startForeground (seen on
+     * an OPPO, ColorOS): asked again a moment later, in the foreground once more; a second refusal ends it in words and
+     * a report, not a crash of the app.
+     */
+    private void project(Intent intent, Luch.Receiver to, boolean first) {
         MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
-        MediaProjection p = m.getMediaProjection(intent.getIntExtra("code", 0), intent.getParcelableExtra("data"));
+        MediaProjection p;
+        try {
+            p = m.getMediaProjection(intent.getIntExtra("code", 0), intent.getParcelableExtra("data"));
+        } catch (SecurityException refused) {
+            if (first) {
+                android.util.Log.w(LuchService.TAG, "screen capture refused, asking again: " + refused.getMessage());
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    try {
+                        goForeground(to.name);
+                    } catch (RuntimeException ignored) {
+                        // already in the foreground, or refused: the capture below says which
+                    }
+                    project(intent, to, false);
+                }, 300);
+                return;
+            }
+            JSONObject details = new JSONObject();
+            try {
+                details.put("rom", Build.DISPLAY).put("sdk", Build.VERSION.SDK_INT);
+            } catch (org.json.JSONException ignored) {
+            }
+            Reports.error(this, "screen capture refused by Android", refused, details);
+            android.widget.Toast.makeText(this, getString(R.string.sender_capture_refused),
+                    android.widget.Toast.LENGTH_LONG).show();
+            stopSelf();
+            return;
+        }
         if (p == null) {
             stopSelf();
-            return START_NOT_STICKY;
+            return;
         }
         Sender.begin(this, to, intent.getStringExtra("codec"), p, intent.getBooleanExtra("audio", false));
         Luch.notifyListeners();
-        return START_NOT_STICKY;
     }
 
     /** The receiver from the intent: the list's entry when it is still there, else the one the intent carries. */
