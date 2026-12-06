@@ -2,6 +2,7 @@
 package ru.toxblh.luch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -71,12 +72,21 @@ public class SenderCodecTest {
                 "video/hevc 864x1920", "video/hevc 864x1920 without the optional keys",
                 "video/hevc 576x1280 without the optional keys",
                 "video/avc 864x1920", "video/avc 864x1920 without the optional keys",
-                "video/avc 576x1280 without the optional keys"), l);
+                "video/avc 576x1280 without the optional keys", "video/avc 576x1280 in software"), l);
+    }
+
+    @Test
+    public void softwareH264OnlyAfterEveryHardwareWayFailed() {
+        // A phone whose hardware encoders all refuse still shows its screen: Android's own H.264 encoder, last.
+        java.util.List<String> l = plans(Sender.ladder("video/hevc", Arrays.asList("video/hevc", "video/avc"), 864, 1920));
+        assertEquals("video/avc 576x1280 in software", l.get(l.size() - 1));
+        for (int i = 0; i < l.size() - 1; i++) assertFalse(l.get(i), l.get(i).endsWith("in software"));
     }
 
     @Test
     public void aSmallScreenIsNotMadeSmallerAndARotationKeepsItsCodec() {
-        assertEquals(Arrays.asList("video/avc 1280x720", "video/avc 1280x720 without the optional keys"),
+        assertEquals(Arrays.asList("video/avc 1280x720", "video/avc 1280x720 without the optional keys",
+                        "video/avc 1280x720 in software"),
                 plans(Sender.ladder("video/avc", java.util.Collections.singletonList("video/avc"), 1280, 720)));
     }
 

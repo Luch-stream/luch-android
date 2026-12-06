@@ -173,6 +173,21 @@ final class Sender {
         return Av1.MIME.equals(mime) ? null : any;
     }
 
+    /** A software encoder for {@code mime} (Android's own, c2.android / OMX.google), null for none. */
+    static String softwareEncoderFor(String mime) {
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (!info.isEncoder()) continue;
+            boolean types = false;
+            for (String type : info.getSupportedTypes()) types |= type.equalsIgnoreCase(mime);
+            if (!types) continue;
+            String n = info.getName();
+            boolean soft = Build.VERSION.SDK_INT >= 29 ? info.isSoftwareOnly()
+                    : n.startsWith("OMX.google.") || n.startsWith("c2.android.");
+            if (soft) return n;
+        }
+        return null;
+    }
+
     private static volatile Boolean av1Encoder;
 
     /** Whether this phone has a hardware AV1 encoder; looked up once (the status screen asks at every redraw). */
@@ -226,24 +241,32 @@ final class Sender {
         final String mime;
         final int w, h;
         final boolean extras;
+        /** Android's own encoder, not the phone's hardware one. */
+        final boolean software;
 
         Plan(String mime, int w, int h, boolean extras) {
+            this(mime, w, h, extras, false);
+        }
+
+        Plan(String mime, int w, int h, boolean extras, boolean software) {
             this.mime = mime;
             this.w = w;
             this.h = h;
             this.extras = extras;
+            this.software = software;
         }
 
         @Override
         public String toString() {
-            return mime + " " + w + "x" + h + (extras ? "" : " without the optional keys");
+            return mime + " " + w + "x" + h + (software ? " in software" : extras ? "" : " without the optional keys");
         }
     }
 
     /**
      * What to try, in order, until an encoder takes it: some refuse a format with no word of why (a Samsung S20 FE's
      * HEVC encoder, IllegalArgumentException). The codec chosen first, then the same without the optional keys, then
-     * smaller; then each other codec of {@code usable} the same way, H.264 last (every phone encodes it).
+     * smaller; then each other codec of {@code usable} the same way; only when every hardware way failed, H.264 in
+     * Android's own software encoder, at the smaller size (slow, but the screen is shown).
      */
     static java.util.List<Plan> ladder(String first, java.util.List<String> usable, int w, int h) {
         java.util.List<String> codecs = new java.util.ArrayList<>();
@@ -256,6 +279,7 @@ final class Sender {
             out.add(new Plan(m, w, h, false));
             if (small[0] != w || small[1] != h) out.add(new Plan(m, small[0], small[1], false));
         }
+        if (codecs.contains("video/avc")) out.add(new Plan("video/avc", small[0], small[1], false, true));
         return out;
     }
 
@@ -638,9 +662,11 @@ final class Sender {
          */
         private Plan openEncoder(java.util.List<Plan> plans) throws IOException {
             StringBuilder refused = new StringBuilder();
+            java.util.Set<String> tried = new java.util.HashSet<>();
             for (Plan p : plans) {
-                String name = encoderFor(p.mime);
-                if (name == null) continue;
+                String name = p.software ? softwareEncoderFor(p.mime) : encoderFor(p.mime);
+                // a phone with no hardware H.264 has already tried its software one
+                if (name == null || !tried.add(name + " " + p.w + "x" + p.h + " " + p.extras)) continue;
                 MediaCodec e = null;
                 try {
                     e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras);
