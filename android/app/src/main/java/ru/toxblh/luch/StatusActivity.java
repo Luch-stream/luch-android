@@ -70,6 +70,7 @@ public class StatusActivity extends Activity {
     private FrameLayout pageArea;
     private LinearLayout navBar;
     private GalleryPane gallery;
+    private ImageButton scanFab;
     private boolean started, browsing;
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
@@ -1760,6 +1761,17 @@ public class StatusActivity extends Activity {
         shell.addView(frame, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         shell.addView(gallery.overlay(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
+        // the way to add a device: the camera for its code, over the TVs page, above the bar of pages
+        scanFab = new ImageButton(this);
+        scanFab.setImageResource(R.drawable.ic_add);
+        scanFab.setColorFilter(Ui.ON_AMBER);
+        scanFab.setBackground(Ui.round(this, Ui.AMBER, 28, 0));
+        scanFab.setElevation(dp(6));
+        scanFab.setContentDescription(getString(R.string.scan_add));
+        scanFab.setOnClickListener(v -> startActivity(new Intent(this, ScanActivity.class)));
+        FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
+        fp.setMargins(0, 0, dp(20), dp(rail ? 24 : 80 + 20));
+        shell.addView(scanFab, fp);
         return shell;
     }
 
@@ -1816,6 +1828,7 @@ public class StatusActivity extends Activity {
         receivingNow = live != null;
         sendingNow = Sender.active();
         nav();
+        if (scanFab != null) scanFab.setVisibility(page == PAGE_TVS && !sendingNow ? View.VISIBLE : View.GONE);
         boolean grid = page == PAGE_GALLERY;
         scroll.setVisibility(grid ? View.GONE : View.VISIBLE);
         gallery.view().setVisibility(grid ? View.VISIBLE : View.GONE);

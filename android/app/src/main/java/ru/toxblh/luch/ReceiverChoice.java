@@ -33,6 +33,17 @@ final class ReceiverChoice {
         return ordered.size() == 1 ? ordered.get(0) : null;
     }
 
+    /**
+     * Whether to wait for the TV the gallery named before taking another: it is not in the list yet (the list fills one
+     * TV at a time), and taking the only one found meanwhile would show on the wrong TV. Once {@code waited} the
+     * rest of the rules apply.
+     */
+    static boolean waitFor(List<Luch.Receiver> ordered, String wanted, boolean waited) {
+        if (wanted == null || waited) return false;
+        for (Luch.Receiver r : ordered) if (r.id.equals(wanted)) return false;
+        return true;
+    }
+
     private static boolean ipv4(String a) {
         return a != null && a.matches("\\d{1,3}(\\.\\d{1,3}){3}");
     }

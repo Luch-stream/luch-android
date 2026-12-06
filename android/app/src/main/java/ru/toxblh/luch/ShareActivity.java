@@ -44,8 +44,14 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private boolean browsing;
     private boolean picking, mirrored;
     private final Luch.Listener changed = () -> main.post(this::choose);
+    private boolean waited;
     private final Runnable giveUp = () -> {
         if (pending != null || picking) return;
+        if (!waited && !Luch.receivers().isEmpty()) {
+            waited = true;
+            choose();
+            return;
+        }
         Toast.makeText(this, R.string.share_none, Toast.LENGTH_LONG).show();
         finish();
     };
@@ -104,6 +110,10 @@ public class ShareActivity extends Activity implements CastService.Progress {
                 go(r);
                 return;
             }
+        }
+        if (ReceiverChoice.waitFor(found, to, waited)) {
+            dialog = progress(getString(R.string.share_looking));   // the TV named is not found yet: not another one
+            return;
         }
         Luch.Receiver only = ReceiverChoice.auto(found);
         if (only != null) {

@@ -289,4 +289,7 @@
     <string name="look_system">Як у системі</string>
     <string name="look_dark">Темний</string>
     <string name="look_light">Світлий</string>
+    <string name="scan_hint">Наведіть на QR-код телевізора або комп’ютера</string>
+    <string name="scan_add">Сканувати код</string>
+    <string name="scan_denied">Для читання коду потрібна камера</string>
 </resources>
