@@ -56,4 +56,42 @@ public class SenderCodecTest {
         assertEquals("video/avc", Sender.chooseCodec(new JSONObject(), "auto", ALL));
         assertEquals("video/avc", Sender.chooseCodec(new JSONObject(), "hevc", ALL));
     }
+
+    private static java.util.List<String> plans(java.util.List<Sender.Plan> l) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Sender.Plan p : l) out.add(p.toString());
+        return out;
+    }
+
+    @Test
+    public void aRefusedEncoderFallsBackToPlainerThenSmallerThenAnotherCodec() {
+        // The S20 FE's HEVC encoder refused 864x1920 with the low-latency keys: the plain format, a smaller one, H.264.
+        java.util.List<String> l = plans(Sender.ladder("video/hevc", Arrays.asList("video/hevc", "video/avc"), 864, 1920));
+        assertEquals(Arrays.asList(
+                "video/hevc 864x1920", "video/hevc 864x1920 without the optional keys",
+                "video/hevc 576x1280 without the optional keys",
+                "video/avc 864x1920", "video/avc 864x1920 without the optional keys",
+                "video/avc 576x1280 without the optional keys"), l);
+    }
+
+    @Test
+    public void aSmallScreenIsNotMadeSmallerAndARotationKeepsItsCodec() {
+        assertEquals(Arrays.asList("video/avc 1280x720", "video/avc 1280x720 without the optional keys"),
+                plans(Sender.ladder("video/avc", java.util.Collections.singletonList("video/avc"), 1280, 720)));
+    }
+
+    @Test
+    public void theFallbackCodecsAreThoseBothEndsHave() throws Exception {
+        assertEquals(Arrays.asList("video/hevc", "video/avc"),
+                Sender.usable(welcome(null, "video/avc", "video/hevc", "video/av01"), NO_AV1));
+        // an older receiver without the list takes H.264
+        assertEquals(java.util.Collections.singletonList("video/avc"), Sender.usable(new JSONObject(), ALL));
+    }
+
+    @Test
+    public void shrinkKeepsTheProportionsInSixteens() {
+        assertEquals("[576, 1280]", Arrays.toString(Sender.shrink(864, 1920, 1280)));
+        assertEquals("[1280, 576]", Arrays.toString(Sender.shrink(1920, 864, 1280)));
+        assertEquals("[1280, 720]", Arrays.toString(Sender.shrink(1280, 720, 1280)));
+    }
 }

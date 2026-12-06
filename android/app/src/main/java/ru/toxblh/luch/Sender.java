@@ -209,6 +209,80 @@ final class Sender {
         return "video/avc";
     }
 
+    /** The codecs both ends have (see {@link #chooseCodec}), in {@link #CODECS} order: where a refused encoder falls back. */
+    static java.util.List<String> usable(JSONObject welcome, java.util.Set<String> encodable) {
+        JSONArray dec = welcome.optJSONArray("decoders");
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String m : CODECS) {
+            boolean rx = dec == null && m.equals("video/avc");
+            for (int i = 0; dec != null && i < dec.length(); i++) rx |= m.equals(dec.optString(i));
+            if (rx && encodable.contains(m)) out.add(m);
+        }
+        return out;
+    }
+
+    /** One way to make the encoder: a codec, a size, and whether the optional keys go in ({@link #makeEncoder}). */
+    static final class Plan {
+        final String mime;
+        final int w, h;
+        final boolean extras;
+
+        Plan(String mime, int w, int h, boolean extras) {
+            this.mime = mime;
+            this.w = w;
+            this.h = h;
+            this.extras = extras;
+        }
+
+        @Override
+        public String toString() {
+            return mime + " " + w + "x" + h + (extras ? "" : " without the optional keys");
+        }
+    }
+
+    /**
+     * What to try, in order, until an encoder takes it: some refuse a format with no word of why (a Samsung S20 FE's
+     * HEVC encoder, IllegalArgumentException). The codec chosen first, then the same without the optional keys, then
+     * smaller; then each other codec of {@code usable} the same way, H.264 last (every phone encodes it).
+     */
+    static java.util.List<Plan> ladder(String first, java.util.List<String> usable, int w, int h) {
+        java.util.List<String> codecs = new java.util.ArrayList<>();
+        codecs.add(first);
+        for (String m : usable) if (!codecs.contains(m)) codecs.add(m);
+        int[] small = shrink(w, h, 1280);
+        java.util.List<Plan> out = new java.util.ArrayList<>();
+        for (String m : codecs) {
+            out.add(new Plan(m, w, h, true));
+            out.add(new Plan(m, w, h, false));
+            if (small[0] != w || small[1] != h) out.add(new Plan(m, small[0], small[1], false));
+        }
+        return out;
+    }
+
+    /** A size with the same proportions, the long side at most {@code longSide}, both sides a multiple of 16. */
+    static int[] shrink(int w, int h, int longSide) {
+        double k = Math.min(1.0, longSide / (double) Math.max(w, h));
+        return new int[] {Math.max(16, ((int) (w * k)) / 16 * 16), Math.max(16, ((int) (h * k)) / 16 * 16)};
+    }
+
+    /** What an encoder says it takes, for the log when it refuses a format: sizes, alignment, rates, bit rates, CBR. */
+    static String caps(String name, String mime) {
+        try {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (!info.getName().equals(name)) continue;
+                MediaCodecInfo.CodecCapabilities c = info.getCapabilitiesForType(mime);
+                MediaCodecInfo.VideoCapabilities v = c.getVideoCapabilities();
+                MediaCodecInfo.EncoderCapabilities e = c.getEncoderCapabilities();
+                return "widths " + v.getSupportedWidths() + ", heights " + v.getSupportedHeights() + ", align "
+                        + v.getWidthAlignment() + "x" + v.getHeightAlignment() + ", fps " + v.getSupportedFrameRates()
+                        + ", bit rates " + v.getBitrateRange() + ", CBR "
+                        + e.isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return "no capabilities";
+    }
+
     /** The codecs this phone can send, for {@link #chooseCodec}. */
     static java.util.Set<String> encodable() {
         java.util.Set<String> out = new java.util.HashSet<>();
@@ -252,19 +326,29 @@ final class Sender {
 
     /** As {@link #makeEncoder(String, int, int, int)} with the encoder {@code name}. */
     static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps) throws IOException {
+        return makeEncoder(name, mime, w, h, fps, true);
+    }
+
+    /**
+     * As {@link #makeEncoder(String, String, int, int, int)}; without {@code extras}, only what every encoder takes:
+     * no CBR, no low-latency, priority or parameter-set keys, which some encoders refuse.
+     */
+    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras) throws IOException {
         MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 60);   // an IDR when the receiver asks, not on a timer
-        f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
         f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);   // a still screen still sends something
-        // AV1 encoders refuse the key (configure fails on Android's own): accessUnit puts the sequence header in
-        if (!Av1.MIME.equals(mime)) f.setInteger("prepend-sps-pps-to-idr-frames", 1);
-        if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);
         // AV1: no frames held back for later (hidden reference frames), as "no B-frames" for the others
         if (Build.VERSION.SDK_INT >= 29 && Av1.MIME.equals(mime)) f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
-        if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        if (extras) {
+            f.setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+            // AV1 encoders refuse the key (configure fails on Android's own): accessUnit puts the sequence header in
+            if (!Av1.MIME.equals(mime)) f.setInteger("prepend-sps-pps-to-idr-frames", 1);
+            if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);
+            if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+        }
         MediaCodec e = MediaCodec.createByCodecName(name);
         try {
             e.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
@@ -334,6 +418,8 @@ final class Sender {
         private volatile WifiHold wifi;
         private VirtualDisplay display;
         private MediaCodec encoder;
+        /** The input of {@link #encoder}, where the virtual display draws. */
+        private Surface encoderInput;
         private volatile boolean wantKey;
         private volatile double rtt;
         private volatile int rxLost;
@@ -448,9 +534,15 @@ final class Sender {
             }
             JSONObject welcome = link.hello(Link.helloFrom(context, "mirror"), to.id, Link.pins(context), pairUi());
             this.welcome = welcome;
-            String mime = chooseCodec(welcome, pref, encodable());
-            Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoderFor(mime) + ")");
-            int[] size = chooseSize();
+            java.util.Set<String> encodable = encodable();
+            String chosen = chooseCodec(welcome, pref, encodable);
+            int[] wanted = chooseSize();
+            // The encoder before the start: the receiver is told the codec and size that one took.
+            Plan took = openEncoder(ladder(chosen, usable(welcome, encodable), wanted[0], wanted[1]));
+            String mime = took.mime;
+            int[] size = {took.w, took.h};
+            Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoder.getName() + ") " + size[0] + "x"
+                    + size[1]);
             DisplayMetrics dm = metrics();
             JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
                     .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS));
@@ -468,8 +560,8 @@ final class Sender {
             LanRoute.bind(context, udp, peer);
             wifi = WifiHold.take(context, "luch-send");
             dpi = dm.densityDpi;
-            currentSize = size;
-            Surface input = makeEncoder(mime, size[0], size[1]);
+            currentSize = wanted;   // as the rotation watch measures it, also when an encoder took a smaller size
+            Surface input = encoderInput;
             projection.registerCallback(new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
@@ -539,14 +631,34 @@ final class Sender {
             return new int[] {w, h};
         }
 
-        private Surface makeEncoder(String mime, int w, int h) throws IOException {
-            MediaCodec e = Sender.makeEncoder(mime, w, h, FPS);
-            if (e == null) throw new IOException("no encoder for " + mime);
-            Surface input = e.createInputSurface();
-            e.start();
-            encoder = e;
-            config = null;
-            return input;
+        /**
+         * The first of {@code plans} an encoder takes, started, as the session's {@link #encoder} with its input in
+         * {@link #encoderInput}. Each refusal goes to the log with what the encoder says it takes; when none takes any,
+         * the error lists them all.
+         */
+        private Plan openEncoder(java.util.List<Plan> plans) throws IOException {
+            StringBuilder refused = new StringBuilder();
+            for (Plan p : plans) {
+                String name = encoderFor(p.mime);
+                if (name == null) continue;
+                MediaCodec e = null;
+                try {
+                    e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras);
+                    Surface input = e.createInputSurface();
+                    e.start();
+                    if (refused.length() > 0) Log.w(TAG, "sender encoder took " + p + " after refusing:" + refused);
+                    encoder = e;
+                    encoderInput = input;
+                    config = null;
+                    return p;
+                } catch (RuntimeException | IOException failed) {
+                    if (e != null) e.release();
+                    refused.append("\n  ").append(p).append(" on ").append(name).append(": ").append(failed);
+                    Log.w(TAG, "sender encoder " + name + " refused " + p + ": " + failed + "; it takes "
+                            + caps(name, p.mime));
+                }
+            }
+            throw new IOException("no encoder took any format:" + refused);
         }
 
         /** The phone turned: the picture is made again at the new size, and the receiver is told with a new start. */
@@ -572,7 +684,7 @@ final class Sender {
         }
 
         /** Same session, new size: stop the encoder, say start again with the new size, resize the display onto a new encoder. */
-        private void resize(String mime, int[] size) throws Exception {
+        private int[] resize(String mime, int[] wanted) throws Exception {
             MediaCodec old = encoder;
             if (old != null) {
                 try {
@@ -581,6 +693,10 @@ final class Sender {
                 }
                 old.release();
             }
+            encoder = null;
+            // the same codec (the receiver's session goes on in it), the size an encoder takes
+            Plan took = openEncoder(ladder(mime, java.util.Collections.singletonList(mime), wanted[0], wanted[1]));
+            int[] size = {took.w, took.h};
             readyPort = 0;
             JSONObject again = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
                     .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS));
@@ -591,10 +707,11 @@ final class Sender {
             while (readyPort == 0 && !ended && SystemClock.elapsedRealtime() < until) SystemClock.sleep(20);
             if (readyPort == 0) throw new IOException("the receiver did not answer the new size");
             if (feed != null && audioPort > 0) feed.setPort(audioPort); // the new session has new sockets
-            Surface input = makeEncoder(mime, size[0], size[1]);
             display.resize(size[0], size[1], dpi);
-            display.setSurface(input);
-            currentSize = size;
+            display.setSurface(encoderInput);
+            // the rotation watch compares with the size asked for, not a smaller one an encoder took
+            currentSize = wanted;
+            return size;
         }
 
         /** What the receiver says: pong, keyframe, stats, stop, error; pings are answered by the link. */
@@ -712,9 +829,8 @@ final class Sender {
                 int[] want = pendingSize;
                 if (want != null) {
                     pendingSize = null;
-                    resize(mime, want);
+                    size = resize(mime, want);
                     port = readyPort;
-                    size = want;
                     res = size[0] + "x" + size[1];
                     name = encoder.getName();
                 }
