@@ -293,4 +293,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="look_system">Come il sistema</string>
     <string name="look_dark">Scuro</string>
     <string name="look_light">Chiaro</string>
+    <string name="scan_hint">Inquadra il codice QR di una TV o di un computer</string>
+    <string name="scan_add">Scansiona un codice</string>
+    <string name="scan_denied">Serve la fotocamera per leggere il codice</string>
 </resources>

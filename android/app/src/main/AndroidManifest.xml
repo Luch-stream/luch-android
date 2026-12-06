@@ -15,6 +15,9 @@
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <!-- Sound of this device sent with the picture (Android 10+ playback capture asks for it). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The scanner for a receiver's QR code (ScanActivity); a phone without a camera still runs. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- Lets the always-on service bring up the picture when a sender starts; granted with
@@ -171,6 +174,11 @@
         </activity>
 
         <!-- The phone's photos and videos, each shown on a TV in its own quality and turned from here (CastService). -->
+        <activity
+            android:name=".ScanActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <activity
             android:name=".GalleryActivity"
             android:label="@string/gallery_title"

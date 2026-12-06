@@ -288,4 +288,7 @@
     <string name="look_system">As the system</string>
     <string name="look_dark">Dark</string>
     <string name="look_light">Light</string>
+    <string name="scan_hint">Point at the QR code of a TV or computer</string>
+    <string name="scan_add">Scan a code</string>
+    <string name="scan_denied">The camera is needed to read the code</string>
 </resources>

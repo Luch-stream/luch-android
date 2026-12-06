@@ -28,6 +28,15 @@ public class ReceiverChoiceTest {
     }
 
     @Test
+    public void theTvNamedIsWaitedForNotReplacedByTheOneFoundFirst() {
+        List<Luch.Receiver> first = ReceiverChoice.order(Collections.singletonList(LIVING), null);
+        assertEquals(true, ReceiverChoice.waitFor(first, "b", false));
+        assertEquals(false, ReceiverChoice.waitFor(first, "b", true));
+        assertEquals(false, ReceiverChoice.waitFor(first, "a", false));
+        assertEquals(false, ReceiverChoice.waitFor(first, null, false));
+    }
+
+    @Test
     public void severalAreAskedAboutWithTheLastOneOnTop() {
         List<Luch.Receiver> o = ReceiverChoice.order(Arrays.asList(LIVING, BEDROOM, KITCHEN), "c");
         assertNull(ReceiverChoice.auto(o));
