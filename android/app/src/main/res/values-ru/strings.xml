@@ -292,4 +292,22 @@
     <string name="scan_hint">Наведите на QR-код телевизора или компьютера</string>
     <string name="scan_add">Сканировать код</string>
     <string name="scan_denied">Для чтения кода нужна камера</string>
+    <!-- A show's screen coming up from the background (ScreenOpener). -->
+    <string name="setting_open_shows">Открывать показ самому</string>
+    <string name="setting_open_shows_on">Включено</string>
+    <string name="setting_open_shows_set_up">Настроить</string>
+    <string name="open_shows_title">Чтобы Луч открывал показ сам</string>
+    <string name="open_shows_text">Android даёт приложению в фоне открыть свой экран только с разрешением «Поверх других приложений», а в настройках этого ТВ для него нет страницы. Включите его с компьютера в той же сети (после adb connect с адресом ТВ):\n\n%s</string>
+    <string name="screen_opening_media">Луч: открываю видео от %s…</string>
+    <string name="screen_opening_photo">Луч: открываю фото от %s…</string>
+    <string name="screen_opening_doc">Луч: открываю документ от %s…</string>
+    <string name="screen_opening_open_app">Луч: открываю YouTube для %s…</string>
+    <string name="screen_opening_start">Луч: открываю экран от %s…</string>
+    <string name="screen_opening_audio">Луч: открываю звук от %s…</string>
+    <string name="screen_wait_media">%s показывает видео: откройте Луч</string>
+    <string name="screen_wait_photo">%s показывает фото: откройте Луч</string>
+    <string name="screen_wait_doc">%s показывает документ: откройте Луч</string>
+    <string name="screen_wait_open_app">%s открывает YouTube: откройте Луч</string>
+    <string name="screen_wait_start">%s показывает экран: откройте Луч</string>
+    <string name="screen_wait_audio">%s играет звук: откройте Луч</string>
 </resources>

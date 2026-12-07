@@ -1081,6 +1081,18 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        ScreenOpener.resumed(this);
+    }
+
+    @Override
+    protected void onStop() {
+        ScreenOpener.stopped(this);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
         if (shown == this) shown = null;
         main.removeCallbacksAndMessages(null);

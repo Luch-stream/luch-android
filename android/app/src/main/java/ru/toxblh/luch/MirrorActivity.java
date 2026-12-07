@@ -354,6 +354,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     protected void onResume() {
         super.onResume();
+        ScreenOpener.resumed(this);
         Ui.theme(this, true);
         // The Wi-Fi lock is the session's (MirrorSession, WifiHold): it holds for sound only too.
     }
@@ -377,6 +378,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
      */
     @Override
     protected void onStop() {
+        ScreenOpener.stopped(this);
         Luch.removeListener(panelListener);
         Log.i(LuchService.TAG, "mirror screen stopped, finishing=" + isFinishing());
         InputLink link = link();

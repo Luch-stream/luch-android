@@ -292,4 +292,22 @@
     <string name="scan_hint">Point at the QR code of a TV or computer</string>
     <string name="scan_add">Scan a code</string>
     <string name="scan_denied">The camera is needed to read the code</string>
+    <!-- A show's screen coming up from the background (ScreenOpener). -->
+    <string name="setting_open_shows">Open shows by itself</string>
+    <string name="setting_open_shows_on">On</string>
+    <string name="setting_open_shows_set_up">Set up</string>
+    <string name="open_shows_title">Let Luch open shows by itself</string>
+    <string name="open_shows_text">Android lets an app in the background open its screen only with the “Display over other apps” permission, and this TV has no page for it in its settings. Turn it on from a computer on the same network (after adb connect with the TV\'s address):\n\n%s</string>
+    <string name="screen_opening_media">Luch: opening the video from %s…</string>
+    <string name="screen_opening_photo">Luch: opening photos from %s…</string>
+    <string name="screen_opening_doc">Luch: opening the document from %s…</string>
+    <string name="screen_opening_open_app">Luch: opening YouTube for %s…</string>
+    <string name="screen_opening_start">Luch: opening the screen of %s…</string>
+    <string name="screen_opening_audio">Luch: opening the sound from %s…</string>
+    <string name="screen_wait_media">%s is showing a video: open Luch</string>
+    <string name="screen_wait_photo">%s is showing photos: open Luch</string>
+    <string name="screen_wait_doc">%s is showing a document: open Luch</string>
+    <string name="screen_wait_open_app">%s is opening YouTube: open Luch</string>
+    <string name="screen_wait_start">%s is showing its screen: open Luch</string>
+    <string name="screen_wait_audio">%s is playing sound: open Luch</string>
 </resources>

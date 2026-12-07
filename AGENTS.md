@@ -117,7 +117,14 @@ sides together.
   `MirrorActivity` gives a stopped screen a second to come back before the session counts as closed, and
   `MirrorSession` makes the decoder again on a new surface.
 - Android 14 NSD needs a service name unique on the device, hence `<name> · Luch`.
-- Bringing up the picture from the background needs `appops set ru.toxblh.luch SYSTEM_ALERT_WINDOW allow`.
+- Bringing up a show's screen from the background needs "display over other apps":
+  `appops set <package> SYSTEM_ALERT_WINDOW allow`, with the package of the build installed (`ru.toxblh.luch`, the
+  `-PluchDev` one `ru.toxblh.luch.dev`; `ScreenOpener.adbLine` uses `BuildConfig.APPLICATION_ID`). Every show's
+  screen goes through `ScreenOpener` (`ScreenPlan` decides, JVM-tested): always `startActivity` (a screen left in the
+  background by Home is not on the screen), a black overlay plate just before it (Android 15+ wants a visible overlay
+  window of the app at that moment), a check that the screen came to the front, again each second, then
+  `screen_not_shown` to the sender, toasts, and the show kept a minute for `StatusActivity.onResume` to open. A new
+  show screen calls `ScreenOpener.resumed`/`stopped` in onResume/onStop.
 - Never put real hostnames, IP addresses or user names in screenshots, docs or tests: use `Living room TV`,
   `Linux Laptop`, `192.168.1.x` (the status screen has a demo mode: `--ez demo true`).
 
