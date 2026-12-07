@@ -98,7 +98,9 @@ public class DocActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private ScrollView scroll;
-    private ImageView image;
+    private SharpImage image;
+    /** The page, the pointer and the ink at the panel's resolution, where it has more pixels than the window. */
+    private SharpStill sharp;
     private TextView badge, message;
     /** The presenter's pointer and ink over the page (PROTOCOL.md 4h). */
     private InkView ink;
@@ -118,9 +120,12 @@ public class DocActivity extends Activity {
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(48, 48, 52));
+        sharp = new SharpStill(this, root, Color.rgb(48, 48, 52));
+        root.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        image = new ImageView(this);
+        image = new SharpImage(this);
+        image.sharpIn(sharp);
         image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         scroll.addView(image, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -137,6 +142,13 @@ public class DocActivity extends Activity {
         ink = new InkView(this, out -> InkView.imageFrame(image, ink, out), () -> {
             Doc d = current;
             return d == null ? null : d.control;
+        });
+        ink.sharpIn(sharp);
+        sharp.onScale(() -> {
+            // the page again for the pixels it is drawn on now
+            int p = shown;
+            shown = -1;
+            if (p >= 0) show(p);
         });
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -242,11 +254,17 @@ public class DocActivity extends Activity {
 
     /** The page size in pixels for this screen: the whole page fitted, or the page's width filling the screen. */
     static int[] target(int pageW, int pageH, int screenW, int screenH, boolean byWidth) {
+        return target(pageW, pageH, screenW, screenH, byWidth, 4L * screenW * screenH);
+    }
+
+    /**
+     * The same for a page drawn on a screen of {@code screenW}×{@code screenH} pixels (a 4K panel under 1080p menus
+     * counts its own), no bigger than {@code maxPixels}: a very tall page by its width would not fit in memory.
+     */
+    static int[] target(int pageW, int pageH, int screenW, int screenH, boolean byWidth, long maxPixels) {
         float scale = byWidth ? (float) screenW / pageW : Math.min((float) screenW / pageW, (float) screenH / pageH);
-        // A bitmap no bigger than 4 screens: a very tall page by its width would not fit in memory.
-        long max = 4L * screenW * screenH;
-        if ((long) (pageW * scale) * (long) (pageH * scale) > max) {
-            scale = (float) Math.sqrt((double) max / ((long) pageW * pageH));
+        if ((long) (pageW * scale) * (long) (pageH * scale) > maxPixels) {
+            scale = (float) Math.sqrt((double) maxPixels / ((long) pageW * pageH));
         }
         return new int[]{Math.max(1, Math.round(pageW * scale)), Math.max(1, Math.round(pageH * scale))};
     }
@@ -265,9 +283,13 @@ public class DocActivity extends Activity {
             sw = m.widthPixels;
             sh = m.heightPixels;
         }
+        // On a panel with more pixels than the window (a 4K TV under 1080p menus) the page is rendered for the panel's,
+        // in no more memory than four of the window's screens.
+        float k = sharp.scale();
         Bitmap bmp;
         try (PdfRenderer.Page pg = r.openPage(p)) {
-            int[] size = target(pg.getWidth(), pg.getHeight(), sw, sh, byWidth);
+            int[] size = target(pg.getWidth(), pg.getHeight(), Math.round(sw * k), Math.round(sh * k), byWidth,
+                    4L * sw * sh);
             bmp = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
             bmp.eraseColor(Color.WHITE);
             pg.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);

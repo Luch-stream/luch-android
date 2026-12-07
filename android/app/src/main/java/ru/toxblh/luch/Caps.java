@@ -198,11 +198,8 @@ final class Caps {
      * `current` in the one it is held in now.
      */
     static String output(int physicalWidth, int physicalHeight, float rate, int currentWidth, int currentHeight) {
-        boolean turned = (physicalWidth > physicalHeight) != (currentWidth > currentHeight)
-                && physicalWidth != physicalHeight && currentWidth != currentHeight;
-        int w = turned ? physicalHeight : physicalWidth;
-        int h = turned ? physicalWidth : physicalHeight;
-        return w + "x" + h + "@" + Math.round(rate);
+        int[] m = Sharpness.upright(physicalWidth, physicalHeight, currentWidth, currentHeight);
+        return m[0] + "x" + m[1] + "@" + Math.round(rate);
     }
 
     private static JSONObject display(Context context) throws JSONException {

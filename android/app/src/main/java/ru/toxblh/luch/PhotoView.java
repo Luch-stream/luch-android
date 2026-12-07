@@ -107,6 +107,16 @@ final class PhotoView {
     }
 
     /**
+     * The same for a part {@code w}×{@code h} of the photo, halved again while that part would decode past
+     * {@code maxSide} on a side: a panel with four times the menus' pixels would otherwise ask for a 7680-wide part.
+     */
+    static int sample(double scale, int w, int h, int maxSide) {
+        int s = sample(scale);
+        while (Math.max(w, h) / s > maxSide) s *= 2;
+        return s;
+    }
+
+    /**
      * {@code r} = {l, t, r, b} of the upright photo, in the pixels of the file as stored ({@code rawW}×{@code rawH}),
      * which is turned by {@code rotation} degrees clockwise to stand upright (its EXIF orientation).
      */

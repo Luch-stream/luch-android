@@ -17,7 +17,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -36,7 +35,6 @@ public class PhotoActivity extends Activity {
 
     private final BackGuard backGuard = new BackGuard();
     private static final long MAX_BYTES = 80L * 1024 * 1024;
-    private static final int MAX_SIDE = 4096;
     private static PhotoActivity instance;
 
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -44,6 +42,8 @@ public class PhotoActivity extends Activity {
     private ZoomImage.Base image;
     /** The photo up, zoomed into from the remote or the sender (photo_view, PROTOCOL.md 4a). */
     private ZoomImage zoom;
+    /** The photo, the pointer and the ink at the panel's resolution, where it has more pixels than the window. */
+    private SharpStill sharp;
     private TextView badge, message;
     /** In the corner while the photo turned to is fetched and opened: the old one stays up meanwhile. */
     private android.widget.LinearLayout loading;
@@ -94,9 +94,13 @@ public class PhotoActivity extends Activity {
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        sharp = new SharpStill(this, root, Color.BLACK);
+        root.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         image = new ZoomImage.Base(this);
+        image.sharpIn(sharp);
         root.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ImageView detail = new ImageView(this);
+        SharpImage detail = new SharpImage(this);
+        detail.sharpIn(sharp);
         root.addView(detail, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         zoom = new ZoomImage(image, detail);
         badge = Ui.text(this, "", 16, Ui.TEXT, false);
@@ -132,6 +136,8 @@ public class PhotoActivity extends Activity {
             PhotoSession s = PhotoSession.current;
             return s == null ? null : s.control;
         });
+        ink.sharpIn(sharp);
+        sharp.onScale(() -> zoom.density(sharp.scale()));
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         // Android 15+ lays every window out under the system bars: a show takes the whole screen, the bars hidden (a
@@ -311,6 +317,8 @@ public class PhotoActivity extends Activity {
         }
         final PhotoSession.Item item = s.items.get(index);
         final File original = cached(item);
+        final float scale = sharp.scale();
+        zoom.density(scale);
         zoom.picture(new ZoomImage.Original() {
             @Override
             public InputStream open() throws java.io.IOException {
@@ -326,7 +334,7 @@ public class PhotoActivity extends Activity {
             Bitmap bmp = null;
             String why = null;
             try {
-                bmp = fetch(item, percent -> main.post(() -> {
+                bmp = fetch(item, scale, percent -> main.post(() -> {
                     if (wanted != index) return;
                     loadingText.setText(percent < 0 ? getString(R.string.photo_opening)
                             : getString(R.string.photo_loading) + " · " + percent + "%");
@@ -353,7 +361,7 @@ public class PhotoActivity extends Activity {
             // photo they want would wait behind it
             if (wanted == index && index + 1 < s.items.size()) {
                 try {
-                    fetch(s.items.get(index + 1), null);
+                    fetch(s.items.get(index + 1), scale, null);
                 } catch (Exception ignored) {
                 }
             }
@@ -424,8 +432,11 @@ public class PhotoActivity extends Activity {
         return sb.length() == 0 ? null : sb.toString();
     }
 
-    /** Downloads one item (kept in the cache for the next look), decodes it no larger than the screen can use, and turns it upright. */
-    private Bitmap fetch(PhotoSession.Item item, Progress progress) throws Exception {
+    /**
+     * Downloads one item (kept in the cache for the next look), decodes it no larger than the screen can use (drawn
+     * {@code scale} times the window's pixels, {@link SharpStill}), and turns it upright.
+     */
+    private Bitmap fetch(PhotoSession.Item item, float scale, Progress progress) throws Exception {
         File file = cached(item);
         File dir = file.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
@@ -441,7 +452,8 @@ public class PhotoActivity extends Activity {
         BitmapFactory.decodeFile(file.getPath(), o);
         if (o.outWidth <= 0) throw new java.io.IOException("not an image");
         final int fullW = o.outWidth, fullH = o.outHeight;
-        int want = Math.min(MAX_SIDE, Math.max(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels) * 3 / 2);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int want = Sharpness.photoSide(Math.max(dm.widthPixels, dm.heightPixels), scale);
         // Also no more than a sixth of the app's heap: the photo up, the one fading out and the neighbour being decoded
         // are held at once, and a TV's heap can be small (a 12 MP photo is 48 MB whole).
         long budget = Runtime.getRuntime().maxMemory() / 6;

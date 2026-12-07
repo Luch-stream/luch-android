@@ -79,6 +79,12 @@ sides together.
     image_types; `ImageProbe` decodes a HEIC and an AVIF sample on the receiver), `PhotoTurns` (which photo is up when the phone's and the remote's
     turns cross) and `GalleryFollow` (when the full screen view follows the TV). `GalleryCastTest` runs a show
     against this device's own receiver over loopback (the original byte for byte, the video at its size).
+  - Still screens at the panel's resolution: a TV may draw its menus at 1920x1080 on a 3840x2160 panel, and the
+    app's window then has only the menus' pixels. `PhotoActivity` and `DocActivity` draw the picture, the pointer and
+    the ink (`SharpImage`, `InkView`: `SharpStill.Layer`) into `SharpStill`, a SurfaceView whose buffer has the
+    panel's pixels, as a video does; the badge, the loading corner and a blank screen stay in the window over it.
+    `Sharpness` (JVM test) decides the size: the window's on Android before 8, on a low-RAM device, where the GPU's
+    textures are smaller, and where the mode has no more pixels. The mirror's and the video's ink stay in the window.
   - Two faces: `DeviceClass` (TV, phone, tablet; JVM test) decides. A TV gets `StatusActivity`'s receiver-first
     screen for the remote (`tvTop`, the panel on the right scrolling alone); a phone or tablet its home of three
     pages under a bar or rail (`phoneShell`: TVs, Gallery, Settings; the receiver is in Settings). Each TV on the TVs
