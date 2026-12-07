@@ -55,8 +55,17 @@ final class MediaCast {
     static void open(Context context, MirrorSession.Control control, String sender, JSONObject msg)
             throws MediaLink.BadLink, NoSource {
         int[] screen = screen(context);
-        List<JSONObject> choices = MediaLink.choices(msg.optJSONArray("src"), Luch.decoders(), screen[0], screen[1]);
-        if (choices.isEmpty()) throw new NoSource();
+        PlayCaps caps = PlayProbe.caps(context);
+        JSONArray sources = msg.optJSONArray("src");
+        List<JSONObject> choices = MediaLink.choices(sources, caps, screen[0], screen[1]);
+        if (choices.isEmpty()) {
+            JSONObject why = MediaLink.refusal(sources, caps, screen[0], screen[1]);
+            if (why != null) {
+                PlayProbe.cannotDecode(context, why.optString("codec"), why.optInt("w"), why.optInt("h"),
+                        why.optDouble("fps", 0), "src");
+            }
+            throw new NoSource(why);
+        }
         boolean direct = !"sender".equals(msg.optString("via", "direct"));
         JSONObject src = choices.get(0);
         MediaLink.check(src.optString("url"), sender, direct, MediaLink.SYSTEM_DNS);
@@ -96,8 +105,12 @@ final class MediaCast {
     }
 
     static final class NoSource extends Exception {
-        NoSource() {
-            super("no source this receiver can play");
+        /** When the TV's decoders are why: {"detail":"this TV cannot decode VP9 2160p","codec":..,"w":..,"h":..}. */
+        final JSONObject cannotDecode;
+
+        NoSource(JSONObject cannotDecode) {
+            super(cannotDecode != null ? cannotDecode.optString("detail") : "no source this receiver can play");
+            this.cannotDecode = cannotDecode;
         }
     }
 

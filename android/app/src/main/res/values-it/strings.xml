@@ -102,6 +102,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="now_playing_sound">Audio dal computer</string>
     <string name="media_loading">Caricamento…</string>
     <string name="media_failed">Impossibile riprodurre questo video</string>
+    <string name="media_cannot_decode">Questo TV non può riprodurre video %1$s</string>
     <string name="media_paused">In pausa</string>
     <string name="media_previous">Precedente</string>
     <string name="media_play_pause">Riproduci o metti in pausa</string>

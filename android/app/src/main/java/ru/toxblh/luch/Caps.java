@@ -58,7 +58,9 @@ final class Caps {
         try {
             out.put("video", video());
             out.put("audio", soundFormats(decoderTypes(), pcmFirst(context)));
-            out.put("audio_red", true);   // redundant copies of sound frames are read (PROTOCOL.md 4, AudioRed)
+            out.put("audio_red", true);
+            // What cast media plays here, per codec: sizes, rates, profiles, HDR (PROTOCOL.md 5, hw.play).
+            out.put("play", PlayProbe.caps(context).toJson());   // redundant copies of sound frames are read (PROTOCOL.md 4, AudioRed)
             out.put("display", display(context));
             out.put("device", DeviceState.snapshot(context));
         } catch (JSONException ignored) {

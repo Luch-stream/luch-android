@@ -42,9 +42,14 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
+import androidx.media3.exoplayer.DecoderCounters;
+import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.Renderer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -114,9 +119,24 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private static final long BAR_MS = 8000;
     private final Runnable closeBar = this::closeBar;
 
+    /** Why the last cast failed when it was the TV's decoders (PROTOCOL.md 4b, media_state "why"), else null. */
+    private JSONObject cannotDecode;
+    /** What the playback really does (decoder, size, drops), set against the criteria (PlayCaps); null before. */
+    private PlayFacts facts;
+    /** The decoder's counters and the time played when {@link #facts} began: a size of an HLS stream is one facts. */
+    private int renderedAtStart, droppedAtStart;
+    private long playedAtStart;
+    /** Time played in this player, and since when it plays (elapsed realtime), or -1. */
+    private long played, playingSince = -1;
+    private String decoderName;
+    private Format videoFormat;
+    private long decoderInitMs = -1;
+    private boolean factsLogged;
+
     private final Runnable reporter = new Runnable() {
         @Override
         public void run() {
+            updateFacts();
             if ("playing".equals(state)) report(null);
             main.postDelayed(this, REPORT_MS);
         }
@@ -235,6 +255,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         releasePlayer();
         quality = null;
         subAfterSwitch = null;
+        cannotDecode = null;
         ended = false;
         rate = m.rate;
         wantPlaying = !m.paused;
@@ -270,15 +291,23 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             if (agent != null) http.setUserAgent(agent);
             http.setDefaultRequestProperties(headers);
             // FFmpeg's sound decoders first where the build has them (DTS, TrueHD, AC-3 on a TV without the licence);
-            // the picture always from the TV's own decoders: the library's software video decoder would be found as
-            // well, and a TV's CPU cannot decode a film.
+            // the picture always from the TV's own decoders (MediaCodec, hardware first, then Android's software
+            // ones when they can): the library's FFmpeg video decoder would be found as well, and a TV's CPU cannot
+            // decode a film with it. The renderer holds formats to this TV's criteria (CappedVideoRenderer).
+            PlayCaps caps = PlayProbe.caps(this);
             DefaultRenderersFactory renderers = new DefaultRenderersFactory(this) {
                 @Override
                 protected void buildVideoRenderers(Context context, int mode, MediaCodecSelector selector,
                         boolean fallback, Handler handler, VideoRendererEventListener listener, long joining,
                         ArrayList<Renderer> out) {
-                    super.buildVideoRenderers(context, EXTENSION_RENDERER_MODE_OFF, selector, fallback, handler,
-                            listener, joining, out);
+                    out.add(new CappedVideoRenderer(new MediaCodecVideoRenderer.Builder(context)
+                            .setCodecAdapterFactory(getCodecAdapterFactory())
+                            .setMediaCodecSelector(selector)
+                            .setAllowedJoiningTimeMs(joining)
+                            .setEnableDecoderFallback(fallback)
+                            .setEventHandler(handler)
+                            .setEventListener(listener)
+                            .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY), caps));
                 }
             }
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -288,6 +317,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                     .build();
             player = p;
             p.addListener(this);
+            p.addAnalyticsListener(analytics);
             p.setVideoSurfaceHolder(surface.getHolder());
             // The sender's subtitles start switched off, as a file's own do.
             p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon()
@@ -364,6 +394,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     @Override
     public void onPlayerError(PlaybackException e) {
+        if (beyondTheDecoders(e)) return;
         // A refused piece says which host and what status (the whole link may carry a token, so not the link).
         Throwable c = e.getCause();
         JSONObject details = new JSONObject();
@@ -422,6 +453,122 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         } else {
             report(null);
         }
+    }
+
+    /**
+     * A video the TV's decoders cannot play (LUCH-2S: VP9 2160p on a TV whose decoders stop at 1080p): not Luch's
+     * fault, so no report. The person and the sender are told what it is ("this TV cannot decode VP9 2160p"), and
+     * it is counted (PlayProbe.cannotDecode). A decoder that said it could and failed is still a report.
+     */
+    private boolean beyondTheDecoders(PlaybackException e) {
+        if (!(e instanceof ExoPlaybackException)) return false;
+        ExoPlaybackException x = (ExoPlaybackException) e;
+        Format f = x.rendererFormat;
+        if (x.type != ExoPlaybackException.TYPE_RENDERER || f == null || !MimeTypes.isVideo(f.sampleMimeType)) {
+            return false;
+        }
+        PlayCaps.Level level = PlayProbe.caps(this).fit(f.sampleMimeType, f.width, f.height, f.frameRate).level;
+        if (!PlayCaps.cannotDecode(e.getErrorCodeName(), x.rendererFormatSupport == C.FORMAT_HANDLED, level)) {
+            return false;
+        }
+        String mime = f.sampleMimeType;
+        Log.i(LuchService.TAG, "media: " + e.getErrorCodeName() + ", format beyond the decoders: " + f
+                + (e.getCause() == null ? "" : " (" + e.getCause() + ")"));
+        PlayProbe.cannotDecode(this, mime, f.width, f.height, f.frameRate, "player");
+        try {
+            JSONObject format = new JSONObject().put("codec", mime);
+            if (f.width > 0) format.put("w", f.width).put("h", f.height);
+            if (f.frameRate > 0) format.put("fps", (double) f.frameRate);
+            cannotDecode = format;
+        } catch (JSONException ignored) {
+        }
+        message.setText(getString(R.string.media_cannot_decode, PlayCaps.describe(mime, f.width, f.height, f.frameRate)));
+        lastBy = "receiver";
+        state = "error";
+        report(PlayCaps.cannotDecodeDetail(mime, f.width, f.height, f.frameRate));
+        closeSoon("error", 5000);
+        return true;
+    }
+
+    // ---- what the playback really does (PlayFacts) ------------------------------------------------------------
+
+    private final AnalyticsListener analytics = new AnalyticsListener() {
+        // Called on the main thread. A new format comes before the decoder made for it: the facts begin once the
+        // decoder is there, or at once when the one there goes on with it (another size of a stream).
+        @Override
+        public void onVideoDecoderInitialized(EventTime t, String name, long initializedMs, long initMs) {
+            decoderName = name;
+            decoderInitMs = initMs;
+            startFacts(videoFormat);
+        }
+
+        @Override
+        public void onVideoInputFormatChanged(EventTime t, Format format, DecoderReuseEvaluation reuse) {
+            videoFormat = format;
+            if (reuse != null && reuse.result != DecoderReuseEvaluation.REUSE_RESULT_NO) startFacts(format);
+        }
+
+        @Override
+        public void onIsPlayingChanged(EventTime t, boolean playing) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (playing && playingSince < 0) playingSince = now;
+            if (!playing && playingSince >= 0) {
+                played += now - playingSince;
+                playingSince = -1;
+            }
+        }
+    };
+
+    private long playedMs() {
+        return played + (playingSince >= 0 ? android.os.SystemClock.elapsedRealtime() - playingSince : 0);
+    }
+
+    private void startFacts(Format format) {
+        ExoPlayer p = player;
+        if (p == null || format == null || !MimeTypes.isVideo(format.sampleMimeType) || decoderName == null) return;
+        PlayFacts old = facts;
+        if (old != null && old.w == format.width && old.h == format.height && old.decoder.equals(decoderName)) return;
+        finishFacts();
+        DecoderCounters c = p.getVideoDecoderCounters();
+        if (c != null) c.ensureUpdated();
+        renderedAtStart = c == null ? 0 : c.renderedOutputBufferCount;
+        droppedAtStart = c == null ? 0 : c.droppedBufferCount;
+        playedAtStart = playedMs();
+        facts = new PlayFacts(format.sampleMimeType, decoderName, PlayProbe.hardware(this, decoderName),
+                format.width, format.height, format.frameRate);
+        facts.initMs = decoderInitMs;
+        factsLogged = false;
+        PlayCaps.Fit fit = PlayProbe.caps(this).fit(format.sampleMimeType, format.width, format.height, format.frameRate);
+        Log.i(LuchService.TAG, "media: decoder " + decoderName + " for " + PlayCaps.describe(format.sampleMimeType,
+                format.width, format.height, format.frameRate) + (format.frameRate > 0 ? " at " + format.frameRate
+                + " fps" : "") + ", init " + decoderInitMs + " ms; criteria: "
+                + fit.level.name().toLowerCase(Locale.ROOT) + (fit.decoder == null ? "" : " by " + fit.decoder));
+        PlayProbe.now(facts);
+    }
+
+    /** The decoder's counters into the facts; once 10 s have played, a line in the log. */
+    private void updateFacts() {
+        ExoPlayer p = player;
+        PlayFacts f = facts;
+        if (p == null || f == null) return;
+        DecoderCounters c = p.getVideoDecoderCounters();
+        if (c == null) return;
+        c.ensureUpdated();
+        f.update(playedMs() - playedAtStart, c.renderedOutputBufferCount - renderedAtStart,
+                c.droppedBufferCount - droppedAtStart);
+        PlayProbe.now(f);
+        if (!factsLogged && f.playedMs >= 10_000) {
+            factsLogged = true;
+            Log.i(LuchService.TAG, "media: playing " + f.line());
+        }
+    }
+
+    /** The facts so far are set against the criteria (and may change them for next time). */
+    private void finishFacts() {
+        updateFacts();
+        PlayFacts f = facts;
+        facts = null;
+        if (f != null) PlayProbe.finished(this, f);
     }
 
     private void fail(String detail) {
@@ -649,6 +796,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         s.put("sel", new JSONObject().put("audio", selAudio == null ? JSONObject.NULL : selAudio)
                 .put("sub", selSub == null ? JSONObject.NULL : selSub));
         if (detail != null) s.put("detail", detail);
+        if (cannotDecode != null && "error".equals(state)) s.put("why", "cannot_decode").put("format", cannotDecode);
         return s;
     }
 
@@ -1071,6 +1219,12 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     }
 
     private void releasePlayer() {
+        finishFacts();
+        played = 0;
+        playingSince = -1;
+        decoderName = null;
+        videoFormat = null;
+        decoderInitMs = -1;
         ExoPlayer p = player;
         player = null;
         prepared = false;

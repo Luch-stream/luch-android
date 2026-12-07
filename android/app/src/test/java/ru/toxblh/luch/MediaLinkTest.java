@@ -183,4 +183,47 @@ public class MediaLinkTest {
         assertEquals(7_000, t);
         assertEquals(9_500, MediaLink.played(t, 20_000, 22_500, true));
     }
+
+    @Test
+    public void theCriteriaPickASizeTheDecodersCanPlay() throws Exception {
+        // SLG-W09 (LUCH-2S): VP9 in hardware to 1080p, Android's software VP9 to 2048x2048.
+        PlayCaps tv = PlayCaps.of(PlayCapsTest.slg(), new PlayCaps.Learned("fp"));
+        JSONArray s = new JSONArray()
+                .put(src("vp9-4k", "video/webm", 3840, 2160, "vp9"))
+                .put(src("vp9-1080", "video/webm", 1920, 1080, "vp09.00.40.08"));
+        List<JSONObject> c = MediaLink.choices(s, tv, 3840, 2160);
+        assertEquals(1, c.size());
+        assertEquals("vp9-1080", c.get(0).optString("url"));
+        assertNull(MediaLink.refusal(s, tv, 3840, 2160));
+
+        JSONArray only4k = new JSONArray().put(src("vp9-4k", "video/webm", 3840, 2160, "vp9"));
+        assertTrue(MediaLink.choices(only4k, tv, 3840, 2160).isEmpty());
+        JSONObject why = MediaLink.refusal(only4k, tv, 3840, 2160);
+        assertEquals("this TV cannot decode VP9 2160p", why.getString("detail"));
+        assertEquals("video/x-vnd.on2.vp9", why.getString("codec"));
+        assertEquals(3840, why.getInt("w"));
+        assertEquals(2160, why.getInt("h"));
+
+        // A source that says neither codec nor size is the player's to find out.
+        JSONArray bare = new JSONArray().put(new JSONObject().put("url", "x").put("mime", "video/webm"));
+        assertEquals("x", MediaLink.choices(bare, tv, 3840, 2160).get(0).optString("url"));
+        // The source's own rate counts: VP9 1080p at 120 is beyond the hardware's 60.
+        JSONArray fast = new JSONArray().put(src("vp9-120", "video/webm", 1920, 1080, "vp9").put("fps", 120));
+        assertTrue(MediaLink.choices(fast, tv, 3840, 2160).isEmpty());
+    }
+
+    @Test
+    public void aSizeThatDroppedFramesHereComesAfterOnesThatDoNot() throws Exception {
+        List<PlayCaps.Decoder> d = java.util.Collections.singletonList(
+                new PlayCapsTest.Fake("hw.hevc", "video/hevc", true, 3840, 2160, 60));
+        PlayCaps.Learned l = new PlayCaps.Learned("fp");
+        l.learn("video/hevc", "hw.hevc", 3840, 2160, 30, PlayFacts.Outcome.DROPS);
+        PlayCaps tv = PlayCaps.of(d, l);
+        JSONArray s = new JSONArray()
+                .put(src("4k", "video/mp4", 3840, 2160, "hevc"))
+                .put(src("1080", "video/mp4", 1920, 1080, "hevc"));
+        List<JSONObject> c = MediaLink.choices(s, tv, 3840, 2160);
+        assertEquals("1080", c.get(0).optString("url"));
+        assertEquals("4k", c.get(1).optString("url"));   // still in the quality menu
+    }
 }

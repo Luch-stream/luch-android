@@ -35,6 +35,13 @@ sides together.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
     port and known there as its Bluetooth device), `DirectGroup` (the Wi-Fi Direct group), `Direct` (the answers,
     names and passphrases, the group's lifetime, who is asked; plain Java with a JVM test).
+  - What cast media plays here (PROTOCOL.md 5, `hw.play`): `PlayCaps` (per codec the largest size at each rate,
+    from performance points, measured rates or declared limits, hardware first and software as the fallback;
+    `Learned` takes back a size and rate that dropped frames, per firmware), `PlayFacts` (what a playback really did:
+    decoder, format, init time, frames dropped; when that lowers or raises the criteria), both plain Java with JVM
+    tests; `PlayProbe` reads MediaCodecList into them, keeps what was learned and counts formats beyond the decoders
+    (a metric, never a report); `CappedVideoRenderer` holds the player's tracks to the criteria. `MediaLink.choices`
+    picks a source by them; a format beyond the decoders is `"why":"cannot_decode"` to the sender (4b).
   - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome. `Av1`: AV1
     temporal units (PROTOCOL.md 4, video): the sender's key frames with the sequence header, what the decoder is
     given (no temporal delimiter, the last sequence header for a decoder made again); plain Java with a JVM test.
