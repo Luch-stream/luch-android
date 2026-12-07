@@ -383,7 +383,10 @@ final class MirrorSession {
         }
         MirrorSession old = current;
         if (old != null) {
-            old.replaced = true;   // the sender went on with another size: the screen stays up for the new session
+            // A later start on the same connection: the sender changed its codec or size (PROTOCOL.md 4, a later
+            // start). The new session has its own decoder; the screen stays up for it.
+            if (old.control == control) Log.i(LuchService.TAG, againLine(started(lastStart), msg));
+            old.replaced = true;
             old.end(null);
         }
         s.videoSocket = openSocket();
@@ -408,6 +411,25 @@ final class MirrorSession {
         if (s.audioOnly) NowPlayingActivity.show(context);
         else showScreen(context);
         return new int[]{s.videoSocket.getLocalPort(), s.audioSocket.getLocalPort()};
+    }
+
+    /** The line a later start of the same session leaves in the log: the old and new codec and size. */
+    static String againLine(JSONObject was, JSONObject now) {
+        return "start again in this session: " + picture(was) + " -> " + picture(now) + "; decoder reopened";
+    }
+
+    private static String picture(JSONObject start) {
+        JSONObject v = start == null ? null : start.optJSONObject("video");
+        if (v == null) return "no picture";
+        return v.optString("codec", "video/avc") + " " + v.optInt("width", 1920) + "x" + v.optInt("height", 1080);
+    }
+
+    private static JSONObject started(String start) {
+        try {
+            return start == null ? null : new JSONObject(start);
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 
     /** A UDP socket with as large a receive buffer as the system gives (Moonlight asks for 2048 × 1400 bytes). */
