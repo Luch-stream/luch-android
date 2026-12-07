@@ -274,7 +274,9 @@ on top, or the screen staying off; on Android 8+ the session first goes on witho
 moment while the TV wakes up, so a stopped screen gets a second to come back before the session counts as closed,
 and the receiver asks for a `keyframe` for the new surface. If the system will not open the screen at all (for 5 s
 after Home on older Android, or without the "display over other apps" permission), the receiver asks again each
-second and after 8 s ends the session with `screen_not_shown`.
+second and after 8 s ends the session with `screen_not_shown` (a minute when the notification to tap is up). Sound
+only (4d) asks for its "now playing" screen the same way, but its sound plays without it, so it is not ended: the
+asking stops. See "When the screen does not come up" below.
 
 **Audio modes.** No `audio`: picture only, the lowest latency. `audio` without `sync`: the sound plays as soon as
 its jitter allows (the playout, below), `audio_after_video_ms` (stats) after the picture. `"sync":true`: the receiver holds each picture back by
@@ -436,7 +438,29 @@ another of its connections gets `{"t":"stop","by":"receiver","reason":"replaced"
 the TV asks its person (the card of section 3a, with its own question); Allow ends what is shown, with that stop to
 its sender, and lets the new one in; Deny, Back or no answer is `{"t":"error","code":"busy","for":"<t>"}`. The TV asks
 one thing at a time: while a pairing (3a) or another question is up the request is `busy` at once, with nothing shown,
-and a question goes away when its sender disconnects.
+and a question goes away when its sender disconnects. A show that waits because its screen did not come up (below)
+is on nobody's screen: nobody is asked, the new show takes its place and its sender gets the `replaced` stop.
+
+**When the screen does not come up.** A receiver in the background may not be allowed to bring its screen up (Android
+10+ without the "display over other apps" permission; up to 5 s after Home on older Android). A receiver answers
+`photo_ready`, `media_ready` and `app_opened` only once its screen is up (`doc_ready` once the file is in, as
+always), and starts the screen again each second. Still not up after about 5 s:
+
+```
+receiver → {"t":"error","code":"screen_not_shown","for":"photo"|"media"|"doc"|"open_app"}
+```
+
+The show is not over: the TV says on its screen who shows what and to open Luch, and the show waits there for a
+minute. Opened then, the screen comes up and the ready follows late, as if it had just come. Nobody opens it:
+`{"t":"stop","by":"receiver","reason":"screen_not_shown"}` (none for `open_app`, which has nothing to stop). A sender
+says it to its person at the error, in words: the TV did not open the player, open Luch on the TV, or let Luch open
+it by itself: Luch's settings on the TV, "Open shows by itself", which shows the way for that TV (Android's page, or
+`adb shell appops set <package> SYSTEM_ALERT_WINDOW allow` with the package of that build: `ru.toxblh.luch`,
+`ru.toxblh.luch.dev` for a development one). It keeps the show going on its side (its files served, its commands
+queued) until the stop, a late ready or the person cancels. Mirroring answered `ready` with its ports already: it
+ends with that stop reason, as above (sound only goes on). An older receiver answers the ready at once and never says
+this: a sender that hears nothing more (no `media_state` within about 10 s of `media_ready`) may tell its person the
+same.
 
 ## 4a. Photos
 
@@ -445,7 +469,7 @@ A sender shows pictures full screen, one at a time, in a list the person can go 
 
 ```
 sender   → {"t":"photo","index":0,"items":[{"url":"http://<sender>:<port>/<token>/0","mime":"image/jpeg","name":"IMG_1.jpg"}, ...]}
-receiver → {"t":"photo_ready"}            or {"t":"error","code":"photo_failed"|"busy","detail":"..."}
+receiver → {"t":"photo_ready"}            or {"t":"error","code":"photo_failed"|"busy"|"screen_not_shown","detail":"..."}
 either   → {"t":"photo_index","index":n}  the receiver after every turn, the sender to turn to another photo
 either   → {"t":"photo_view","index":n,"zoom":z,"cx":x,"cy":y}   how far into photo n the TV looks
 either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back" when the person leaves
@@ -490,14 +514,14 @@ sender   → {"t":"media","via":"direct"|"sender",
             "headers":{"Referer":"...","User-Agent":"...","Cookie":"..."},
             "title":"...","poster":"<url>","start":12.5,"rate":1.0,"paused":false,
             "subs":[{"id":"s1","url":"...","mime":"text/vtt"|"application/x-subrip","lang":"en","label":"English"}]}
-receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link","for":"media","detail":"..."}
+receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link"|"screen_not_shown","for":"media","detail":"..."}
 receiver → {"t":"media_state","state":"loading"|"playing"|"paused"|"ended"|"error","pos":12.5,"dur":3600.0,
             "rate":1.0,"live":false,"w":3840,"h":2160,"by":"receiver"|"sender",
             "tracks":{"audio":[{"id":"a0","lang":"en","label":"..."}],"sub":[{"id":"s1","lang":"en","label":"English"}]},
             "sel":{"audio":"a0","sub":null},"detail":"<on error>"}
 sender   → {"t":"media_cmd","do":"play"|"pause"|"toggle"|"seek"|"skip"|"rate"|"audio"|"sub"|"state",
             "pos":<s, seek>,"by":<s, skip, may be negative>,"rate":<rate>,"id":<track id, audio/sub; null = subtitles off>}
-either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back"|"ended" when it ends by itself
+either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back"|"ended"|"screen_not_shown" when it ends by itself
 ```
 
 - **What is played.** `welcome` lists the MIME types `media` plays in `media_types`; a receiver that plays DASH lists
@@ -577,7 +601,7 @@ its stream from a browser. The receiver lists the apps it knows and has in `welc
 
 ```
 sender   → {"t":"open_app","app":"youtube","id":"<video id>","start":<s>}
-receiver → {"t":"app_opened","app":"youtube"}   or {"t":"error","code":"no_app","for":"open_app"}
+receiver → {"t":"app_opened","app":"youtube"}   or {"t":"error","code":"no_app"|"bad_id"|"screen_not_shown","for":"open_app"}
 ```
 
 `youtube`: `id` is the video id (`v=` of a watch link, the path of a youtu.be link). The app then plays on its own,
@@ -587,7 +611,7 @@ outside Luch: there is no `media_state` for it.
 
 ```
 sender   → {"t":"doc","url":"<sender link>","mime":"application/pdf","name":"...","page":0}
-receiver → {"t":"doc_ready","pages":N}    or {"t":"error","code":"doc_failed"|"busy","for":"doc","detail":"..."}
+receiver → {"t":"doc_ready","pages":N}    or {"t":"error","code":"doc_failed"|"busy"|"screen_not_shown","for":"doc","detail":"..."}
 either   → {"t":"doc_page","page":n}      the receiver after every turn of a page, the sender to turn one
 either   → {"t":"stop"}
 ```
