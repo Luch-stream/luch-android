@@ -193,6 +193,18 @@ final class Caps {
         return smallestWidthDp >= 600 ? "tablet" : "phone";
     }
 
+    /**
+     * The physical mode as "WxH@Hz", turned the way `current` stands: a mode is in the screen's natural orientation,
+     * `current` in the one it is held in now.
+     */
+    static String output(int physicalWidth, int physicalHeight, float rate, int currentWidth, int currentHeight) {
+        boolean turned = (physicalWidth > physicalHeight) != (currentWidth > currentHeight)
+                && physicalWidth != physicalHeight && currentWidth != currentHeight;
+        int w = turned ? physicalHeight : physicalWidth;
+        int h = turned ? physicalWidth : physicalHeight;
+        return w + "x" + h + "@" + Math.round(rate);
+    }
+
     private static JSONObject display(Context context) throws JSONException {
         JSONObject out = new JSONObject();
         Display d = Compat.service(context, DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
@@ -214,6 +226,12 @@ final class Caps {
         d.getRealSize(size); // Already includes rotation, including on Android 5.
         int rotation = d.getRotation();
         out.put("current", size.x + "x" + size.y + "@" + Math.round(d.getRefreshRate()));
+        if (Build.VERSION.SDK_INT >= 23) {
+            // What the screen really shows: a TV may draw its menus at 1920x1080 and scale them up to a 3840x2160
+            // panel, where a video plane (our SurfaceView) still gets every pixel.
+            Display.Mode m = d.getMode();
+            out.put("output", output(m.getPhysicalWidth(), m.getPhysicalHeight(), m.getRefreshRate(), size.x, size.y));
+        }
         out.put("rotation", rotation * 90);
         // Pixels per Android dp at that size (2.4375 on a Pixel drawing at 1080x2404): a sender that draws a desktop
         // for a phone makes it this many times smaller in points, so it reads at the size of the phone's own apps.

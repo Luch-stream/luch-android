@@ -256,12 +256,12 @@ receiver → {"t":"stats","decode_ms":..,"host_ms":..,"fps":..,"lost":..,"droppe
            may also carry "battery" (percent), "charging", "thermal"
            ("none|light|moderate|severe|critical|emergency|shutdown"), "power_save", "interactive"
 sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH"}
-receiver → {"t":"display","current":"WxH@Hz","rotation":deg} how the picture's screen stands now: once it is up, and
-                                                             again whenever a phone turned it the other way
+receiver → {"t":"display","current":"WxH@Hz","output":"WxH@Hz","rotation":deg} how the picture's screen stands now: once it is up, and
+                                                                               again whenever a phone turned it the other way
 ```
 
 **Turning.** On a phone or tablet the picture's screen turns with the device (as the person's auto-rotate allows); a
-TV's never does. `display` gives the screen's size the way it stands (`current`, as in the welcome's, section 5) once
+TV's never does. `display` gives the screen's size the way it stands (`current` and `output`, as in the welcome's, section 5) once
 the picture is up and again each time it turns between on its side and upright. A sender that draws a screen of the
 receiver's own (a virtual screen at the receiver's mode) makes it again the same way up, with a new `start` on the same
 connection, once the turning has settled; a sender that shows its own screen as it is need do nothing, the receiver
@@ -1006,6 +1006,11 @@ the card or used for discovery.
   `display` also carries `current` (rotated WxH@Hz), `rotation` (degrees), `refresh` (Hz), `type` (tv/tablet/phone)
   and `density` (pixels per Android dp at `current`, 2.4375 on a phone drawing at 1080x2404): a sender that draws a
   desktop for a phone or tablet makes it that many times smaller in points, the size of the phone's own apps.
+  `output` (WxH@Hz, turned like `current`; Android 6+) is the mode the screen really runs at. Many TVs draw their
+  menus at 1920x1080 and scale them up to a 3840x2160 panel: `current` is then `1920x1080@60` and `output`
+  `3840x2160@60`. The picture is a video plane, not the menus, so it is shown at `output`: a sender may encode at
+  `output` when the receiver's decoder takes that size at the rate (`2160p60`, `2160p30`). Without `output` (older
+  receivers) `current` is the size to aim at.
 
 - `bench`: measured, or `null` until done. Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`): decode
   latency at 1920x1080, 60 fps, low-latency configuration, queueInputBuffer → output. `prefer`: the MIME type to
