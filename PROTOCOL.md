@@ -285,8 +285,9 @@ size (another encoder of the same codec, e.g. a hardware H.264 that broke, then 
 first frame is an IDR with its parameter sets, which the receiver's decoder takes as it is.
 
 Both sides say so in their logs, in the same words on every platform (after each one's prefix: `[luchd]` on Linux,
-`[luch-win]` on Windows, the `Luch` tag in Android's logcat for both its sender and receiver, `[luch-recv]` for the
-desktop receiver, the Mac app's lines in `~/Library/Logs/Luch/luch.log`, and the browser's console for a web receiver).
+`[luch-win]` on Windows, the `Luch` tag in Android's logcat for both its sender and receiver, `[luch-recv] <sender>:`
+for the desktop receiver, the Mac app's lines in `~/Library/Logs/Luch/luch.log` (its receiver's start with `viewer:`),
+and `Luch:` in the browser's console for a web receiver).
 The sender:
 
 ```
