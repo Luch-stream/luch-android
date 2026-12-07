@@ -16,10 +16,10 @@ class SharpImage extends ImageView implements SharpStill.Layer {
         super(c);
     }
 
-    /** Drawn by {@code s} whenever it is on. */
+    /** Drawn by {@code s} whenever it is on; null (no still screen here): a plain ImageView. */
     void sharpIn(SharpStill s) {
         sharp = s;
-        s.add(this);
+        if (s != null) s.add(this);
     }
 
     @Override

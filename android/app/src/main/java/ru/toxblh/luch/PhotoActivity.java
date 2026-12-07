@@ -94,8 +94,11 @@ public class PhotoActivity extends Activity {
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        sharp = new SharpStill(this, root, Color.BLACK);
-        root.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Only on a screen whose mode has more pixels than the window (SharpStill.make): elsewhere nothing changes.
+        sharp = SharpStill.make(this, root, Color.BLACK);
+        if (sharp != null) {
+            root.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         image = new ZoomImage.Base(this);
         image.sharpIn(sharp);
         root.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -137,7 +140,7 @@ public class PhotoActivity extends Activity {
             return s == null ? null : s.control;
         });
         ink.sharpIn(sharp);
-        sharp.onScale(() -> zoom.density(sharp.scale()));
+        if (sharp != null) sharp.onScale(() -> zoom.density(sharp.scale()));
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         // Android 15+ lays every window out under the system bars: a show takes the whole screen, the bars hidden (a
@@ -317,7 +320,7 @@ public class PhotoActivity extends Activity {
         }
         final PhotoSession.Item item = s.items.get(index);
         final File original = cached(item);
-        final float scale = sharp.scale();
+        final float scale = SharpStill.scaleOf(sharp);
         zoom.density(scale);
         zoom.picture(new ZoomImage.Original() {
             @Override
@@ -357,11 +360,12 @@ public class PhotoActivity extends Activity {
                     message.setText(getString(R.string.photo_failed) + (error == null ? "" : "\n" + error));
                 }
             });
-            // the neighbour is fetched while this one is looked at, unless the person has turned on already: the
-            // photo they want would wait behind it
+            // the neighbour is downloaded while this one is looked at, unless the person has turned on already: the
+            // photo they want would wait behind it. Only downloaded: decoding it here would hold a second full bitmap
+            // for nothing, as turning to it decodes it again.
             if (wanted == index && index + 1 < s.items.size()) {
                 try {
-                    fetch(s.items.get(index + 1), scale, null);
+                    cache(s.items.get(index + 1), null);
                 } catch (Exception ignored) {
                 }
             }
@@ -432,19 +436,24 @@ public class PhotoActivity extends Activity {
         return sb.length() == 0 ? null : sb.toString();
     }
 
+    /** Downloads one item into the cache unless it is there; true when it was downloaded now. */
+    private boolean cache(PhotoSession.Item item, Progress progress) throws Exception {
+        File file = cached(item);
+        File dir = file.getParentFile();
+        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
+        if (file.isFile() && file.length() > 0) return false;
+        download(item.url, file, progress);
+        return true;
+    }
+
     /**
      * Downloads one item (kept in the cache for the next look), decodes it no larger than the screen can use (drawn
      * {@code scale} times the window's pixels, {@link SharpStill}), and turns it upright.
      */
     private Bitmap fetch(PhotoSession.Item item, float scale, Progress progress) throws Exception {
         File file = cached(item);
-        File dir = file.getParentFile();
-        if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
         long t0 = android.os.SystemClock.elapsedRealtime();
-        boolean fetched = !file.isFile() || file.length() == 0;
-        if (fetched) {
-            download(item.url, file, progress);
-        }
+        boolean fetched = cache(item, progress);
         long t1 = android.os.SystemClock.elapsedRealtime();
         if (progress != null) progress.at(-1);
         BitmapFactory.Options o = new BitmapFactory.Options();
@@ -454,8 +463,10 @@ public class PhotoActivity extends Activity {
         final int fullW = o.outWidth, fullH = o.outHeight;
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
         int want = Sharpness.photoSide(Math.max(dm.widthPixels, dm.heightPixels), scale);
-        // Also no more than a sixth of the app's heap: the photo up, the one fading out and the neighbour being decoded
-        // are held at once, and a TV's heap can be small (a 12 MP photo is 48 MB whole).
+        // Also no more than a sixth of the app's heap: the photo up and the one fading out are held at once, and a TV's
+        // heap can be small (a 12 MP photo is 48 MB whole). From Android 8 bitmaps live outside that heap and nothing
+        // enforces the limit; it is kept as a measure, and a still screen at the panel's size is only made with memory
+        // enough for it (Sharpness.MIN_TOTAL_MEM).
         long budget = Runtime.getRuntime().maxMemory() / 6;
         int sample = 1;
         while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= want

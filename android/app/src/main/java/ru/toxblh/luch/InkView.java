@@ -178,10 +178,10 @@ final class InkView extends View implements SharpStill.Layer {
         return true;
     }
 
-    /** The pointer and the ink drawn by {@code s} (with the picture under them) whenever it is on. */
+    /** The pointer and the ink drawn by {@code s} (with the picture under them) whenever it is on; null: in the window. */
     void sharpIn(SharpStill s) {
         sharp = s;
-        s.add(this);
+        if (s != null) s.add(this);
     }
 
     @Override

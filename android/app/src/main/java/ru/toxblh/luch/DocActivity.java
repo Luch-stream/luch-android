@@ -120,8 +120,11 @@ public class DocActivity extends Activity {
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(48, 48, 52));
-        sharp = new SharpStill(this, root, Color.rgb(48, 48, 52));
-        root.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Only on a screen whose mode has more pixels than the window (SharpStill.make): elsewhere nothing changes.
+        sharp = SharpStill.make(this, root, Color.rgb(48, 48, 52));
+        if (sharp != null) {
+            root.addView(sharp, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         image = new SharpImage(this);
@@ -144,12 +147,8 @@ public class DocActivity extends Activity {
             return d == null ? null : d.control;
         });
         ink.sharpIn(sharp);
-        sharp.onScale(() -> {
-            // the page again for the pixels it is drawn on now
-            int p = shown;
-            shown = -1;
-            if (p >= 0) show(p);
-        });
+        // The page again for the pixels it is drawn on now: the same page where it was, the sender not told again.
+        if (sharp != null) sharp.onScale(() -> render(shown, false));
         root.addView(ink, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         // Android 15+ lays every window out under the system bars: a show takes the whole screen, the bars hidden (a
@@ -220,7 +219,7 @@ public class DocActivity extends Activity {
             finish();
             return;
         }
-        closeQuietly(renderer, fd);
+        closeLater(renderer, fd);
         renderer = r;
         fd = f;
         loaded = d;
@@ -277,6 +276,22 @@ public class DocActivity extends Activity {
         if (p == shown) return;
         shown = p;
         d.page = p;
+        render(p, true);
+    }
+
+    /** The last page asked of the worker: an older one done after it is dropped. */
+    private volatile int rendering;
+
+    /**
+     * Renders page {@code p} on the worker, where PdfRenderer is used and closed (a page for a 4K panel takes a while,
+     * not on the main thread), and puts it up. {@code turned}: a page turned to, scrolled to its top, with its ink and
+     * badge, and the sender told; else the same page again for other pixels (SharpStill's scale changed), where it
+     * was, nobody told.
+     */
+    private void render(int p, boolean turned) {
+        final PdfRenderer r = renderer;
+        final Doc d = loaded;
+        if (r == null || d == null || p < 0) return;
         int sw = getWindow().getDecorView().getWidth(), sh = getWindow().getDecorView().getHeight();
         if (sw <= 0 || sh <= 0) {
             android.util.DisplayMetrics m = getResources().getDisplayMetrics();
@@ -285,28 +300,48 @@ public class DocActivity extends Activity {
         }
         // On a panel with more pixels than the window (a 4K TV under 1080p menus) the page is rendered for the panel's,
         // in no more memory than four of the window's screens.
-        float k = sharp.scale();
-        Bitmap bmp;
-        try (PdfRenderer.Page pg = r.openPage(p)) {
-            int[] size = target(pg.getWidth(), pg.getHeight(), Math.round(sw * k), Math.round(sh * k), byWidth,
-                    4L * sw * sh);
-            bmp = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
-            bmp.eraseColor(Color.WHITE);
-            pg.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-        } catch (RuntimeException e) {
-            Log.w(LuchService.TAG, "doc page " + p + ": " + e);
-            return;
+        final float k = SharpStill.scaleOf(sharp);
+        final int w = Math.round(sw * k), h = Math.round(sh * k);
+        final long max = 4L * sw * sh;
+        final boolean wide = byWidth;
+        final int pages = r.getPageCount();
+        final int ticket = ++rendering;
+        try {
+            worker.execute(() -> {
+                if (ticket != rendering) return;   // turned on already: that page is next in line
+                Bitmap bmp;
+                try (PdfRenderer.Page pg = r.openPage(p)) {
+                    int[] size = target(pg.getWidth(), pg.getHeight(), w, h, wide, max);
+                    bmp = Bitmap.createBitmap(size[0], size[1], Bitmap.Config.ARGB_8888);
+                    bmp.eraseColor(Color.WHITE);
+                    pg.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                } catch (RuntimeException | OutOfMemoryError e) {
+                    Log.w(LuchService.TAG, "doc page " + p + ": " + e);
+                    return;
+                }
+                final Bitmap page = bmp;
+                main.post(() -> {
+                    if (ticket != rendering || r != renderer || isDestroyed()) return;
+                    put(d, page, p, pages, wide, turned);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // closing
         }
+    }
+
+    private void put(Doc d, Bitmap bmp, int p, int pages, boolean wide, boolean turned) {
         image.setImageBitmap(bmp);
         // The whole page: centred in the screen. By its width: as tall as it is, scrolled. Drawn at the size it is
         // shown at, never stretched afterwards.
-        image.setAdjustViewBounds(byWidth);
-        image.setScaleType(byWidth ? ImageView.ScaleType.FIT_START : ImageView.ScaleType.CENTER_INSIDE);
+        image.setAdjustViewBounds(wide);
+        image.setScaleType(wide ? ImageView.ScaleType.FIT_START : ImageView.ScaleType.CENTER_INSIDE);
         image.setLayoutParams(new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                byWidth ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT));
+                wide ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!turned) return;
         scroll.scrollTo(0, 0);
         ink.setPage(p);
-        badge.setText((p + 1) + " / " + r.getPageCount());
+        badge.setText((p + 1) + " / " + pages);
         badge.animate().cancel();
         badge.setAlpha(1f);
         badge.animate().alpha(0f).setStartDelay(1800).setDuration(500).start();
@@ -400,6 +435,16 @@ public class DocActivity extends Activity {
         finish();
     }
 
+    /** Closed on the worker, after any page it is still rendering from them. */
+    private void closeLater(PdfRenderer r, ParcelFileDescriptor f) {
+        if (r == null && f == null) return;
+        try {
+            worker.execute(() -> closeQuietly(r, f));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            closeQuietly(r, f);
+        }
+    }
+
     private static void closeQuietly(PdfRenderer r, ParcelFileDescriptor f) {
         try {
             if (r != null) r.close();
@@ -411,9 +456,11 @@ public class DocActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (instance == this) instance = null;
-        worker.shutdownNow();
-        closeQuietly(renderer, fd);
+        // The renderer is the worker's: closed there, after the page it may be rendering; nothing new is taken.
+        closeLater(renderer, fd);
         renderer = null;
+        fd = null;
+        worker.shutdown();
         super.onDestroy();
     }
 
