@@ -557,15 +557,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         toldTo = s;
         toldShape = shape;
         try {
-            org.json.JSONObject m = new org.json.JSONObject().put("t", "display")
-                    .put("current", size.x + "x" + size.y + "@" + Math.round(d.getRefreshRate()))
-                    .put("rotation", d.getRotation() * 90);
-            if (Build.VERSION.SDK_INT >= 23) {
-                Display.Mode mode = d.getMode();
-                m.put("output", Caps.output(mode.getPhysicalWidth(), mode.getPhysicalHeight(), mode.getRefreshRate(),
-                        size.x, size.y));
-            }
-            s.control.send(m);
+            s.control.send(Caps.stands(new org.json.JSONObject().put("t", "display"), d));
         } catch (org.json.JSONException ignored) {
         }
     }
