@@ -332,6 +332,15 @@ final class Sender {
         return mime.equals("video/hevc") ? ((d[i] >> 1) & 0x3F) == 32 : (d[i] & 0x1F) == 7;
     }
 
+    /**
+     * The picture's colour for the start (PROTOCOL.md 4, the rule all senders share): a phone's screen comes from
+     * MediaProjection in SDR, so BT.709 always.
+     */
+    static JSONObject color(JSONObject welcome, String mime) {
+        return StreamColor.choose(welcome, mime, java.util.Collections.<String>emptyList(),
+                java.util.Collections.<String>emptyList()).color.json();
+    }
+
     private static byte[] concat(byte[] a, byte[] b) {
         byte[] r = new byte[a.length + b.length];
         System.arraycopy(a, 0, r, 0, a.length);
@@ -372,6 +381,12 @@ final class Sender {
             if (!Av1.MIME.equals(mime)) f.setInteger("prepend-sps-pps-to-idr-frames", 1);
             if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);
             if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
+            // The screen is SDR (MediaProjection): BT.709, limited range, said in the stream's VUI as in the start.
+            if (Build.VERSION.SDK_INT >= 24) {
+                for (java.util.Map.Entry<String, Integer> k : StreamColor.SDR.formatKeys().entrySet()) {
+                    f.setInteger(k.getKey(), k.getValue());
+                }
+            }
         }
         MediaCodec e = MediaCodec.createByCodecName(name);
         try {
@@ -569,7 +584,8 @@ final class Sender {
                     + size[1]);
             DisplayMetrics dm = metrics();
             JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
-                    .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS));
+                    .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS)
+                    .put("color", color(welcome, mime)));
             // The sound in a format the receiver plays: none when it plays nothing this phone sends.
             sound = wantAudio ? chooseSound(welcome, soundPref(context), encoderFor(MirrorSession.OPUS) != null) : null;
             if (sound != null) start.put("audio", audioSpec(sound));
@@ -725,7 +741,8 @@ final class Sender {
             int[] size = {took.w, took.h};
             readyPort = 0;
             JSONObject again = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
-                    .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS));
+                    .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS)
+                    .put("color", color(welcome, mime)));
             if (feed != null && sound != null) again.put("audio", audioSpec(sound));
             if (watchDevice(context)) again.put("watch_device", true);
             send(again);

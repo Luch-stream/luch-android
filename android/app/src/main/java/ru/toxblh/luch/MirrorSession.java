@@ -99,6 +99,8 @@ final class MirrorSession {
     /** AV1's temporal units on their way to the decoder; null for the other codecs, whose frames go as they come. */
     private final Av1.Feed av1;
     private final int width, height, fps;
+    /** start.video.color (PROTOCOL.md 4): told to the decoder; null from a sender that does not say it. */
+    private final StreamColor color;
     /** Experiment: ask every decoder to run flat out (KEY_OPERATING_RATE), not only Qualcomm's. */
     private final boolean operatingRate;
     private final int audioRate, audioChannels;
@@ -296,6 +298,7 @@ final class MirrorSession {
         height = v == null ? 1080 : v.optInt("height", 1080);
         fps = v == null ? 60 : v.optInt("fps", 60);
         operatingRate = v != null && v.optBoolean("operating_rate", false);
+        color = StreamColor.parse(v);
         audioRate = a == null ? 0 : a.optInt("rate", 48000);
         audioChannels = a == null ? 0 : a.optInt("channels", 2);
         audioFrameUs = Math.round((a == null ? 5 : a.optDouble("frame_ms", 5)) * 1000);
@@ -834,7 +837,7 @@ final class MirrorSession {
             framesDropped++;
             return false;
         }
-        MediaCodec d = LowLatencyDecoder.create(videoMime, width, height, fps, s, operatingRate);
+        MediaCodec d = LowLatencyDecoder.create(videoMime, width, height, fps, s, operatingRate, color);
         if (d == null && (ended || !s.isValid())) {
             // The screen went away while the decoder was being set up: not the decoder's fault (issue #1). Wait for
             // it to come back; if it does not, MirrorActivity ends the session as closed.

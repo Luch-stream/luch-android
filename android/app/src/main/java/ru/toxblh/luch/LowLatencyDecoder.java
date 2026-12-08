@@ -33,10 +33,15 @@ final class LowLatencyDecoder {
      * The decoder for this stream: each candidate in turn ({@link #candidates}), the first that configures. One that
      * cannot take the size (a portrait 1200×1920 on a decoder that goes to 1088 high) or is secure-only fails in
      * configure(), and the next is tried; Android's own software decoder last, a picture rather than none.
+     * {@code color}: the picture's colour from the start (null: the stream's VUI alone); a 10-bit one is tried on the
+     * decoders with a 10-bit profile first.
      */
-    static MediaCodec create(String mime, int width, int height, int fps, Surface surface, boolean operatingRate) {
-        for (String name : candidates(mime, width, height)) {
-            MediaCodec c = create(name, mime, width, height, fps, surface, operatingRate);
+    static MediaCodec create(String mime, int width, int height, int fps, Surface surface, boolean operatingRate,
+            StreamColor color) {
+        List<String> names = candidates(mime, width, height);
+        if (color != null && color.tenBit()) names = StreamColor.tenBitFirst(names, n -> tenBit(n, mime));
+        for (String name : names) {
+            MediaCodec c = create(name, mime, width, height, fps, surface, operatingRate, color);
             if (c != null) return c;
         }
         return null;
@@ -73,7 +78,7 @@ final class LowLatencyDecoder {
     }
 
     private static MediaCodec create(String name, String mime, int width, int height, int fps, Surface surface,
-            boolean operatingRate) {
+            boolean operatingRate, StreamColor color) {
         if (surface != null && !surface.isValid()) return null;   // the screen went away meanwhile
         MediaCodec codec;
         try {
@@ -110,6 +115,15 @@ final class LowLatencyDecoder {
         for (int keep = keys.size(); keep >= 0; keep--) {
             MediaFormat f = MediaFormat.createVideoFormat(mime, width, height);
             f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 1 << 20));
+            // The picture's colour (Android 7+): standard keys, in every attempt; the decoder takes them where the
+            // stream's VUI says nothing, and the screen's dataspace (HDR or not) follows.
+            if (color != null && Build.VERSION.SDK_INT >= 24) {
+                for (java.util.Map.Entry<String, Integer> k : color.formatKeys().entrySet()) {
+                    f.setInteger(k.getKey(), k.getValue());
+                }
+                byte[] info = color.hdrStaticInfo();
+                if (info != null) f.setByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO, java.nio.ByteBuffer.wrap(info));
+            }
             List<String> used = keys.subList(0, keep);
             for (String k : used) {
                 if (k.equals("priority")) {
@@ -124,7 +138,8 @@ final class LowLatencyDecoder {
             try {
                 codec.configure(f, surface, null, 0);
                 codec.start();
-                Log.i(LuchService.TAG, "decoder " + name + " " + width + "x" + height + "@" + fps + " with " + used);
+                Log.i(LuchService.TAG, "decoder " + name + " " + width + "x" + height + "@" + fps + " colour "
+                        + (color == null ? "from the stream" : color) + " with " + used);
                 return codec;
             } catch (RuntimeException e) {
                 Log.i(LuchService.TAG, "configure with " + used + " failed: " + e);
@@ -136,6 +151,22 @@ final class LowLatencyDecoder {
         }
         codec.release();
         return null;
+    }
+
+    /** Whether decoder {@code name} has a 10-bit profile of {@code mime} (HEVC Main10, AV1 Main10, VP9 Profile 2). */
+    private static boolean tenBit(String name, String mime) {
+        for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+            if (info.isEncoder() || !info.getName().equals(name)) continue;
+            for (String t : info.getSupportedTypes()) {
+                if (!t.equalsIgnoreCase(mime)) continue;
+                try {
+                    return Caps.tenBit(mime, info.getCapabilitiesForType(t));
+                } catch (RuntimeException e) {
+                    return false;
+                }
+            }
+        }
+        return false;
     }
 
     /** The first hardware decoder for the type, or any decoder if none says it is hardware (API < 29). */

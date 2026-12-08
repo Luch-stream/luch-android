@@ -95,7 +95,7 @@ final class Caps {
         return out;
     }
 
-    private static boolean tenBit(String mime, MediaCodecInfo.CodecCapabilities caps) {
+    static boolean tenBit(String mime, MediaCodecInfo.CodecCapabilities caps) {
         for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
             switch (mime) {
                 case "video/hevc":

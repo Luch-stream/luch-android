@@ -177,7 +177,7 @@ final class Bench {
             }, new Handler(ht.getLooper()));
         }
         boolean toSurface = reader != null;
-        MediaCodec codec = LowLatencyDecoder.create(mime, W, H, FPS, toSurface ? reader.getSurface() : null, false);
+        MediaCodec codec = LowLatencyDecoder.create(mime, W, H, FPS, toSurface ? reader.getSurface() : null, false, null);
         if (codec == null) {
             if (reader != null) reader.close();
             ht.quitSafely();
