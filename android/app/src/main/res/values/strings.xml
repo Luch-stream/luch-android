@@ -126,6 +126,12 @@
     <string name="media_audio_short">Audio</string>
     <string name="media_subs_short">Subtitles</string>
     <string name="media_quality">Quality</string>
+    <string name="episode_prev">Previous episode</string>
+    <string name="episode_next">Next episode</string>
+    <string name="episode_next_in">Next episode in %d…</string>
+    <string name="episode_cancel">Cancel</string>
+    <string name="episode_switching">Switching…</string>
+    <string name="episode_failed">Could not switch the episode</string>
     <!-- Pairing (PROTOCOL.md, section 3a): the card in the corner of the TV. -->
     <string name="pair_title">%s wants to connect</string>
     <string name="pair_ask">Allow %s to show things on this TV? A code to type on it comes next.</string>

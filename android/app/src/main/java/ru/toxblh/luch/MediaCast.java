@@ -31,6 +31,8 @@ final class MediaCast {
     final List<JSONObject> subs = new ArrayList<>();
     /** The sources this receiver may play, biggest first; the first is {@link #url}. The quality menu's choices. */
     final List<JSONObject> qualities = new ArrayList<>();
+    /** Where it sits in a series (PROTOCOL.md 4b, episodes), or null; a media_nav replaces it. */
+    volatile EpisodeNav nav;
     /** Commands that came before the player was ready, applied once it is. */
     private final List<JSONObject> early = new ArrayList<>();
     private MediaActivity player;
@@ -46,6 +48,7 @@ final class MediaCast {
         double r = msg.optDouble("rate", 1);
         this.rate = (float) (Double.isNaN(r) || r <= 0 ? 1 : Math.min(4, Math.max(0.25, r)));
         this.paused = msg.optBoolean("paused", false);
+        this.nav = EpisodeNav.parse(msg.opt("nav"));
     }
 
     /**
@@ -141,6 +144,33 @@ final class MediaCast {
                 return;
             }
             a.runOnUiThread(() -> a.command(cmd, "sender"));
+        }
+    }
+
+    /** A {@code media_nav} from the cast's sender: the player's buttons change, or it finds the new one when it is up. */
+    static void nav(MirrorSession.Control from, JSONObject msg) {
+        MediaCast m = current;
+        if (m == null || m.control != from) return;
+        synchronized (m) {
+            m.nav = EpisodeNav.parse(msg.opt("nav"));
+            MediaActivity a = m.player;
+            if (a != null) a.runOnUiThread(() -> a.navChanged(m));
+        }
+    }
+
+    /** The cast's sender could not switch the episode ({@code nav_failed} for {@code media_go}). */
+    static void navFailed(MirrorSession.Control from, String detail) {
+        MediaCast m = current;
+        if (m == null || m.control != from) return;
+        MediaActivity a = m.player;
+        if (a != null) a.runOnUiThread(() -> a.navFailed(m, detail));
+    }
+
+    /** Asks the sender for the {@code "next"} or {@code "prev"} episode (media_go). */
+    void go(String to) {
+        try {
+            control.send(new JSONObject().put("t", "media_go").put("to", to));
+        } catch (JSONException ignored) {
         }
     }
 

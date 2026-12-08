@@ -340,6 +340,9 @@ final class ControlServer {
                     case "error":
                         // The sender's answer to something of ours; answering it would only bounce errors back.
                         Log.i(LuchService.TAG, "sender says: " + msg);
+                        if ("nav_failed".equals(msg.optString("code")) && "media_go".equals(msg.optString("for"))) {
+                            MediaCast.navFailed(control, msg.optString("detail"));
+                        }
                         break;
                     case "input": {
                         // The grant for this sender's session (4i); another sender's has no say over it.
@@ -400,6 +403,9 @@ final class ControlServer {
                     }
                     case "media_cmd":
                         MediaCast.command(control, msg);
+                        break;
+                    case "media_nav":
+                        MediaCast.nav(control, msg);
                         break;
                     case "now_playing": {
                         MirrorSession m = MirrorSession.current;

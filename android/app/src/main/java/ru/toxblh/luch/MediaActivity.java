@@ -105,6 +105,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private long seekTarget = -1;
     private AlertDialog menu;
     private PlayerBar choices;
+    /** Previous and next episode (PROTOCOL.md 4b), the row under {@link #choices}; the card near the end. */
+    private PlayerBar episodes;
+    private LinearLayout episodeCard;
+    private TextView episodeText, episodeCancel;
+    private EpisodeNav.Ending ending = new EpisodeNav.Ending();
     /** The screen while it exists, for tests. */
     static volatile MediaActivity shown;
     /** The source playing when the quality menu picked another; null for the cast's own pick. */
@@ -134,6 +139,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         @Override
         public void run() {
             updateOsd();
+            episodeTick();
             main.postDelayed(this, 500);
         }
     };
@@ -192,6 +198,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         osd.addView(choices, cp);
         root.addView(osd, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        addEpisodeViews();
         ink = new InkView(this, out -> InkView.viewFrame(surface, ink, out), () -> {
             MediaCast c = MediaCast.current;
             return c == null ? null : c.control;
@@ -236,6 +243,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         quality = null;
         subAfterSwitch = null;
         ended = false;
+        resetEpisodes();
         rate = m.rate;
         wantPlaying = !m.paused;
         resumeAt = (long) (m.start * 1000);
@@ -355,7 +363,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                 ended = true;
                 lastBy = "receiver";
                 setState("ended");
-                closeSoon("ended", 1500);
+                if (!nextAtEnd()) closeSoon("ended", 1500);
                 break;
             default:
                 break;
@@ -753,6 +761,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         }
         list.add(new PlayerBar.Choice(getString(R.string.media_speed_title), speed(rate), this::speedMenu));
         choices.show(list);
+        showEpisodes();
         showOsd();
         main.removeCallbacks(hideOsd);
         keepBar();
@@ -760,7 +769,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     /** The focused button's label while the buttons are open, else null (for tests). */
     String focusedButton() {
-        return choices.isOpen() ? choices.focusedLabel() : null;
+        if (!choices.isOpen()) return null;
+        return episodes.hasFocus() ? episodes.focusedLabel() : choices.focusedLabel();
     }
 
     private void keepBar() {
@@ -772,6 +782,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         main.removeCallbacks(closeBar);
         if (!choices.isOpen()) return;
         choices.hide();
+        episodes.hide();
         showOsd();
     }
 
@@ -900,15 +911,17 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             keepBar();
             switch (key) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    choices.move(-1);   // between the buttons, by their order
+                    (episodes.hasFocus() ? episodes : choices).move(-1);   // between the buttons, by their order
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    choices.move(1);
+                    (episodes.hasFocus() ? episodes : choices).move(1);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
-                    closeBar();
+                    if (episodes.hasFocus()) choices.move(0);   // back to the first row
+                    else closeBar();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_DOWN:
+                    if (episodes.isOpen() && !episodes.hasFocus()) episodes.move(0);   // to the episodes' row
                     return true;
                 default:
                     break;
@@ -944,6 +957,10 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             case KeyEvent.KEYCODE_MENU:
                 openBar();
                 return true;
+            case KeyEvent.KEYCODE_MEDIA_NEXT:
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                if (goEpisode(key == KeyEvent.KEYCODE_MEDIA_NEXT ? "next" : "prev")) return true;
+                return super.onKeyDown(key, e);
             default:
                 return super.onKeyDown(key, e);
         }
@@ -963,7 +980,9 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         switch (key) {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
-                if (!e.isCanceled() && (e.getFlags() & KeyEvent.FLAG_LONG_PRESS) == 0) local("toggle", 0);
+                if (e.isCanceled() || (e.getFlags() & KeyEvent.FLAG_LONG_PRESS) != 0) return true;
+                if (ending.cardUp()) cancelCard();   // OK on the "next episode" card is its Cancel
+                else local("toggle", 0);
                 return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -1034,11 +1053,165 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             closeBar();
             return;
         }
+        if (ending.cardUp()) {   // Back cancels the "next episode" card; the video plays on
+            cancelCard();
+            return;
+        }
         if (!backGuard.confirm(this)) return;
         MediaCast m = cast;
         if (m != null) m.endedHere("back");
         cast = null;
         finish();
+    }
+
+    // ---- episodes: previous and next (PROTOCOL.md 4b); the timing is EpisodeNav's -----------------------------
+
+    private final Runnable hideEpisodeCard = () -> episodeCard.setVisibility(View.GONE);
+
+    private void addEpisodeViews() {
+        episodes = new PlayerBar(this);
+        episodes.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        ep.topMargin = Ui.dp(this, 12);
+        osd.addView(episodes, ep);
+        episodeCard = new LinearLayout(this);
+        episodeCard.setOrientation(LinearLayout.VERTICAL);
+        episodeCard.setGravity(Gravity.END);
+        int pad = Ui.dp(this, 16);
+        episodeCard.setPadding(pad, pad, pad, pad);
+        episodeCard.setBackground(Ui.round(this, 0xE0292A2F, 16, 0));
+        episodeText = Ui.text(this, "", 18, Ui.TEXT, true);
+        episodeCard.addView(episodeText);
+        episodeCancel = Ui.text(this, getString(R.string.episode_cancel), 17, Ui.ON_AMBER, true);
+        int padH = Ui.dp(this, 20), padV = Ui.dp(this, 8);
+        episodeCancel.setPadding(padH, padV, padH, padV);
+        episodeCancel.setBackground(Ui.round(this, Ui.AMBER, 24, 0));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.topMargin = Ui.dp(this, 12);
+        episodeCard.addView(episodeCancel, cp);
+        episodeCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        lp.topMargin = lp.rightMargin = Ui.dp(this, 32);
+        root.addView(episodeCard, lp);
+    }
+
+    /** A new video: its own end, no card. */
+    private void resetEpisodes() {
+        ending = new EpisodeNav.Ending();
+        main.removeCallbacks(hideEpisodeCard);
+        episodeCard.setVisibility(View.GONE);
+        if (choices.isOpen()) showEpisodes();
+    }
+
+    private EpisodeNav nav() {
+        MediaCast m = cast;
+        return m == null ? null : m.nav;
+    }
+
+    /** The row of the episodes there are, under the open bar; the focus stays where it was. */
+    private void showEpisodes() {
+        EpisodeNav nav = nav();
+        List<PlayerBar.Choice> list = new ArrayList<>();
+        if (nav != null && nav.prev != null) {
+            list.add(new PlayerBar.Choice(EpisodeNav.button(getString(R.string.episode_prev), nav.prev, false), null,
+                    () -> goEpisode("prev")));
+        }
+        if (nav != null && nav.next != null) {
+            list.add(new PlayerBar.Choice(EpisodeNav.button(getString(R.string.episode_next), nav.next, true), null,
+                    () -> goEpisode("next")));
+        }
+        boolean focused = episodes.hasFocus();
+        if (list.isEmpty()) {
+            episodes.hide();
+            if (focused) choices.move(0);
+        } else {
+            episodes.show(list, false);
+            if (focused) episodes.move(0);
+        }
+    }
+
+    /** A note in the card's place, without Cancel ("Switching…", or that it failed). */
+    private void episodeNote(String text) {
+        main.removeCallbacks(hideEpisodeCard);
+        episodeText.setText(text);
+        episodeCancel.setVisibility(View.GONE);
+        episodeCard.setVisibility(View.VISIBLE);
+    }
+
+    /** Twice a second: the card's countdown, its end, and the switch given up on after 40 s. */
+    private void episodeTick() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (ending.gaveUp(now)) {
+            Log.i(LuchService.TAG, "media_go: no new media in " + EpisodeNav.GIVE_UP_MS / 1000 + " s");
+            switchFailed();
+            return;
+        }
+        if (ending.waiting()) return;
+        ExoPlayer p = player;
+        boolean live = p != null && prepared && p.isCurrentMediaItemLive();
+        boolean wasUp = ending.cardUp();
+        int left = !prepared || ended ? -1 : ending.card(nav(), position(), duration(), live, now);
+        if (left == 0) {
+            goEpisode("next");
+        } else if (left > 0) {
+            String next = EpisodeNav.label(nav().next);
+            String text = getString(R.string.episode_next_in, left) + (next.isEmpty() ? "" : "\n" + next);
+            episodeText.setText(text);
+            episodeCancel.setVisibility(View.VISIBLE);
+            episodeCard.setVisibility(View.VISIBLE);
+        } else if (wasUp) {
+            episodeCard.setVisibility(View.GONE);
+        }
+    }
+
+    /** media_go for {@code to}; false when nav has no such episode. Asked once until it comes or fails. */
+    private boolean goEpisode(String to) {
+        MediaCast m = cast;
+        EpisodeNav nav = nav();
+        if (nav == null || !nav.has(to)) return false;
+        if (ending.waiting()) return true;
+        Log.i(LuchService.TAG, "media_go " + to);
+        m.go(to);
+        ending.asked(android.os.SystemClock.elapsedRealtime());
+        closeBar();
+        episodeNote(getString(R.string.episode_switching));
+        return true;
+    }
+
+    private void cancelCard() {
+        ending.cancel();
+        episodeCard.setVisibility(View.GONE);
+    }
+
+    /** The video ended: true when the next episode is asked for (or already was) instead of the end. */
+    private boolean nextAtEnd() {
+        if (!ending.atEnd(nav())) return false;
+        goEpisode("next");
+        return true;
+    }
+
+    /** The switch failed or was given up on: said for a moment; after the end the screen closes as before. */
+    private void switchFailed() {
+        episodeNote(getString(R.string.episode_failed));
+        main.postDelayed(hideEpisodeCard, 3000);
+        if (ending.ended()) closeSoon("ended", 3000);
+    }
+
+    /** A media_nav for {@code m} (MediaCast, on the UI thread). */
+    void navChanged(MediaCast m) {
+        if (m != cast) return;
+        if (choices.isOpen()) showEpisodes();
+        if (m.nav == null && ending.cardUp()) cancelCard();
+    }
+
+    /** nav_failed for media_go from {@code m}'s sender (MediaCast, on the UI thread). */
+    void navFailed(MediaCast m, String detail) {
+        if (m != cast || !ending.failed()) return;
+        Log.i(LuchService.TAG, "media_go failed: " + detail);
+        switchFailed();
     }
 
     // ---- lifecycle ----------------------------------------------------------------------------------------

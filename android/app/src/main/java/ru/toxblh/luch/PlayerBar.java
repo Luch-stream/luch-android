@@ -35,11 +35,16 @@ final class PlayerBar extends LinearLayout {
 
     /** Shows {@code choices} and puts the focus on the last one (speed). */
     void show(List<Choice> choices) {
+        show(choices, true);
+    }
+
+    /** Shows {@code choices}, the focus on the last one if {@code focus}; a choice with no value is its name alone. */
+    void show(List<Choice> choices, boolean focus) {
         removeAllViews();
         Context c = getContext();
         for (int i = 0; i < choices.size(); i++) {
             Choice ch = choices.get(i);
-            TextView t = Ui.text(c, ch.name + "  ·  " + ch.value, 17, Ui.TEXT, true);
+            TextView t = Ui.text(c, ch.value == null ? ch.name : ch.name + "  ·  " + ch.value, 17, Ui.TEXT, true);
             t.setGravity(Gravity.CENTER);
             int padH = Ui.dp(c, 20), padV = Ui.dp(c, 10);
             t.setPadding(padH, padV, padH, padV);
@@ -57,7 +62,7 @@ final class PlayerBar extends LinearLayout {
         }
         setVisibility(VISIBLE);
         View last = getChildAt(getChildCount() - 1);
-        if (last != null) last.requestFocus();
+        if (focus && last != null) last.requestFocus();
     }
 
     void hide() {

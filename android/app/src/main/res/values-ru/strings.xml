@@ -125,6 +125,12 @@
     <string name="media_audio_short">Дорожка</string>
     <string name="media_subs_short">Субтитры</string>
     <string name="media_quality">Качество</string>
+    <string name="episode_prev">Пред. серия</string>
+    <string name="episode_next">След. серия</string>
+    <string name="episode_next_in">Следующая серия через %d…</string>
+    <string name="episode_cancel">Отмена</string>
+    <string name="episode_switching">Переключаю…</string>
+    <string name="episode_failed">Не удалось переключить серию</string>
     <string name="pair_title">%s хочет подключиться</string>
     <string name="pair_ask">Разрешить %s показывать на этом ТВ? Затем на нём нужно будет ввести код.</string>
     <string name="pair_type_code">Введите этот код на %s:</string>
