@@ -350,13 +350,25 @@ final class MediaLink {
             String mime = codecMime(worst.optString("codec"));
             int w = worst.optInt("w"), h = worst.optInt("h");
             double fps = worst.optDouble("fps", 0);
-            JSONObject o = new JSONObject().put("detail", PlayCaps.cannotDecodeDetail(mime, w, h, fps))
-                    .put("codec", mime);
-            if (w > 0) o.put("w", w).put("h", h);
-            if (fps > 0) o.put("fps", fps);
-            return o;
+            return format(mime, w, h, fps).put("detail", PlayCaps.cannotDecodeDetail(mime, w, h, fps));
         } catch (org.json.JSONException e) {
             return null;
         }
+    }
+
+    /**
+     * A format beyond the decoders as the sender is told it (an error's or media_state's "format", PROTOCOL.md 4b):
+     * the codec, the size only when both sides are known, the rate when known.
+     */
+    static JSONObject format(String mime, int w, int h, double fps) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("codec", mime);
+            if (w > 0 && h > 0) o.put("w", w).put("h", h);
+            if (fps > 0) o.put("fps", fps);
+        } catch (org.json.JSONException ignored) {
+            // only a NaN rate, which fps > 0 has kept out
+        }
+        return o;
     }
 }

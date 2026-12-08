@@ -487,13 +487,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         Log.i(LuchService.TAG, "media: " + e.getErrorCodeName() + ", format beyond the decoders: " + f
                 + (e.getCause() == null ? "" : " (" + e.getCause() + ")"));
         PlayProbe.cannotDecode(this, mime, f.width, f.height, f.frameRate, "player");
-        try {
-            JSONObject format = new JSONObject().put("codec", mime);
-            if (f.width > 0) format.put("w", f.width).put("h", f.height);
-            if (f.frameRate > 0) format.put("fps", (double) f.frameRate);
-            cannotDecode = format;
-        } catch (JSONException ignored) {
-        }
+        cannotDecode = MediaLink.format(mime, f.width, f.height, f.frameRate);
         message.setText(getString(R.string.media_cannot_decode, PlayCaps.describe(mime, f.width, f.height, f.frameRate)));
         lastBy = "receiver";
         state = "error";

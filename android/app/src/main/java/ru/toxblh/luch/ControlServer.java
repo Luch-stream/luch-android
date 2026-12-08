@@ -1112,6 +1112,21 @@ final class ControlServer {
         }
     }
 
+    /**
+     * The refusal of a media cast nothing of which plays here; when it is the TV's decoders, said so (PROTOCOL.md 4b,
+     * "why" and "format"), which is not a failure to report.
+     */
+    static JSONObject mediaFailed(MediaCast.NoSource e) throws JSONException {
+        JSONObject err = new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
+                .put("detail", String.valueOf(e.getMessage()));
+        if (e.cannotDecode != null) {
+            JSONObject format = new JSONObject(e.cannotDecode.toString());
+            format.remove("detail");
+            err.put("why", "cannot_decode").put("format", format);
+        }
+        return err;
+    }
+
     private void playMedia(OutputStream out, MirrorSession.Control control, String address, String peerName,
             JSONObject msg) throws IOException, JSONException {
         try {
@@ -1124,15 +1139,7 @@ final class ControlServer {
             send(out, new JSONObject().put("t", "error").put("code", "bad_link").put("for", "media")
                     .put("detail", e.getMessage()));
         } catch (MediaCast.NoSource e) {
-            // The TV's decoders cannot play any of it: said so (PROTOCOL.md 4b, "why"), not reported as a failure.
-            JSONObject err = new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
-                    .put("detail", String.valueOf(e.getMessage()));
-            if (e.cannotDecode != null) {
-                JSONObject format = new JSONObject(e.cannotDecode.toString());
-                format.remove("detail");
-                err.put("why", "cannot_decode").put("format", format);
-            }
-            send(out, err);
+            send(out, mediaFailed(e));
         } catch (RuntimeException e) {
             send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
                     .put("detail", String.valueOf(e.getMessage())));
