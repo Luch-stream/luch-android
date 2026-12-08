@@ -350,8 +350,10 @@ public class PhotoActivity extends Activity {
                 }
             });
             // the neighbour is fetched while this one is looked at, unless the person has turned on already: the
-            // photo they want would wait behind it
-            if (wanted == index && index + 1 < s.items.size()) {
+            // photo they want would wait behind it; nor once the show has ended (onDestroy stops the loader, which
+            // went on to download and decode it for nobody, holding this screen and its picture meanwhile)
+            if (wanted == index && !isDestroyed() && !Thread.currentThread().isInterrupted()
+                    && index + 1 < s.items.size()) {
                 try {
                     fetch(s.items.get(index + 1), null);
                 } catch (Exception ignored) {
