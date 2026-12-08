@@ -67,6 +67,18 @@ sides together.
     pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
     sound's format (`AudioFeed`: Opus, or raw PCM in 5 ms frames). `Link`, `SharePlan`, `ShareServer`,
     `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit`, `Sender.chooseCodec` and `Sender.chooseSound` have JVM tests.
+  - TVs without Luch (as luchd reaches them, luch-linux docs/other-tvs.md): `OtherDiscovery` finds Google Cast and
+    AirPlay TVs by mDNS and DLNA renderers by SSDP while a list of TVs is up; `OtherTv` is one way to one TV (made from
+    its TXT or its description), `OtherTvs` lists the ways at one address as one TV, best first for the phone (Cast,
+    DLNA, then AirPlay), and hides them where the TV runs Luch. A show to one goes through the same `CastService`
+    session as to a receiver: `TvLink` is the connection, `Link` for Luch, `OtherLink` for the others, which takes
+    Luch's `media`, `photo`, `media_cmd`, `photo_index` and `stop` and answers with `media_state`, `volume` and
+    `stop` as a receiver would. Its ways: `CastV2` (CASTV2 over TLS, the Default Media Receiver; no Play Services),
+    `Dlna` (SOAP AVTransport, polled), `AirPlayPlay` (AirPlay 1's `/play`, no pairing or FairPlay: videos and sound
+    only; `BPlist` writes its body). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
+    RECEIVER_STATUS, DLNA's GetVolume and GetMute). The phone mirrors nothing to them. All plain Java with JVM tests
+    against fake TVs (`FakeTvs`: a TLS Chromecast with the test key `fake-cast.p12`, a renderer, an AirPlay TV);
+    luch-parity runs its scenarios through them too (`drivers/android`).
   - The phone's gallery: `GalleryPane` (day headings, albums, picking several, the TV chip, `SwipePager` full
     screen with what is on the TV: turns, play, seek, speed, sound, subtitles, slideshow), hosted by the phone's
     Gallery tab and by `GalleryActivity` alone. `GalleryStore` (MediaStore with the photo and video permission in the

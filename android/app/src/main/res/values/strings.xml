@@ -211,6 +211,8 @@
     <string name="cast_web_page">This link is a web page. The TV shows videos, music, photos and PDFs; a page can be shown with this screen.</string>
     <string name="cast_no_mode">“%s” cannot show this yet: update Luch on it</string>
     <string name="cast_no_youtube">“%s” has no YouTube app</string>
+    <string name="cast_other_gone">“%s” is no longer found on this network</string>
+    <string name="cast_other_no_mode">“%s” has no Luch: from this phone it takes videos and music, and photos over Cast or DLNA. Install Luch on it for the rest.</string>
     <string name="cast_unsupported">Luch cannot show this kind of file</string>
     <string name="cast_denied">Refused on “%s”</string>
     <string name="cast_no_answer">Nobody answered on “%s”</string>

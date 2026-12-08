@@ -41,13 +41,13 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private List<Uri> uris;
     private String text;
     private AlertDialog dialog;
-    private boolean browsing;
+    private boolean browsing, othersHeld;
     private boolean picking, mirrored;
     private final Luch.Listener changed = () -> main.post(this::choose);
     private boolean waited;
     private final Runnable giveUp = () -> {
         if (pending != null || picking) return;
-        if (!waited && !Luch.receivers().isEmpty()) {
+        if (!waited && !tvs().isEmpty()) {
             waited = true;
             choose();
             return;
@@ -89,6 +89,11 @@ public class ShareActivity extends Activity implements CastService.Progress {
             ReceiverBrowse.hold(this);
             browsing = true;
         }
+        // TVs without Luch take videos and photos, not this screen
+        if (!mirror) {
+            OtherDiscovery.hold(this);
+            othersHeld = true;
+        }
         Luch.addListener(changed);
         main.postDelayed(giveUp, LOOK_MS);
         choose();
@@ -97,7 +102,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
     /** The only receiver at once, a list of several, or a wait while none is found yet. */
     private void choose() {
         if (pending != null || picking || isFinishing()) return;
-        List<Luch.Receiver> found = ReceiverChoice.order(Luch.receivers(), last());
+        List<Luch.Receiver> found = ReceiverChoice.order(tvs(), last());
         if (found.isEmpty()) {
             if (dialog == null) dialog = progress(getString(R.string.share_looking));
             return;
@@ -147,7 +152,8 @@ public class ShareActivity extends Activity implements CastService.Progress {
                 col.setPadding(p, p / 2, p, p / 2);
                 String name = r.id.equals(last()) ? getString(R.string.share_last, r.name) : r.name;
                 col.addView(Ui.text(ShareActivity.this, name, 17, Ui.TEXT, false));
-                col.addView(WayViews.line(ShareActivity.this, Ways.chosen(Ways.forReceiver(r), null), true, null));
+                String picked = getSharedPreferences("luch", MODE_PRIVATE).getString("way_" + r.id, null);
+                col.addView(WayViews.line(ShareActivity.this, Ways.chosen(Ways.forReceiver(r), picked), true, null));
                 return col;
             }
         };
@@ -156,6 +162,11 @@ public class ShareActivity extends Activity implements CastService.Progress {
                 .setAdapter(rows, (d, which) -> go(found.get(which)))
                 .setOnCancelListener(d -> finish())
                 .show();
+    }
+
+    /** The TVs this share can go to: Luch receivers, and for anything but this screen the TVs without Luch too. */
+    private List<Luch.Receiver> tvs() {
+        return mirror ? Luch.receivers() : OtherTvs.listed(Luch.receivers());
     }
 
     private String last() {
@@ -283,6 +294,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
         main.removeCallbacks(giveUp);
         if (CastService.progress == this) CastService.progress = null;
         if (browsing) ReceiverBrowse.release(!mirrored);
+        if (othersHeld) OtherDiscovery.release();
         dismiss();
         super.onDestroy();
     }

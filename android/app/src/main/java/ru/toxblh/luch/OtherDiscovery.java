@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import android.content.Context;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Looks for TVs without Luch while a list of TVs is on the screen (the TVs page, the gallery, the share screen):
+ * Google Cast devices and AirPlay receivers by mDNS (NsdManager), DLNA renderers by SSDP (an M-SEARCH, then each
+ * new one's description). What it finds goes to {@link OtherTvs}; when the last screen lets go, the look stops and
+ * forgets them (nothing would say when they go). {@code _raop._tcp} is not looked for: it is AirPlay's sound, which
+ * the phone does not send; a TV that takes videos announces {@code _airplay._tcp}.
+ */
+final class OtherDiscovery {
+    static final String TYPE_CAST = "_googlecast._tcp", TYPE_AIRPLAY = "_airplay._tcp";
+    /** M-SEARCH again this often while looking: a TV switched on later answers the next one. */
+    private static final long SEARCH_EVERY_MS = 30_000;
+
+    private static OtherDiscovery shared;
+    private static int holders;
+
+    private final NsdManager nsd;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final List<NsdManager.DiscoveryListener> browsing = new ArrayList<>();
+    private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
+    private boolean resolving;
+    private volatile boolean stopped;
+    private DatagramSocket ssdp;
+
+    private OtherDiscovery(Context context) {
+        nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
+    }
+
+    /** One look shared by the screens that show TVs: the first starts it, the last to let go stops it. */
+    static synchronized void hold(Context context) {
+        if (holders++ > 0) return;
+        OtherTvs.changed = Luch::notifyListeners;
+        shared = new OtherDiscovery(context.getApplicationContext());
+        shared.start();
+    }
+
+    static synchronized void release() {
+        if (holders == 0 || --holders > 0) return;
+        shared.stop();
+        shared = null;
+    }
+
+    private void start() {
+        for (String type : new String[]{TYPE_CAST, TYPE_AIRPLAY}) {
+            NsdManager.DiscoveryListener l = listener(type);
+            try {
+                nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l);
+                browsing.add(l);
+            } catch (RuntimeException e) {
+                Log.w(LuchService.TAG, "other TVs: cannot browse " + type + ": " + e);
+            }
+        }
+        Thread t = new Thread(this::searchLoop, "luch-ssdp");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void stop() {
+        stopped = true;
+        for (NsdManager.DiscoveryListener l : browsing) {
+            try {
+                nsd.stopServiceDiscovery(l);
+            } catch (RuntimeException ignored) {
+                // not started
+            }
+        }
+        DatagramSocket s = ssdp;
+        if (s != null) s.close();
+        OtherTvs.goneAll("");
+    }
+
+    // ---- mDNS ----
+
+    private NsdManager.DiscoveryListener listener(String type) {
+        return new NsdManager.DiscoveryListener() {
+            @Override
+            public void onDiscoveryStarted(String t) {
+            }
+
+            @Override
+            public void onServiceFound(NsdServiceInfo s) {
+                main.post(() -> {
+                    toResolve.add(s);
+                    resolveNext();
+                });
+            }
+
+            @Override
+            public void onServiceLost(NsdServiceInfo s) {
+                OtherTvs.gone(key(type, s.getServiceName()));
+            }
+
+            @Override
+            public void onDiscoveryStopped(String t) {
+            }
+
+            @Override
+            public void onStartDiscoveryFailed(String t, int error) {
+                Log.w(LuchService.TAG, "other TVs: browse " + t + " failed " + error);
+            }
+
+            @Override
+            public void onStopDiscoveryFailed(String t, int error) {
+            }
+        };
+    }
+
+    private static String key(String type, String name) {
+        return "mdns:" + type + ":" + name;
+    }
+
+    @SuppressWarnings("deprecation")   // resolveService: its replacement needs API 34
+    private void resolveNext() {
+        if (resolving || stopped || toResolve.isEmpty()) return;
+        resolving = true;
+        nsd.resolveService(toResolve.poll(), new NsdManager.ResolveListener() {
+            @Override
+            public void onResolveFailed(NsdServiceInfo s, int error) {
+                main.post(() -> {
+                    resolving = false;
+                    resolveNext();
+                });
+            }
+
+            @Override
+            public void onServiceResolved(NsdServiceInfo s) {
+                main.post(() -> {
+                    resolving = false;
+                    if (!stopped && s.getHost() != null) found(s);
+                    resolveNext();
+                });
+            }
+        });
+    }
+
+    private void found(NsdServiceInfo s) {
+        Map<String, String> txt = new HashMap<>();
+        Map<String, byte[]> attrs = s.getAttributes();
+        if (attrs != null) {
+            for (Map.Entry<String, byte[]> e : attrs.entrySet()) {
+                if (e.getValue() != null) txt.put(e.getKey(), new String(e.getValue(), StandardCharsets.UTF_8));
+            }
+        }
+        String type = s.getServiceType() == null ? "" : s.getServiceType();
+        String host = s.getHost().getHostAddress();
+        OtherTv t = type.contains("googlecast") ? OtherTv.cast(txt, s.getServiceName(), host, s.getPort())
+                : OtherTv.airplay(txt, s.getServiceName(), host, s.getPort());
+        if (t != null) OtherTvs.found(key(type.contains("googlecast") ? TYPE_CAST : TYPE_AIRPLAY, s.getServiceName()), t);
+    }
+
+    // ---- SSDP ----
+
+    /** M-SEARCH now and every 30 s, reading the answers between; each renderer described once. */
+    private void searchLoop() {
+        Set<String> described = java.util.Collections.synchronizedSet(new HashSet<>());
+        byte[] ask = Dlna.mSearch(2).getBytes(StandardCharsets.US_ASCII);
+        try (DatagramSocket s = new DatagramSocket()) {
+            ssdp = s;
+            s.setSoTimeout(1000);
+            InetAddress group = InetAddress.getByName(Dlna.SSDP_HOST);
+            long next = 0;
+            int sent = 0;
+            byte[] buf = new byte[4096];
+            while (!stopped) {
+                long now = System.currentTimeMillis();
+                if (now >= next) {
+                    s.send(new DatagramPacket(ask, ask.length, group, Dlna.SSDP_PORT));
+                    // twice at first: one packet of UDP multicast is often lost on Wi-Fi
+                    next = now + (++sent < 2 ? 1500 : SEARCH_EVERY_MS);
+                }
+                DatagramPacket p = new DatagramPacket(buf, buf.length);
+                try {
+                    s.receive(p);
+                } catch (SocketTimeoutException quiet) {
+                    continue;
+                }
+                Map<String, String> h = Dlna.parse(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
+                String location = h == null ? null : h.get("location");
+                String usn = h == null ? null : h.get("usn");
+                if (location == null || usn == null || !described.add(usn)) continue;
+                String key = "ssdp:" + usn.split("::")[0];
+                Thread d = new Thread(() -> describe(key, location, described, usn), "luch-ssdp-describe");
+                d.setDaemon(true);
+                d.start();
+            }
+        } catch (IOException e) {
+            if (!stopped) Log.w(LuchService.TAG, "other TVs: SSDP: " + e);
+        }
+    }
+
+    private void describe(String key, String location, Set<String> described, String usn) {
+        try {
+            OtherTv t = Dlna.describe(location, 3000);
+            if (t != null && !stopped) OtherTvs.found(key, t);
+        } catch (IOException e) {
+            described.remove(usn);   // asked again on the next answer
+        }
+    }
+}

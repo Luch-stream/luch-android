@@ -14,7 +14,8 @@ import java.util.concurrent.Executors;
 
 /**
  * A TV's volume, and its battery when it has one, as the phone shows them under its name (PROTOCOL.md 4e): from the
- * welcome of a short probe when the TVs page opens, and from what a show hears after it. The reading and the text are
+ * welcome of a short probe when the TVs page opens (a TV without Luch: its Cast status or its DLNA volume), and from
+ * what a show hears after it. The reading and the text are
  * the same on every sender (luch-parity's spec/levels.json); the instance part is plain Java with a JVM test.
  */
 final class TvLevels {
@@ -228,17 +229,31 @@ final class TvLevels {
     static void ask(Context context, List<Luch.Receiver> tvs) {
         String busy = busyWith();
         List<Luch.Receiver> go = new java.util.ArrayList<>();
+        Map<String, OtherTv> others = new HashMap<>();
+        for (Luch.Receiver r : tvs) {
+            if (!OtherTvs.isOther(r.id)) continue;
+            OtherTvs.Row row = OtherTvs.row(r.id, Luch.receivers());
+            OtherTv way = row == null ? null : row.levels();
+            if (way != null) others.put(r.id, way);
+        }
         long now = clock();
         synchronized (KNOWN) {
             for (Luch.Receiver r : tvs) {
                 Tv t = tv(r.id);
                 Long ago = t.askedAt == null ? null : now - t.askedAt;
-                if (!shouldAsk(r.tlsPort > 0 || t.tls, r.id.equals(busy), ago)) continue;
+                // a Cast TV or a DLNA renderer always takes its question; one without either tells nothing
+                boolean speaks = OtherTvs.isOther(r.id) ? others.containsKey(r.id) : r.tlsPort > 0 || t.tls;
+                if (!shouldAsk(speaks, r.id.equals(busy), ago)) continue;
                 t.askedAt = now;
                 go.add(r);
             }
         }
         for (Luch.Receiver r : go) {
+            OtherTv way = others.get(r.id);
+            if (way != null) {
+                ASKS.execute(() -> askOther(r.id, way));
+                continue;
+            }
             ASKS.execute(() -> {
                 JSONObject w = Link.probe(context, r, ASK_MS);
                 boolean ok = w != null && "welcome".equals(w.optString("t"));
@@ -258,6 +273,35 @@ final class TvLevels {
                 if (differs) tell(r.id);
             });
         }
+    }
+
+    /**
+     * A TV without Luch asked as luchd asks it (PROTOCOL.md 4e, "Other TVs"): a Cast TV its RECEIVER_STATUS, a DLNA
+     * renderer GetVolume and GetMute; within the same 1.5 s, and a failure handled as a probe's.
+     */
+    private static void askOther(String id, OtherTv way) {
+        JSONObject cast = null;
+        String[] dlna = null;
+        try {
+            if (OtherTv.CAST.equals(way.way)) cast = CastV2.status(way, ASK_MS);
+            else dlna = Dlna.volume(way, ASK_MS);
+        } catch (java.io.IOException | RuntimeException failed) {
+            // as a probe that got no welcome
+        }
+        boolean differs;
+        synchronized (KNOWN) {
+            Tv t = tv(id);
+            String before = t.levels.text();
+            if (cast != null || dlna != null) {
+                if (cast != null) t.levels.cast(cast);
+                else t.levels.dlna(dlna[0], dlna[1]);
+                t.heardAt = clock();
+            } else {
+                t.levels.probeFailed(t.heardAt == null ? Long.MAX_VALUE : clock() - t.heardAt);
+            }
+            differs = !before.equals(t.levels.text());
+        }
+        if (differs) tell(id);
     }
 
     /** The TV this phone shows its screen or a show on now, or null. */

@@ -71,7 +71,7 @@ public class StatusActivity extends Activity {
     private LinearLayout navBar;
     private GalleryPane gallery;
     private ImageButton scanFab;
-    private boolean started, browsing;
+    private boolean started, browsing, othersHeld;
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
@@ -210,6 +210,11 @@ public class StatusActivity extends Activity {
             ReceiverBrowse.hold(this);
             browsing = true;
         }
+        // TVs without Luch (Cast, DLNA, AirPlay) take the phone's videos and photos: looked for while it is in front
+        if (!tvMode && !othersHeld) {
+            OtherDiscovery.hold(this);
+            othersHeld = true;
+        }
         calmed = false;
         render();
         stir();
@@ -265,6 +270,10 @@ public class StatusActivity extends Activity {
         if (browsing) {
             ReceiverBrowse.release(true);
             browsing = false;
+        }
+        if (othersHeld) {
+            OtherDiscovery.release();
+            othersHeld = false;
         }
         updateAnswer = null;
         Luch.removeListener(listener);
@@ -1895,7 +1904,7 @@ public class StatusActivity extends Activity {
         TextView label = Ui.label(this, getString(R.string.nav_tvs_nearby));
         label.setPadding(dp(8), dp(24), 0, dp(10));
         content.addView(label);
-        List<Luch.Receiver> list = new ArrayList<>(Luch.receivers());
+        List<Luch.Receiver> list = OtherTvs.listed(Luch.receivers());
         if (demo) list = java.util.Arrays.asList(DEMO_TVS);
         list = ReceiverChoice.order(list, getSharedPreferences("luch", MODE_PRIVATE).getString("share_last", null));
         // Each TV's volume and battery under its name: what is known now, each probe's answer as it comes (4e).
@@ -1968,7 +1977,7 @@ public class StatusActivity extends Activity {
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(44), dp(40));
         pp.rightMargin = dp(8);
         // Only where its way plays files: a TV's browser shows the screen and plays the sound, no photos.
-        List<String> can = Ways.can(Ways.chosen(Ways.forReceiver(r), pickedWay(r.id)).key);
+        List<String> can = Ways.chosen(Ways.forReceiver(r), pickedWay(r.id)).can;
         if (can.contains("media") || can.contains("photo")) row.addView(photos, pp);
         TextView go = Ui.text(this, getString(R.string.tv_show_screen), 14, receivingNow ? Ui.MUTED : Ui.ON_AMBER, true);
         go.setGravity(Gravity.CENTER);
@@ -1978,7 +1987,8 @@ public class StatusActivity extends Activity {
             if (receivingNow) Toast.makeText(this, R.string.busy_receiving, Toast.LENGTH_SHORT).show();
             else if (!getIntent().getBooleanExtra("demo", false)) startSend(r);
         });
-        row.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        // A TV without Luch shows no screen from the phone: its videos and photos only
+        if (can.contains("mirror")) row.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
         // The way to it and Other ways… under the buttons, from below the name to the card's edge: a phone's row is
         // too narrow beside them for the way's name and its badges.
         LinearLayout tv = new LinearLayout(this);

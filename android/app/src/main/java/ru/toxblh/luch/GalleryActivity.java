@@ -53,12 +53,14 @@ public class GalleryActivity extends Activity implements GalleryPane.Host {
     @Override
     protected void onStart() {
         super.onStart();
+        OtherDiscovery.hold(this);   // TVs without Luch in the TV chip's list
         pane.start();
     }
 
     @Override
     protected void onStop() {
         pane.stop();
+        OtherDiscovery.release();
         super.onStop();
     }
 

@@ -209,6 +209,8 @@
     <string name="cast_web_page">Это ссылка на веб-страницу. Телевизор показывает видео, музыку, фото и PDF; страницу можно показать вместе с экраном.</string>
     <string name="cast_no_mode">«%s» пока не умеет это показывать: обновите на нём Луч</string>
     <string name="cast_no_youtube">На «%s» нет приложения YouTube</string>
+    <string name="cast_other_gone">«%s» больше не найден в этой сети</string>
+    <string name="cast_other_no_mode">На «%s» нет Луча: с этого телефона он берёт видео и музыку, а по Cast и DLNA и фото. Для остального поставьте на него Луч.</string>
     <string name="cast_unsupported">Такие файлы Луч не показывает</string>
     <string name="cast_denied">Отказано на «%s»</string>
     <string name="cast_no_answer">На «%s» никто не ответил</string>
