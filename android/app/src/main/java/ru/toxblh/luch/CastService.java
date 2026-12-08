@@ -567,6 +567,7 @@ public class CastService extends Service {
                 fail("cancelled".equals(r.reason) ? null : refusal(r), "other_device".equals(r.reason));
             } catch (Link.Failure f) {
                 fail("busy".equals(f.code) ? service.getString(R.string.cast_busy, to.name)
+                        : "screen_not_shown".equals(f.code) ? service.getString(R.string.cast_screen_never, to.name)
                         : service.getString(R.string.cast_failed, f.getMessage()), false);
             } catch (InterruptedException e) {
                 fail(null, false);
@@ -922,6 +923,14 @@ public class CastService extends Service {
         @Override
         public void allowOnTv() {
             status = service.getString(R.string.cast_allow, to.name);
+            post(status);
+            notifyState();
+        }
+
+        /** The TV did not open its screen: the show waits there for its person, this link with it (Link.request). */
+        @Override
+        public void screenNotShown() {
+            status = service.getString(R.string.cast_screen_not_shown, service.getString(R.string.setting_open_shows));
             post(status);
             notifyState();
         }

@@ -206,6 +206,8 @@
     <string name="cast_youtube">Playing in YouTube on “%s”</string>
     <string name="cast_busy">“%s” is showing something else and was not let go</string>
     <string name="cast_failed">Could not show it: %s</string>
+    <string name="cast_screen_not_shown">The TV did not open the player. Open Luch on the TV: the show opens by itself (it waits a minute). To have it open without this: on the TV, Luch → Settings → “%s”.</string>
+    <string name="cast_screen_never">Nobody opened Luch on “%s”: the show ended</string>
     <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
     <string name="cast_vpn">A VPN is on and takes this phone\'s local traffic into its tunnel, so the TV can\'t be reached. In the VPN app, exclude Luch (WireGuard: Excluded applications) or let local network traffic through, then try again.</string>
     <string name="cast_no_link">Nothing to show: no file and no link</string>

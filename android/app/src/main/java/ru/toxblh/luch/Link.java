@@ -45,6 +45,8 @@ final class Link implements Closeable {
     /** How long a pairing may wait for the person: the Allow (60 s), then the code (2 min). */
     private static final long PAIR_WAIT_MS = 190_000;
     private static final long ANSWER_MS = 8_000;
+    /** How long a show whose screen did not come up waits on the TV (a minute), and a little more. */
+    static final long SCREEN_WAIT_MS = 70_000;
 
     /** What a connection needs from the person. */
     interface Ui {
@@ -53,6 +55,13 @@ final class Link implements Closeable {
 
         /** The six digits the TV shows, typed on this phone; null when the person gave up. */
         String code() throws InterruptedException;
+
+        /**
+         * The TV did not bring its screen up ({@code screen_not_shown}, PROTOCOL.md 4): the show waits there a minute
+         * for its person to open Luch; the request goes on waiting for the late ready.
+         */
+        default void screenNotShown() {
+        }
     }
 
     /** The receivers' pinned certificates, by receiver id: SHA-256 of the DER, in hex. */
@@ -207,7 +216,7 @@ final class Link implements Closeable {
     private JSONObject awaitAnswer(JSONObject msg, String t, String ok, Ui ui, long deadline, java.util.List<JSONObject> others)
             throws IOException, JSONException {
         long again = 0;
-        boolean asked = false;
+        boolean asked = false, notShown = false;
         String why = null;
         while (true) {
             long now = System.currentTimeMillis();
@@ -232,6 +241,19 @@ final class Link implements Closeable {
             if (mt.equals(ok)) {
                 letIn = true;
                 return m;
+            }
+            if (notShown && "stop".equals(mt)) {
+                // nobody opened Luch on the TV in its minute: the show is over there
+                throw new Failure(m.optString("reason", "screen_not_shown"), null);
+            }
+            if ("error".equals(mt) && "screen_not_shown".equals(m.optString("code"))
+                    && m.optString("for", t).equals(t)) {
+                // not a failure: the show waits on the TV for its person, the ready comes once Luch is opened there
+                letIn = true;
+                if (!notShown) ui.screenNotShown();
+                notShown = true;
+                deadline = Math.max(deadline, System.currentTimeMillis() + SCREEN_WAIT_MS);
+                continue;
             }
             if ("error".equals(mt) && (m.optString("for", t).equals(t))) {
                 if ("not_allowed".equals(m.optString("code")) && !secure && !letIn) {
