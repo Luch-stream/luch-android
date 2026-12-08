@@ -215,6 +215,25 @@ public class PlayCapsTest {
     }
 
     @Test
+    public void thePlayerIsGivenTheDecoderTheCriteriaPicked() {
+        // The player takes the first decoder that says it can: a lowered hardware one would drop frames again while
+        // the criteria counted on the software one. That one goes first; the rest stay behind it, in their order.
+        List<PlayCaps.Decoder> d = new ArrayList<>();
+        d.add(new Fake("hw.vp9", VP9, true, 3840, 2160, 60));
+        d.add(new Fake("c2.android.vp9.decoder", VP9, false, 3840, 2160, 30));
+        PlayCaps.Learned l = none();
+        l.learn(VP9, "hw.vp9", 3840, 2160, 30, PlayFacts.Outcome.DROPS);
+        PlayCaps c = PlayCaps.of(d, l);
+        List<String> system = Arrays.asList("hw.vp9", "c2.android.vp9.decoder");
+        assertEquals(Arrays.asList("c2.android.vp9.decoder", "hw.vp9"), c.order(VP9, 3840, 2160, 30, system));
+        // where the hardware one is not lowered, or the format is beyond both, the system's order stands
+        assertEquals(system, c.order(VP9, 1920, 1080, 30, system));
+        assertEquals(system, c.order(VP9, 3840, 2160, 60, system));
+        assertEquals(system, c.order(VP9, 0, 0, 0, system));
+        assertEquals(Arrays.asList("x"), c.order("video/unknown", 3840, 2160, 30, Arrays.asList("x")));
+    }
+
+    @Test
     public void namesForPeople() {
         assertEquals("VP9 2160p", PlayCaps.describe(VP9, 3840, 2160, 0));
         assertEquals("VP9 2160p", PlayCaps.describe(VP9, 3840, 2160, 30));

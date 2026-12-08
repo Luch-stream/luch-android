@@ -170,6 +170,23 @@ final class PlayCaps {
         return lowered != null ? new Fit(Level.LOWERED, lowered.name()) : new Fit(Level.NO, null);
     }
 
+    /**
+     * The player's decoders for a format ({@code names}, in the system's order) with the one the criteria picked
+     * first: the player takes the first that says it can, which would be a lowered hardware decoder that drops
+     * frames again where a software one plays it. The others stay behind it, in their order.
+     */
+    List<String> order(String mime, int w, int h, double fps, List<String> names) {
+        Fit fit = fit(mime, w, h, fps);
+        if ((fit.level != Level.HARDWARE && fit.level != Level.SOFTWARE) || fit.decoder == null
+                || !names.contains(fit.decoder) || names.get(0).equals(fit.decoder)) {
+            return names;
+        }
+        List<String> out = new ArrayList<>(names.size());
+        out.add(fit.decoder);
+        for (String n : names) if (!n.equals(fit.decoder)) out.add(n);
+        return out;
+    }
+
     // ---- the criteria as sent -------------------------------------------------------------------------------
 
     /** A decoder's ladder: the highest step at each size, as declared and as it stands after what was learned. */
