@@ -5,7 +5,7 @@ Luch pushes a screen, a window, a video or photos from a computer (the *sender*)
 finds and starts a session. v0 is discovery and the control channel in plain TCP; v1 is the same channel over TLS,
 with pairing (section 3a) and sealed media (section 4). How it is kept safe, and why so, is in section 8.
 
-The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`) are written down exactly,
+The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`) are written down exactly,
 field by field, in [protocol/schema](protocol/schema) (JSON Schema, draft 2020-12): every implementation checks what it
 sends against them, and reads what older versions sent (`protocol/legacy`). [protocol/README.md](protocol/README.md)
 says how. Where this text and a schema differ, fix whichever is wrong in the same change.
@@ -33,7 +33,7 @@ the camera: a sender climbs to them only when its person asked it to look harder
 | Who | Service type | Port | TXT |
 |---|---|---|---|
 | Receiver | `_luch._tcp` | its plain control port (default 47800) | `v=0`, `id=<uuid>`, `name=<display name>`, `model=<model>`, `dec=avc,hevc`, `tls=<TLS port>` (default 47802) |
-| Sender | `_luchsrc._tcp` | its control port (0 = not listening; still announced so receivers can list it) | `v=0`, `id=<uuid>`, `name=<host name>` |
+| Sender | `_luchsrc._tcp` | its control port (0 = not listening; still announced so receivers can list it) | `v=0`, `id=<uuid>`, `name=<host name>`, `ask=<TLS port>` when it takes a TV's request for its screen (4n) |
 
 - `id` is a random UUID made once and kept; names may change, `id` doesn't.
 - Both sides browse the other's type, so each can show who is around.
@@ -1191,6 +1191,59 @@ Android: the L2CAP server needs Android 10 and, on 12+, "Nearby devices" (`BLUET
 They are asked for once on the status screen, never because of a request. The group's own address is never put in
 the card or used for discovery.
 
+## 4n. The TV asks for a computer's screen
+
+The other way round from everything above: the person is at the TV and wants a computer's screen on it ("Show this
+computer's screen"), like picking a laptop from the TV's remote. The TV only asks; the sender decides and, on yes,
+starts its usual mirror (section 4) over its own control channel. Nothing is ever shown without the sender's person
+saying yes, except for a TV they told to be let in always.
+
+1. **Who can be asked.** A sender that takes requests says `ask=<port>` in its `_luchsrc._tcp` TXT (1a): a TLS port,
+   any number. The TV lists the senders it sees there; one whose `id` it paired with (section 3a) can be asked, the
+   others are listed as needing a pairing first (show something on this TV from that computer once).
+2. **The channel.** TCP from the TV to that port, TLS 1.2 or 1.3, both sides with the certificate they pair with (the
+   TV's receiver certificate, the sender's own). Each side checks the other's fingerprint against its pin: the TV the
+   one it paired under the sender's `id`, the sender the one it pinned for the receiver the request names. No plain
+   port: a request is never taken without TLS. Sockets bound to the interface the sender was found on (section 2).
+   One JSON object per line, as section 3.
+
+```
+receiver → {"t":"screen_request","id":"<receiver uuid>","name":"Living room TV","app":"luch-android/0.5.3"}
+sender   → {"t":"screen_answer","answer":"asking"}                 the person is asked (only when they are)
+sender   → {"t":"screen_answer","answer":"yes"}                    or "yes" with "remembered":true, nobody asked
+         or {"t":"screen_answer","answer":"no","reason":R,"retry_s":N,"detail":"..."}
+```
+
+   The sender closes after its answer. The TV closing first (Back while waiting) withdraws the request: the
+   question goes away on the sender. `R`: `denied`, `never`, `not_paired`, `busy`, `timeout`, `dismissed`,
+   `unavailable` (schema `screen_answer`; an unknown reason is shown by its detail). The sender answers
+   `not_paired` when the certificate is none it pinned or is pinned under another receiver than the request's
+   `id`; it then shows nothing to its person and keeps nothing.
+3. **The answer, per TV**, a setting on the sender for each paired TV:
+
+| Setting | A request is |
+|---|---|
+| Yes after the first yes (default) | asked about with Allow, Allow always and Deny; once Allow always was chosen, yes at once (`remembered`) |
+| Ask every time | asked about with Allow and Deny |
+| Never | `no`, `never`, without asking |
+
+   Allow is a yes this time; Allow always also remembers it for this TV (the setting stays the default, now
+   answered); Deny is `denied`. The question waits 60 s (`timeout`); closed without a button it is `dismissed`.
+   Forgetting the TV's pairing forgets its setting.
+4. **Limits** (on the sender, per TV by its certificate): one question at a time for all TVs (another is `busy`,
+   `retry_s` 30); at most 5 questions per TV in 10 minutes (then `busy` with the seconds until the oldest leaves
+   the window); after 3 Denies from one TV within an hour, that TV gets `denied` without a question until the hour
+   is over (`retry_s`). A remembered yes and `never` are not counted. A request while this sender already shows its
+   screen on that TV is `yes` at once and starts nothing new.
+5. **While showing.** A sender that started showing because a TV asked says so where its person sees it (a
+   notification or its menu: "Living room TV is showing this screen", with Stop) for as long as it shows.
+6. **On the TV.** The list of senders, then "Asking Linux Laptop..." with Cancel; on `asking`, "Waiting for the
+   answer on Linux Laptop"; on `yes`, "Linux Laptop is starting" until its mirror comes (20 s, then "Linux Laptop
+   did not start"); on `no`, the reason in words (`retry_s` as a time).
+
+Which senders take requests is in `luch-parity` (`spec/screen_request.json`: the answers to every setting, limit
+and pairing, the same on every sender).
+
 ## 5. What the receiver can do (`hw`, `bench` in welcome)
 
 `welcome` also carries:
@@ -1456,6 +1509,11 @@ against the Bluetooth device as it does against an address. The group's passphra
 goes only over that TLS channel to a sender let in; even a paired sender's request is allowed on the TV each time,
 as it changes the TV's radio; the group goes 2 minutes after its last connection. Whoever joins the group still
 meets the TLS port, so the passphrase alone gets nobody onto the screen.
+
+**A TV asking (4n).** The request travels the paired TLS channel only, the other way round, so a TV the sender
+never paired with cannot get past `not_paired`, and an unknown TV shows its person nothing (no prompt to spam).
+A paired TV can only ask: the yes is the sender's person's, or their own earlier "Allow always" for that one TV,
+under the same limits as the TV's own prompts (one question at a time, a pace per TV, a ban after Denies).
 
 **What is not covered yet.** Files, covers and relayed media that a receiver fetches from a sender (sections 4a,
 4b, 4d, 4g) are plain HTTP on the LAN, protected by a random token in the path and by being served only to the
