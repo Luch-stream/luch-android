@@ -1124,8 +1124,8 @@ final class MirrorSession {
      * interpreted, too slow on a TV's CPU to keep a 20 ms track filled.
      */
     private final class SoundLoop {
-        /** Opus: the decoder, on a thread of its own. */
-        OpusDecoding dec;
+        /** Opus: the decoder, libopus here or MediaCodec on a thread of its own. */
+        SoundDecoder dec;
         AudioOut out;
         TrackBuffer buffer;
         long checkedAt = SystemClock.uptimeMillis(), countedAt;
@@ -1329,14 +1329,14 @@ final class MirrorSession {
             Object[] next;
             while ((next = order.poll(nowNs, deadline)) != null) {
                 // No room: this packet is lost (the playout stands in for it).
-                if (!dec.in.offer(next)) audioDecoderBusy++;
+                if (!dec.offer(next)) audioDecoderBusy++;
             }
         }
 
         /** Opus: what the decoder has made ({meta, pcm}), to the playout. */
         private void fromDecoder() {
             Object[] done;
-            while ((done = dec.out.poll()) != null) {
+            while ((done = dec.poll()) != null) {
                 long[] m = (long[]) done[0];
                 long now = System.nanoTime();
                 decodeLag.add((now - m[4]) / 1000.0);
@@ -1362,8 +1362,19 @@ final class MirrorSession {
             if (data == null) return;   // forged or damaged: a moment of silence, nothing else
             boolean config = (flags & FLAG_CONFIG) != 0;
             if (config && !audioPcm && dec == null) {
-                dec = new OpusDecoding(opusDecoder(data));
-                thread(dec, "luch-audio-decoder");
+                OpusNative here = OpusNative.open(data, audioRate);
+                // The track is opened for the session's channels: a head with others stays MediaCodec's, as it was.
+                if (here != null && here.channels() != audioChannels) {
+                    here.close();
+                    here = null;
+                }
+                if (here != null) {
+                    dec = new NativeDecoding(here);
+                } else {
+                    OpusDecoding codec = new OpusDecoding(opusDecoder(data));
+                    thread(codec, "luch-audio-decoder");
+                    dec = codec;
+                }
             }
             // The track: once Opus has its OpusHead, at the first packet for PCM (which has none).
             if (out == null && (audioPcm || dec != null) && recovery.mayOpen(nowNs)) openOutput();
@@ -1617,14 +1628,62 @@ final class MirrorSession {
         }
     }
 
+    /** Opus packets in order in ({meta, data}), their sound out ({meta, pcm}), one output per input. */
+    private interface SoundDecoder {
+        /** False when there is no room: the packet is lost (the playout stands in for it). */
+        boolean offer(Object[] job);
+
+        /** The next sound made, or null. */
+        Object[] poll();
+
+        void stop();
+    }
+
+    /**
+     * libopus on the audio thread (OpusNative): a packet is decoded as it is offered, in tens of microseconds, and
+     * its sound is there at once. A packet libopus cannot decode gives no sound (the playout stands in for it), as
+     * MediaCodec gives none.
+     */
+    private final class NativeDecoding implements SoundDecoder {
+        private final OpusNative opus;
+        private final java.util.ArrayDeque<Object[]> out = new java.util.ArrayDeque<>();
+
+        NativeDecoding(OpusNative opus) {
+            this.opus = opus;
+        }
+
+        @Override
+        public boolean offer(Object[] job) {
+            long[] meta = (long[]) job[0];
+            byte[] data = (byte[]) job[1];
+            long queued = System.nanoTime();
+            short[] chunk = opus.decode(data, data.length);
+            if (chunk == null || chunk.length == 0) return true;
+            if (out.size() >= RX_SLOTS) return false;
+            out.add(new Object[]{new long[]{meta[0], meta[1], meta[2], meta[3], queued}, chunk});
+            return true;
+        }
+
+        @Override
+        public Object[] poll() {
+            return out.poll();
+        }
+
+        @Override
+        public void stop() {
+            opus.close();
+        }
+    }
+
     /**
      * The Opus decoder on a thread of its own. Every MediaCodec call waits for the codec's looper, and on a slow TV
      * (the XGIMI MoGo 4) those waits took well over half the audio thread's time: the track it should have kept filled
      * ran dry while it waited. Packets in order come in ({meta, data}: meta {seq, pts, D, arrival}), their sound goes
      * out ({meta, pcm}, meta with when it went into the decoder): an Opus decoder gives one output per input, in order
-     * (its own output pts are shifted by the pre-skip).
+     * (its own output pts are shifted by the pre-skip). Where libopus is not in the APK, or for a stream it does not
+     * decode as this would (NativeDecoding).
      */
-    private final class OpusDecoding implements Runnable {
+    private final class OpusDecoding implements Runnable, SoundDecoder {
         final java.util.concurrent.ArrayBlockingQueue<Object[]> in =
                 new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS), out =
                 new java.util.concurrent.ArrayBlockingQueue<>(RX_SLOTS);
@@ -1637,6 +1696,16 @@ final class MirrorSession {
 
         OpusDecoding(MediaCodec dec) {
             this.dec = dec;
+        }
+
+        @Override
+        public boolean offer(Object[] job) {
+            return in.offer(job);
+        }
+
+        @Override
+        public Object[] poll() {
+            return out.poll();
         }
 
         @Override
@@ -1701,7 +1770,8 @@ final class MirrorSession {
         }
 
         /** Ends the thread, which releases the decoder; waits a moment for it. */
-        void stop() {
+        @Override
+        public void stop() {
             stopped = true;
             try {
                 done.await(500, java.util.concurrent.TimeUnit.MILLISECONDS);

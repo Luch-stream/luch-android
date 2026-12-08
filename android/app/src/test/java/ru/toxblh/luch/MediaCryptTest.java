@@ -34,6 +34,29 @@ public class MediaCryptTest {
 
     static final String VECTOR = "c88e092ce36d77f6a5954720c3a59966db75e601486ef8e09989";
 
+    /**
+     * The cipher bound to one implementation (no provider chosen again at each init) seals and opens, frame after
+     * frame under new nonces, as a cipher from Cipher.getInstance does.
+     */
+    @Test
+    public void theBoundCipherWorksFrameAfterFrame() throws Exception {
+        MediaCrypt c = new MediaCrypt(KEY);
+        javax.crypto.spec.SecretKeySpec key = new javax.crypto.spec.SecretKeySpec(KEY, "AES");
+        javax.crypto.Cipher plain = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+        for (int seq = 0; seq < 300; seq++) {
+            byte[] aad = MediaCrypt.aad(header(0, PLAIN.length + 16), 0);
+            byte[] sealed = c.seal(2, seq, aad, PLAIN);
+            plain.init(javax.crypto.Cipher.ENCRYPT_MODE, key,
+                    new javax.crypto.spec.GCMParameterSpec(128, MediaCrypt.nonce(2, seq)));
+            plain.updateAAD(aad);
+            assertArrayEquals("seq " + seq, plain.doFinal(PLAIN), sealed);
+            byte[] buf = sealed.clone();
+            assertEquals(PLAIN.length, c.open(2, seq, aad, buf, 0, buf.length));
+        }
+        assertEquals(VECTOR, Pairing.hex(new MediaCrypt(KEY).seal(1, 7,
+                MediaCrypt.aad(header(0, PLAIN.length + 16), 0), PLAIN)));
+    }
+
     @Test
     public void opensInPlaceWhateverTheShardIndex() throws Exception {
         MediaCrypt c = new MediaCrypt(KEY);

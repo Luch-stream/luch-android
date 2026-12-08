@@ -90,6 +90,12 @@ android {
                 applicationIdSuffix = '.dev'
                 versionNameSuffix = '-dev'
             }
+            // -PluchProfile: the debug build not debuggable, so that ART runs it as it runs a release (a debuggable
+            // app's JIT and checks change what a profile shows) while the instrumented tests still drive it: for
+            // simpleperf on an emulator, whose root reaches a process that is not debuggable.
+            if (project.hasProperty('luchProfile')) {
+                debuggable = false
+            }
         }
         release {
             minifyEnabled = true

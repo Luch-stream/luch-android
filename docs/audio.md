@@ -252,10 +252,19 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset). Paths a
 | Clock drift | decoded frames dropped while ≥ 40 ms waits (Android) or > 30 ms (desktop); a full queue is flushed (`AndroidAudioRenderer.java:191`, `AudioStream.c:151-155`) | refills to 60 ms after an underrun, trims back to 50 ms past 110 ms, every jump cross-faded (`lib.rs:421-472`) | single frames dropped or repeated, ≤ 0.1 %, from the arrivals' slope and the track's timestamps |
 | A/V sync | none | none | optional (`sync`), and scheduled playout for groups |
 
+## Decoding in the process
+
+Opus is decoded by libopus 1.5.2 in libluchaudio (`src/main/cpp/opus/`, Xiph's release less its build files and
+dnn/; fixed point and plain C, as Android's own libopus is built) on the audio thread, one call a packet
+(`OpusNative`). MediaCodec's decoder took, for every 5 ms packet, a queue and a dequeue on each side, its own looper
+and a binder call: in a sealed 1080p30 mirror on the TV emulator, most of the receiver's CPU. The sound is the same,
+sample for sample (`OpusNativeTest`: the same packets through both). MediaCodec stays for an APK without the library
+and for a stream libopus is not asked to decode (a head other than mono or stereo, or channels other than the
+session's).
+
 ## Still to do
 
-- libopus PLC instead of the fade (MediaCodec cannot; it needs libopus in the APK, which F-Droid's build would have
-  to build from source).
+- libopus PLC instead of the fade (MediaCodec cannot). libopus is in the APK now (below); its PLC is not used yet.
 - A microphone check of the AAudio output path.
 - The senders: luchd's capture (pipewiresrc on the sink's monitor, 48 kHz, pre-skip 120), the Mac's, Windows' and
   the browser's receivers: the same playout, copies and fades.
