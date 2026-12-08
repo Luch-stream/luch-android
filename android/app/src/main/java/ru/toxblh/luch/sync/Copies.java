@@ -6,7 +6,9 @@ package ru.toxblh.luch.sync;
  * place, and how long D waits for them. A copy is played only for a frame that is not here: on a network that loses
  * nothing every frame comes before its copies, and the sound is exactly what it would be without them. Nor is a copy
  * of a frame from before the sound started (the first half second is only measured) a frame: it was never awaited.
- * Copies are never measured as lateness. D covers the wait for a copy only for a while after a frame went missing.
+ * Copies are never measured as lateness. D covers the wait for a copy only for a while after a frame went missing:
+ * after a copy came before its frame. A gap in the numbers alone is no loss: packets reordered on the way fill it
+ * (until December 2026 one did, and D waited for copies 30 s after any reorder, 20 ms more).
  * Pure code: the simulator runs it.
  */
 public final class Copies {
@@ -18,12 +20,15 @@ public final class Copies {
     private final long frameUs;
     /** Frames played from a copy lately: their own packet coming after is no repair, and nothing to play twice. */
     private final long[] copied = new long[64];
-    private long first = -1, maxSeq = -1, backUs, lastGapUs = Long.MIN_VALUE / 2;
+    /** Frames that came in their own packet lately. */
+    private final long[] came = new long[64];
+    private long first = -1, maxSeq = -1, backUs, lastGapUs = Long.MIN_VALUE / 2, lastUs;
     private int repaired;
 
     public Copies(long frameUs) {
         this.frameUs = frameUs;
         java.util.Arrays.fill(copied, -1);
+        java.util.Arrays.fill(came, -1);
     }
 
     /**
@@ -33,9 +38,10 @@ public final class Copies {
     public boolean frame(long seq, long nowUs) {
         if (first < 0) first = seq;
         if (maxSeq - seq > InOrder.RESTART) maxSeq = -1;   // the sender started over
-        if (maxSeq >= 0 && seq > maxSeq + 1 && seq - maxSeq < InOrder.RESTART) lastGapUs = nowUs;
         maxSeq = Math.max(maxSeq, seq);
+        lastUs = nowUs;
         int i = slot(seq);
+        came[i] = seq;
         if (copied[i] != seq) return true;
         copied[i] = -1;
         repaired--;   // it was not lost after all
@@ -43,8 +49,10 @@ public final class Copies {
     }
 
     /**
-     * A copy of frame {@code copySeq} in the packet of frame {@code seq}; {@code here} whether the frame came already.
-     * Whether to play it, once it opens: then {@link #played}.
+     * A copy of frame {@code copySeq} in the packet of frame {@code seq} (noted by {@link #frame} just before);
+     * {@code here} whether the frame came already (or its turn has gone by). Whether to play it, once it opens: then
+     * {@link #played}. A copy of a frame that has not come in its own packet: that frame went missing, whether or not
+     * its turn has gone by.
      */
     public boolean wanted(long copySeq, long seq, boolean here) {
         long back = seq - copySeq;
@@ -52,6 +60,7 @@ public final class Copies {
         backUs = Math.max(backUs, back * frameUs);
         // From before the sound started: never awaited (a frame number far below is a sender that started over).
         if (copySeq < first && first - copySeq <= MAX_BACK) return false;
+        if (came[slot(copySeq)] != copySeq) lastGapUs = lastUs;
         return !here;
     }
 
