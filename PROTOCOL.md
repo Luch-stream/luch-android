@@ -292,6 +292,48 @@ how the receiver's own screens stood, which may be upright on a phone held on it
 `output` in `display` is for the record only: a sender sizes the picture from the welcome's (section 5) and does not
 size it again when a `display` arrives.
 
+**A later start in the same session.** A second (or third, ...) `start` on the same connection, without a `stop`
+between, means the sender changed the picture's codec or size and the session goes on. It happens when:
+
+- an encoder refused at the start of the show, after a first `start` had been sent (the sender walks its ladder:
+  the hardware encoders of every codec the receiver shows, the most compact first, then H.264 in software);
+- an encoder that was working broke in the middle of the show (a GPU reset, a VA-API or Media Foundation error, a
+  device removed, a MediaCodec `CodecException`, or no frame for a few seconds) and the next rung is another codec or
+  another size. The rung that broke is not taken again in that session;
+- the size changed (a phone turned, a virtual screen made again).
+
+The receiver answers it as any `start`: a new `ready` (new ports, and over TLS a new `key`), its decoder made again for
+the new codec and size, a `keyframe` asked for. It keeps the screen up and the session on: no `stop`, no going back to
+its home screen. Only the codec, the size and the media's ports and key change. The next rung in the *same* codec and
+size (another encoder of the same codec, e.g. a hardware H.264 that broke, then H.264 in software) sends no `start`: its
+first frame is an IDR with its parameter sets, which the receiver's decoder takes as it is.
+
+Both sides say so in their logs, in the same words on every platform (after each one's prefix: `[luchd]` on Linux,
+`[luch-win]` on Windows, the `Luch` tag in Android's logcat for both its sender and receiver, `[luch-recv] <sender>:`
+for the desktop receiver, the Mac app's lines in `~/Library/Logs/Luch/luch.log` (its receiver's start with `viewer:`),
+and `Luch:` in the browser's console for a web receiver).
+The sender:
+
+```
+encoder <codec> <encoder> refused at start: <why>; next <codec> <encoder>     (or "; no other encoder": the show ends)
+encoder <codec> <encoder> broke mid-show: <why>; next <codec> <encoder>      (or "; no other encoder": the show ends)
+start again with <codec> <W>x<H>: <encoder> refused at start                  each later start it sends, and why:
+start again with <codec> <W>x<H>: <encoder> broke mid-show                    an encoder refused or broke,
+start again with <codec> <W>x<H>: new size                                    or the size changed
+<codec> goes on with <encoder>: no new start, a keyframe first               the next rung is the same codec and size
+```
+
+The receiver, on each `start` after the first of a session:
+
+```
+start again in this session: <old codec> <oW>x<oH> -> <codec> <W>x<H>; decoder reopened
+```
+
+So `encoder video/av01 av1_vaapi broke mid-show: encode: vaSyncSurface failed; next video/avc h264_vaapi`, then
+`start again with video/avc 1920x1080: av1_vaapi broke mid-show` on the sender, and `start again in this session:
+video/av01 1920x1080 -> video/avc 1920x1080; decoder reopened` on the TV, are one step down, not a new show: the
+picture stops for a moment and goes on in H.264.
+
 The receiver ends a session itself with `reason` `back` (Back on the remote) or `screen_closed` (Home, another app
 on top, or the screen staying off; on Android 8+ the session first goes on without the screen, muted, and ends with
 `away_timeout` after 15 minutes if the screen does not come back). A TV whose screen is asleep is woken by `start`; the picture may be stopped for a

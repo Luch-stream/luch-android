@@ -62,6 +62,21 @@ final class Sender {
         return s;
     }
     private static final int MAX_LONG_SIDE = 1920, FPS = 60;
+    /** An encoder that made frames and then none for this long has broken (a still screen is repeated every 100 ms). */
+    private static final long STALL_MS = 5000;
+
+    /** A system property, through getprop, which every app may run: "" when unset. */
+    static String getprop(String name) {
+        try {
+            Process p = new ProcessBuilder("getprop", name).redirectErrorStream(true).start();
+            byte[] b = new byte[64];
+            int n = p.getInputStream().read(b);
+            p.destroy();
+            return n <= 0 ? "" : new String(b, 0, n, "US-ASCII").trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
 
     static volatile Session current;
 
@@ -347,6 +362,12 @@ final class Sender {
                 java.util.Collections.<String>emptyList()).color.json();
     }
 
+    /** A start's video, the first or a later one: the codec and size an encoder took, the rate, the colour. */
+    static JSONObject videoSpec(Plan p, JSONObject welcome) throws org.json.JSONException {
+        return new JSONObject().put("codec", p.mime).put("width", p.w).put("height", p.h).put("fps", FPS)
+                .put("color", color(welcome, p.mime));
+    }
+
     private static byte[] concat(byte[] a, byte[] b) {
         byte[] r = new byte[a.length + b.length];
         System.arraycopy(a, 0, r, 0, a.length);
@@ -483,6 +504,12 @@ final class Sender {
         private AudioFeed feed;
         private volatile int[] pendingSize;
         private int[] currentSize;
+        /** The show's encoders, down its ladder: the codec chosen and the others both ends have (talk). */
+        private EncoderLadder<Opened> encoders;
+        private String chosen;
+        private java.util.List<String> codecs;
+        /** A debug build's test switch (EncoderLadder.failAfter): each encoder breaks after so many frames. */
+        private int failAfter = -1;
         private int dpi;
         private DisplayManager.DisplayListener rotation;
 
@@ -582,18 +609,20 @@ final class Sender {
             JSONObject welcome = link.hello(Link.helloFrom(context, "mirror"), to.id, Link.pins(context), pairUi());
             this.welcome = welcome;
             java.util.Set<String> encodable = encodable();
-            String chosen = chooseCodec(welcome, pref, encodable);
+            chosen = chooseCodec(welcome, pref, encodable);
+            codecs = usable(welcome, encodable);
             int[] wanted = chooseSize();
+            encoders = new EncoderLadder<>(p -> p.software ? softwareEncoderFor(p.mime) : encoderFor(p.mime),
+                    Session::openOne);
+            if (BuildConfig.DEBUG) failAfter = EncoderLadder.failAfter(getprop("debug.luch.encoder"));
             // The encoder before the start: the receiver is told the codec and size that one took.
-            Plan took = openEncoder(ladder(chosen, usable(welcome, encodable), wanted[0], wanted[1]));
+            Plan took = openEncoder(ladder(chosen, codecs, wanted[0], wanted[1]));
             String mime = took.mime;
             int[] size = {took.w, took.h};
             Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoder.getName() + ") " + size[0] + "x"
                     + size[1]);
             DisplayMetrics dm = metrics();
-            JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
-                    .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS)
-                    .put("color", color(welcome, mime)));
+            JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", videoSpec(took, welcome));
             // The sound in a format the receiver plays: none when it plays nothing this phone sends.
             sound = wantAudio ? chooseSound(welcome, soundPref(context), encoderFor(MirrorSession.OPUS) != null) : null;
             if (sound != null) start.put("audio", audioSpec(sound));
@@ -687,36 +716,94 @@ final class Sender {
             return new int[] {w, h};
         }
 
+        /** An encoder at work and the surface the virtual display draws into. */
+        static final class Opened {
+            final MediaCodec codec;
+            final Surface input;
+
+            Opened(MediaCodec codec, Surface input) {
+                this.codec = codec;
+                this.input = input;
+            }
+        }
+
+        /** {@code name} made for {@code p} and started; when it refuses, what it says it takes goes to the log. */
+        private static Opened openOne(Plan p, String name) throws IOException {
+            MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras, p.color);
+            try {
+                Surface input = e.createInputSurface();
+                e.start();
+                return new Opened(e, input);
+            } catch (RuntimeException failed) {
+                e.release();
+                Log.w(TAG, "sender encoder " + name + " takes " + caps(name, p.mime));
+                throw failed;
+            }
+        }
+
+        /** The ladder's lines, in the log (PROTOCOL.md 4 quotes them). */
+        private void logLadder() {
+            for (String line : encoders.drain()) Log.w(TAG, line);
+        }
+
         /**
-         * The first of {@code plans} an encoder takes, started, as the session's {@link #encoder} with its input in
-         * {@link #encoderInput}. Each refusal goes to the log with what the encoder says it takes; when none takes any,
-         * the error lists them all.
+         * The first of {@code plans} an encoder takes (none that broke this session), started, as the session's
+         * {@link #encoder} with its input in {@link #encoderInput}; when none takes any, the error lists them all.
          */
         private Plan openEncoder(java.util.List<Plan> plans) throws IOException {
-            StringBuilder refused = new StringBuilder();
-            java.util.Set<String> tried = new java.util.HashSet<>();
-            for (Plan p : plans) {
-                String name = p.software ? softwareEncoderFor(p.mime) : encoderFor(p.mime);
-                // a phone with no hardware H.264 has already tried its software one
-                if (name == null || !tried.add(name + " " + p.w + "x" + p.h + " " + p.extras + " " + p.color)) continue;
-                MediaCodec e = null;
-                try {
-                    e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras, p.color);
-                    Surface input = e.createInputSurface();
-                    e.start();
-                    if (refused.length() > 0) Log.w(TAG, "sender encoder took " + p + " after refusing:" + refused);
-                    encoder = e;
-                    encoderInput = input;
-                    config = null;
-                    return p;
-                } catch (RuntimeException | IOException failed) {
-                    if (e != null) e.release();
-                    refused.append("\n  ").append(p).append(" on ").append(name).append(": ").append(failed);
-                    Log.w(TAG, "sender encoder " + name + " refused " + p + ": " + failed + "; it takes "
-                            + caps(name, p.mime));
-                }
+            try {
+                EncoderLadder.Rung<Opened> r = encoders.start(plans);
+                use(r);
+                return r.plan;
+            } finally {
+                logLadder();
             }
-            throw new IOException("no encoder took any format:" + refused);
+        }
+
+        private void use(EncoderLadder.Rung<Opened> r) {
+            encoder = r.encoder.codec;
+            encoderInput = r.encoder.input;
+            config = null;
+        }
+
+        /** Lets go of the encoder at work, which the virtual display no longer draws into. */
+        private void releaseEncoder() {
+            MediaCodec old = encoder;
+            encoder = null;
+            if (old == null) return;
+            try {
+                old.stop();
+            } catch (RuntimeException ignored) {
+            }
+            try {
+                old.release();
+            } catch (RuntimeException ignored) {
+            }
+        }
+
+        /**
+         * The encoder that worked broke in the middle of the show ({@code why}): the next rung of the ladder takes
+         * over, at the screen's size now. Another codec or size is a new start; the same codec and size goes on at
+         * the next keyframe. Nothing left ends the show with every failure named.
+         */
+        private Plan stepDown(String why) throws Exception {
+            String was = encoder == null ? "?" : encoder.getName();
+            // The display lets go of the broken encoder first: a phone may have room for one hardware encoder only.
+            if (display != null) display.setSurface(null);
+            releaseEncoder();
+            EncoderLadder.Step<Opened> step = encoders.broke(why, ladder(chosen, codecs, currentSize[0], currentSize[1]));
+            logLadder();
+            Reports.error(context, "encoder broke mid-show", new IllegalStateException(was + ": " + why), null);
+            if (step.next == null) throw new IOException(step.words);
+            use(step.next);
+            Plan p = step.next.plan;
+            if (step.newStart) {
+                tell(p, encoders.brokeWhy(step));
+            } else {
+                display.setSurface(encoderInput);
+                wantKey = true;
+            }
+            return p;
         }
 
         /** The phone turned: the picture is made again at the new size, and the receiver is told with a new start. */
@@ -742,35 +829,34 @@ final class Sender {
         }
 
         /** Same session, new size: stop the encoder, say start again with the new size, resize the display onto a new encoder. */
-        private int[] resize(String mime, int[] wanted) throws Exception {
-            MediaCodec old = encoder;
-            if (old != null) {
-                try {
-                    old.stop();
-                } catch (RuntimeException ignored) {
-                }
-                old.release();
-            }
-            encoder = null;
+        private Plan resize(String mime, int[] wanted) throws Exception {
+            if (display != null) display.setSurface(null);
+            releaseEncoder();
             // the same codec (the receiver's session goes on in it), the size an encoder takes
             Plan took = openEncoder(ladder(mime, java.util.Collections.singletonList(mime), wanted[0], wanted[1]));
-            int[] size = {took.w, took.h};
+            tell(took, "new size");
+            // the rotation watch compares with the size asked for, not a smaller one an encoder took
+            currentSize = wanted;
+            return took;
+        }
+
+        /**
+         * A later start of the session, in {@code p}'s codec and size ({@code why}: for the log): the receiver answers
+         * ready with new ports, and the virtual display draws at the new size into the new encoder.
+         */
+        private void tell(Plan p, String why) throws Exception {
+            Log.i(TAG, EncoderLadder.againLine(p, why));
             readyPort = 0;
-            JSONObject again = new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
-                    .put("codec", mime).put("width", size[0]).put("height", size[1]).put("fps", FPS)
-                    .put("color", color(welcome, mime)));
+            JSONObject again = new JSONObject().put("t", "start").put("mode", "mirror").put("video", videoSpec(p, welcome));
             if (feed != null && sound != null) again.put("audio", audioSpec(sound));
             if (watchDevice(context)) again.put("watch_device", true);
             send(again);
             long until = SystemClock.elapsedRealtime() + 4000;
             while (readyPort == 0 && !ended && SystemClock.elapsedRealtime() < until) SystemClock.sleep(20);
-            if (readyPort == 0) throw new IOException("the receiver did not answer the new size");
+            if (readyPort == 0) throw new IOException("the receiver did not answer the new start");
             if (feed != null && audioPort > 0) feed.setPort(audioPort); // the new session has new sockets
-            display.resize(size[0], size[1], dpi);
+            display.resize(p.w, p.h, dpi);
             display.setSurface(encoderInput);
-            // the rotation watch compares with the size asked for, not a smaller one an encoder took
-            currentSize = wanted;
-            return size;
         }
 
         /** What the receiver says: pong, keyframe, stats, stop, error; pings are answered by the link. */
@@ -885,30 +971,60 @@ final class Sender {
             String name = encoder.getName();
             String codec = MirrorSession.codecName(mime);
             String res = size[0] + "x" + size[1];
+            // Frames out of the encoder at work, and when the last came: one that makes none for STALL_MS after its
+            // first (a still screen is repeated every 100 ms, makeEncoder) is taken to have broken.
+            int made = 0;
+            long lastOut = SystemClock.elapsedRealtime();
             while (!ended) {
                 int[] want = pendingSize;
+                Plan moved = null;
                 if (want != null) {
                     pendingSize = null;
-                    size = resize(mime, want);
-                    port = readyPort;
+                    moved = resize(mime, want);
+                }
+                byte[] data = null;
+                int flags = 0;
+                long pts = 0;
+                try {
+                    if (wantKey) {
+                        wantKey = false;
+                        Bundle b = new Bundle();
+                        b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                        encoder.setParameters(b);
+                    }
+                    int i = encoder.dequeueOutputBuffer(info, 100_000);
+                    if (i >= 0) {
+                        ByteBuffer buf = encoder.getOutputBuffer(i);
+                        data = new byte[info.size];
+                        buf.position(info.offset);
+                        buf.get(data, 0, info.size);
+                        flags = info.flags;
+                        pts = info.presentationTimeUs;
+                        encoder.releaseOutputBuffer(i, false);
+                        made++;
+                        lastOut = SystemClock.elapsedRealtime();
+                        if (failAfter >= 0 && made > failAfter) {
+                            throw new IllegalStateException("the test switch: fail-after:" + failAfter);
+                        }
+                    } else if (made > 0 && SystemClock.elapsedRealtime() - lastOut > STALL_MS) {
+                        throw new IllegalStateException("no frame for " + STALL_MS / 1000 + " s");
+                    }
+                } catch (IllegalStateException broke) {   // MediaCodec.CodecException is one
+                    if (ended) throw broke;
+                    moved = stepDown(String.valueOf(broke.getMessage()));
+                    data = null;
+                }
+                if (moved != null) {
+                    mime = moved.mime;
+                    size = new int[] {moved.w, moved.h};
+                    port = readyPort == 0 ? port : readyPort;
                     res = size[0] + "x" + size[1];
                     name = encoder.getName();
+                    codec = MirrorSession.codecName(mime);
+                    made = 0;
+                    lastOut = SystemClock.elapsedRealtime();
                 }
-                if (wantKey) {
-                    wantKey = false;
-                    Bundle b = new Bundle();
-                    b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
-                    encoder.setParameters(b);
-                }
-                int i = encoder.dequeueOutputBuffer(info, 100_000);
-                if (i >= 0) {
-                    ByteBuffer buf = encoder.getOutputBuffer(i);
-                    byte[] data = new byte[info.size];
-                    buf.position(info.offset);
-                    buf.get(data, 0, info.size);
-                    int flags = info.flags;
-                    long pts = info.presentationTimeUs;
-                    encoder.releaseOutputBuffer(i, false);
+                if (data != null) {
                     if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                         config = data;
                         continue;
