@@ -215,10 +215,15 @@ final class Caps {
         d.getRealSize(size); // Already includes rotation, including on Android 5.
         // What the screen really shows: a TV may draw its menus at 1920x1080 and scale them up to a 3840x2160 panel,
         // where a video plane (our SurfaceView) still gets every pixel.
-        Display.Mode m = Build.VERSION.SDK_INT >= 23 ? d.getMode() : null;
-        return stands(out, size.x, size.y, d.getRefreshRate(), d.getRotation(),
-                m == null ? 0 : m.getPhysicalWidth(), m == null ? 0 : m.getPhysicalHeight(),
-                m == null ? 0f : m.getRefreshRate());
+        float[] mode = Build.VERSION.SDK_INT >= 23 ? mode(d) : new float[3];
+        return stands(out, size.x, size.y, d.getRefreshRate(), d.getRotation(), (int) mode[0], (int) mode[1], mode[2]);
+    }
+
+    /** The mode the screen really runs at: width, height, rate (Android 6+; Display.Mode is not there before). */
+    @android.annotation.TargetApi(23)
+    private static float[] mode(Display d) {
+        Display.Mode m = d.getMode();
+        return m == null ? new float[3] : new float[] {m.getPhysicalWidth(), m.getPhysicalHeight(), m.getRefreshRate()};
     }
 
     /** `stands` from plain numbers: `turns` quarter turns; a mode of 0x0 (Android 5, none known) gives no `output`. */
