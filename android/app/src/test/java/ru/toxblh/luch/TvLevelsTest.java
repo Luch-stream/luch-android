@@ -32,8 +32,24 @@ public class TvLevelsTest {
                     JSONObject d = step.getJSONObject("dlna");
                     l.dlna(d.optString("CurrentVolume", null), d.optString("CurrentMute", null));
                 }
+                if (step.has("failed")) {
+                    l.probeFailed(Math.round(step.getJSONObject("failed").getDouble("heard_s_ago") * 1000));
+                }
             }
-            assertEquals(row.getString("name"), row.getString("text"), l.text());
+            String name = row.getString("name");
+            assertEquals(name, row.getString("text"), l.text(true));
+            assertEquals(name + " (no 🪫)", row.optString("text_no_low", row.getString("text")), l.text(false));
+        }
+    }
+
+    @Test
+    public void whomTheQueryAsksFollowsTheSharedTable() throws Exception {
+        JSONArray rows = new JSONObject(resource("/levels.json")).getJSONArray("ask");
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            Long ago = row.isNull("asked_s_ago") ? null : Math.round(row.getDouble("asked_s_ago") * 1000);
+            assertEquals(row.getString("name"), row.getBoolean("ask"),
+                    TvLevels.shouldAsk(row.getBoolean("tls"), row.getBoolean("connected"), ago));
         }
     }
 
@@ -42,7 +58,7 @@ public class TvLevelsTest {
         TvLevels l = new TvLevels();
         l.welcome(new JSONObject("{\"volume\":{\"level\":35,\"muted\":false}}"));
         l.heard(new JSONObject("{\"t\":\"photo_index\",\"index\":2,\"level\":90}"));
-        assertEquals("🔊 35%", l.text());
+        assertEquals("🔊 35%", l.text(true));
     }
 
     @Test
