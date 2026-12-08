@@ -128,8 +128,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private JSONObject cannotDecode;
     /** What the playback really does (decoder, size, drops), set against the criteria (PlayCaps); null before. */
     private PlayFacts facts;
-    /** The decoder's counters and the time played when {@link #facts} began: a size of an HLS stream is one facts. */
-    private int renderedAtStart, droppedAtStart;
+    /**
+     * Frames shown and dropped since {@link #facts} began, across the counters starting over, and the time played
+     * then: a size of an HLS stream is one facts.
+     */
+    private final FrameCounts frames = new FrameCounts();
     private long playedAtStart;
     /** Time played in this player, and since when it plays (elapsed realtime), or -1. */
     private long played, playingSince = -1;
@@ -537,8 +540,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         finishFacts();
         DecoderCounters c = p.getVideoDecoderCounters();
         if (c != null) c.ensureUpdated();
-        renderedAtStart = c == null ? 0 : c.renderedOutputBufferCount;
-        droppedAtStart = c == null ? 0 : c.droppedBufferCount;
+        frames.start(c, c == null ? 0 : c.renderedOutputBufferCount, c == null ? 0 : c.droppedBufferCount);
         playedAtStart = playedMs();
         facts = new PlayFacts(format.sampleMimeType, decoderName, PlayProbe.hardware(this, decoderName),
                 format.width, format.height, format.frameRate);
@@ -560,8 +562,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         DecoderCounters c = p.getVideoDecoderCounters();
         if (c == null) return;
         c.ensureUpdated();
-        f.update(playedMs() - playedAtStart, c.renderedOutputBufferCount - renderedAtStart,
-                c.droppedBufferCount - droppedAtStart);
+        frames.at(c, c.renderedOutputBufferCount, c.droppedBufferCount);
+        f.update(playedMs() - playedAtStart, frames.rendered(), frames.dropped());
         PlayProbe.now(f);
         if (!factsLogged && f.playedMs >= 10_000) {
             factsLogged = true;
