@@ -3,6 +3,7 @@ package ru.toxblh.luch;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -141,7 +142,7 @@ public final class ReportActivity extends Activity {
         else if (state != null && "voice".equals(form.input)) form.input = "typed";   // the recording is gone
         if (way != VoiceReport.Way.TYPE_ONLY) voice.requestFocus();
         else send.requestFocus();   // the field would bring up the keyboard at once on a phone
-        awaitSend();
+        watchSend();
     }
 
     private View layout() {
@@ -628,11 +629,13 @@ public final class ReportActivity extends Activity {
     private void onSend() {
         if (busy) return;
         stopVoice();
-        busy(true);
-        ProblemReport.send(this, collect(true), () -> {
-            drop();   // the report is in: no copy of the voice stays on the device
-            form.files.clear();
-        });
+        if (dsn == null) {   // a build that sends nowhere: Send makes the file
+            onShare();
+            return;
+        }
+        // One send per report: a second press, or this form made again while it is on its way, watches that one.
+        ProblemReport.send(getApplicationContext(), dsn, collect(true));
+        watchSend();
     }
 
     /** The file for the share sheet or Download/: never with the recording, which goes to the developers only. */
@@ -676,26 +679,75 @@ public final class ReportActivity extends Activity {
         if (recognizer != null) stopVoice();
     }
 
+    /** The send of this report shown here: its progress with a Cancel, then how it ended (ReportSends). */
+    private final ReportSends.Watcher watcher = new ReportSends.Watcher() {
+        @Override
+        public void progress(long done, long total) {
+            runOnUiThread(() -> {
+                if (bar != null) bar.setProgress((int) (done * 1000 / Math.max(1, total)));
+            });
+        }
+
+        @Override
+        public void done(ReportSends.Outcome o) {
+            runOnUiThread(() -> {
+                hideProgress();
+                if (isFinishing() || isDestroyed()) return;
+                if (o.sent != null) {
+                    drop();   // the report is in: no copy of the voice stays on the device
+                    form.files.clear();
+                }
+                busy(false);
+                ProblemReport.show(ReportActivity.this, o);
+            });
+        }
+    };
+
+    private AlertDialog progress;
+    private android.widget.ProgressBar bar;
+
     /**
-     * Made again while this report's Send is on its way: the buttons wait for it, and its end is said here (the
-     * activity that pressed Send is gone).
+     * Shows this report's send, when one is on its way (this form made again meanwhile, or the one that pressed
+     * Send) or its end waits for a form: the buttons stay off until it is over.
      */
-    private void awaitSend() {
-        boolean waiting = ReportSends.whenDone(form.id, sent -> runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            if (sent != null) {
-                drop();   // the report is in: no copy of the voice stays on the device
-                form.files.clear();
-                ProblemReport.sent(this, sent);
-            }
+    private void watchSend() {
+        if (!ReportSends.flying(form.id)) return;
+        busy(true);
+        showProgress();
+        if (!ReportSends.watch(form.id, watcher)) {   // it ended in between, heard by no one
+            hideProgress();
             busy(false);
-        }));
-        if (waiting) busy(true);
+        }
+    }
+
+    private void showProgress() {
+        if (progress != null) return;
+        int pad = Ui.dp(this, 24);
+        bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(pad, Ui.dp(this, 16), pad, 0);
+        box.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        progress = new AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(R.string.report_sending)
+                .setView(box)
+                .setCancelable(false)
+                .setNegativeButton(R.string.rename_cancel, (d, w) -> ReportSends.cancel(form.id))
+                .show();
+    }
+
+    private void hideProgress() {
+        if (progress != null && !isDestroyed() && progress.isShowing()) progress.dismiss();
+        progress = null;
+        bar = null;
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        ReportSends.unwatch(form.id, watcher);
+        hideProgress();
         handler.removeCallbacksAndMessages(null);
         endService();
         if (recorder != null) {

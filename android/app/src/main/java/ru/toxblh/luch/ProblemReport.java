@@ -12,8 +12,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -56,8 +54,8 @@ final class ProblemReport {
      * the "report" tag of each event sent): whatever joins the report before Send (a phone's text, a computer's log)
      * is meant to name it. {@code files} go with it to the developers only (a voice recording now), any type, never
      * into the zip that Share and Save hand out; {@code input} says how the text came in (typed, speech, voice).
-     * {@code idle} runs on the UI thread when a Send or a Share is over without the report in (it failed, was
-     * cancelled, or the file went to the share sheet): the form's buttons work again.
+     * {@code idle} runs on the UI thread when a Share is over (it failed, or the file went to the share sheet): the
+     * form's buttons work again. A Send says its end through ReportSends instead.
      */
     static final class Form {
         final String id;
@@ -71,14 +69,56 @@ final class ProblemReport {
         }
     }
 
-    /** Send pressed: the report made, then sent with its progress; {@code sent} runs once it is in. */
-    static void send(Activity activity, Form form, Runnable sent) {
-        // One send per report: the form made again while this one is on its way waits for it (ReportSends).
-        if (!ReportSends.begin(form.id)) {
-            idle(activity, form);
+    /**
+     * Send pressed: the report made and sent to the developers on threads of their own, its progress and end said to
+     * the form that watches it (ReportSends: the one that pressed Send, or one made again meanwhile). False when this
+     * report is on its way already, or its end waits for a form: watch it instead.
+     */
+    static boolean send(Context app, ReportUpload.Dsn dsn, Form form) {
+        if (!ReportSends.begin(form.id)) return false;
+        new Thread(() -> sendNow(app, dsn, form), "luch-report").start();
+        return true;
+    }
+
+    private static void sendNow(Context app, ReportUpload.Dsn dsn, Form form) {
+        Made made;
+        try {
+            made = build(app, form);
+        } catch (IOException | JSONException | RuntimeException | LinkageError e) {
+            // LinkageError: a helper class that cannot load (it once was Redact) fails the report, not the app.
+            Log.w(LuchService.TAG, "report failed", e);
+            ReportSends.end(form.id, ReportSends.Outcome.failed(
+                    app.getString(R.string.report_failed, String.valueOf(e.getMessage()))));
             return;
         }
-        new Thread(() -> make(activity, form, true, sent), "luch-report").start();
+        Log.i(LuchService.TAG, "report made: " + made.zip.length() + " bytes, " + made.files
+                + (form.hide ? ", addresses and names hidden" : "") + ", input " + form.input);
+        ReportUpload up = new ReportUpload(dsn);
+        ReportSends.cancelWith(form.id, () -> new Thread(up::cancel, "luch-report-cancel").start());
+        try {
+            ReportUpload.Sent sent = up.send(made.report, ReportUpload.newEventId(), new Date(),
+                    (done, total) -> ReportSends.progress(form.id, done, total));
+            Log.i(LuchService.TAG, "report sent as " + sent.number + " with " + made.report.attachments.size()
+                    + " file(s)");
+            made.zip.delete();   // the report is in; the file was only there in case it did not go
+            ReportSends.end(form.id, ReportSends.Outcome.sent(sent));
+        } catch (ReportUpload.Failure f) {
+            Log.w(LuchService.TAG, "report not sent: " + f.getMessage());
+            ReportSends.end(form.id, up.cancelled() ? ReportSends.Outcome.cancelled()
+                    : ReportSends.Outcome.notSent(f, made.zip, form.what, !form.files.isEmpty()));
+        }
+    }
+
+    /** How a send ended, on {@code activity} (on the UI thread): the number, or why not and the file's other ways. */
+    static void show(Activity activity, ReportSends.Outcome o) {
+        if (gone(activity)) return;
+        if (o.sent != null) {
+            sent(activity, o.sent);
+        } else if (o.error != null) {
+            tell(activity, o.error);
+        } else if (o.failure != null) {
+            notSent(activity, o.failure, o.zip, o.what, o.withFiles);
+        }
     }
 
     /** The activity is gone or going: no dialog on it (a destroyed one throws BadTokenException). */
@@ -88,7 +128,7 @@ final class ProblemReport {
 
     /** The file alone, for the share sheet or Download/ (a build without a DSN, or the person's choice). */
     static void share(Activity activity, Form form) {
-        new Thread(() -> make(activity, form, false, null), "luch-report").start();
+        new Thread(() -> make(activity, form), "luch-report").start();
     }
 
     private static void idle(Activity activity, Form form) {
@@ -108,7 +148,7 @@ final class ProblemReport {
         }
     }
 
-    private static void make(Activity activity, Form form, boolean send, Runnable onSent) {
+    private static void make(Activity activity, Form form) {
         Context app = activity.getApplicationContext();
         Made made;
         try {
@@ -118,72 +158,12 @@ final class ProblemReport {
             Log.w(LuchService.TAG, "report failed", e);
             tell(activity, app.getString(R.string.report_failed, String.valueOf(e.getMessage())));
             idle(activity, form);
-            if (send) ReportSends.end(form.id, null);
             return;
         }
         Log.i(LuchService.TAG, "report made: " + made.zip.length() + " bytes, " + made.files
                 + (form.hide ? ", addresses and names hidden" : "") + ", input " + form.input);
-        ReportUpload.Dsn dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
-        if (dsn == null || !send) {
-            shareOrSave(activity, made.zip, form.what);
-            idle(activity, form);
-            if (send) ReportSends.end(form.id, null);
-            return;
-        }
-        activity.runOnUiThread(() -> {
-            if (!gone(activity)) {
-                upload(activity, dsn, made, form, onSent);
-            } else {
-                ReportSends.end(form.id, null);
-            }
-        });
-    }
-
-    /** The send itself, with its progress and a Cancel; then the number, or why not and the other ways. */
-    private static void upload(Activity activity, ReportUpload.Dsn dsn, Made made, Form form, Runnable onSent) {
-        int pad = Ui.dp(activity, 24);
-        android.widget.ProgressBar bar = new android.widget.ProgressBar(activity, null,
-                android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(1000);
-        LinearLayout box = new LinearLayout(activity);
-        box.setPadding(pad, Ui.dp(activity, 16), pad, 0);
-        box.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        ReportUpload up = new ReportUpload(dsn);
-        AlertDialog progress = new AlertDialog.Builder(activity, Compat.alertTheme())
-                .setTitle(R.string.report_sending)
-                .setView(box)
-                .setCancelable(false)
-                .setNegativeButton(R.string.rename_cancel, (d, w) -> new Thread(up::cancel, "luch-report-cancel").start())
-                .show();
-        new Thread(() -> {
-            ReportUpload.Sent sent = null;
-            ReportUpload.Failure failure = null;
-            try {
-                sent = up.send(made.report, ReportUpload.newEventId(), new Date(), (done, total) ->
-                        activity.runOnUiThread(() -> bar.setProgress((int) (done * 1000 / Math.max(1, total)))));
-                Log.i(LuchService.TAG, "report sent as " + sent.number + " with " + made.report.attachments.size()
-                        + " file(s)");
-            } catch (ReportUpload.Failure f) {
-                failure = f;
-                Log.w(LuchService.TAG, "report not sent: " + f.getMessage());
-            }
-            ReportUpload.Sent ok = sent;
-            ReportUpload.Failure bad = failure;
-            activity.runOnUiThread(() -> {
-                ReportSends.end(form.id, ok);   // a form made again meanwhile hears it
-                if (!activity.isDestroyed() && progress.isShowing()) progress.dismiss();
-                if (ok != null) {
-                    made.zip.delete();   // the report is in; the file was only there in case it did not go
-                    if (onSent != null) onSent.run();
-                    if (!gone(activity)) sent(activity, ok);
-                    return;
-                }
-                if (form.idle != null) form.idle.run();
-                if (gone(activity) || up.cancelled()) return;   // cancelled: nothing went
-                notSent(activity, bad, made.zip, form.what, !form.files.isEmpty());
-            });
-        }, "luch-report-send").start();
+        shareOrSave(activity, made.zip, form.what);
+        idle(activity, form);
     }
 
     /** "Sent. Report number LUCH-…", with Copy: the number is how the person and we find the report again. */
