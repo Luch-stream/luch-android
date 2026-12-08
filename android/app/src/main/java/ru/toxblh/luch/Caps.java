@@ -290,7 +290,7 @@ final class Caps {
         android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
         d.getRealMetrics(metrics);
         Display.HdrCapabilities h = Build.VERSION.SDK_INT >= 24 ? d.getHdrCapabilities() : null;
-        int[] hdr = h == null ? new int[0] : h.getSupportedHdrTypes();
+        int[] hdr = Build.VERSION.SDK_INT >= 24 && h != null ? h.getSupportedHdrTypes() : new int[0];
         return display(modes, now.getString("current"), now.has("output") ? now.getString("output") : null,
                 now.getInt("rotation"), metrics.density, Math.round(d.getRefreshRate()), deviceType(context), hdr,
                 Build.VERSION.SDK_INT >= 30 ? d.isMinimalPostProcessingSupported() : null);
