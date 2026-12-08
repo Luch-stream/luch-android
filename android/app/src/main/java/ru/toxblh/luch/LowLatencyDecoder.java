@@ -112,12 +112,14 @@ final class LowLatencyDecoder {
         // configure() only to fail on the first buffer, too late for the loop below to notice: plain format there.
         if (Build.VERSION.SDK_INT < 23) keys.clear();
 
-        for (int keep = keys.size(); keep >= 0; keep--) {
+        boolean colorKeys = color != null && Build.VERSION.SDK_INT >= 24;
+        for (Attempt attempt : attempts(keys.size(), colorKeys)) {
+            int keep = attempt.keep;
             MediaFormat f = MediaFormat.createVideoFormat(mime, width, height);
             f.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, Math.max(width * height, 1 << 20));
-            // The picture's colour (Android 7+): standard keys, in every attempt; the decoder takes them where the
-            // stream's VUI says nothing, and the screen's dataspace (HDR or not) follows.
-            if (color != null && Build.VERSION.SDK_INT >= 24) {
+            // The picture's colour (Android 7+): standard keys, in every attempt but the last; the decoder takes them
+            // where the stream's VUI says nothing, and the screen's dataspace (HDR or not) follows.
+            if (attempt.color) {
                 for (java.util.Map.Entry<String, Integer> k : color.formatKeys().entrySet()) {
                     f.setInteger(k.getKey(), k.getValue());
                 }
@@ -139,10 +141,11 @@ final class LowLatencyDecoder {
                 codec.configure(f, surface, null, 0);
                 codec.start();
                 Log.i(LuchService.TAG, "decoder " + name + " " + width + "x" + height + "@" + fps + " colour "
-                        + (color == null ? "from the stream" : color) + " with " + used);
+                        + (attempt.color ? color : "from the stream") + " with " + used);
                 return codec;
             } catch (RuntimeException e) {
-                Log.i(LuchService.TAG, "configure with " + used + " failed: " + e);
+                Log.i(LuchService.TAG, "configure with " + used + (attempt.color ? " and the colour" : "")
+                        + " failed: " + e);
                 try {
                     codec.reset();
                 } catch (RuntimeException ignored) {
@@ -151,6 +154,29 @@ final class LowLatencyDecoder {
         }
         codec.release();
         return null;
+    }
+
+    /** One configure() attempt: the first {@code keep} low-latency keys, with the colour keys or not. */
+    static final class Attempt {
+        final int keep;
+        final boolean color;
+
+        Attempt(int keep, boolean color) {
+            this.keep = keep;
+            this.color = color;
+        }
+    }
+
+    /**
+     * The attempts in order: every low-latency key, then one fewer each time, down to none, all with the colour keys
+     * when there are any; then, last, the plain format without them, so a decoder that refuses a colour key (or the
+     * HDR static info) is still used, reading the colour from the stream's VUI alone.
+     */
+    static List<Attempt> attempts(int keys, boolean color) {
+        List<Attempt> out = new ArrayList<>();
+        for (int keep = keys; keep >= 0; keep--) out.add(new Attempt(keep, color));
+        if (color) out.add(new Attempt(0, false));
+        return out;
     }
 
     /** Whether decoder {@code name} has a 10-bit profile of {@code mime} (HEVC Main10, AV1 Main10, VP9 Profile 2). */

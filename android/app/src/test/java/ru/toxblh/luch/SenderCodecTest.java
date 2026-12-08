@@ -3,6 +3,7 @@ package ru.toxblh.luch;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -69,9 +70,11 @@ public class SenderCodecTest {
         // The S20 FE's HEVC encoder refused 864x1920 with the low-latency keys: the plain format, a smaller one, H.264.
         java.util.List<String> l = plans(Sender.ladder("video/hevc", Arrays.asList("video/hevc", "video/avc"), 864, 1920));
         assertEquals(Arrays.asList(
-                "video/hevc 864x1920", "video/hevc 864x1920 without the optional keys",
+                "video/hevc 864x1920", "video/hevc 864x1920 without the colour keys",
+                "video/hevc 864x1920 without the optional keys",
                 "video/hevc 576x1280 without the optional keys",
-                "video/avc 864x1920", "video/avc 864x1920 without the optional keys",
+                "video/avc 864x1920", "video/avc 864x1920 without the colour keys",
+                "video/avc 864x1920 without the optional keys",
                 "video/avc 576x1280 without the optional keys", "video/avc 576x1280 in software"), l);
     }
 
@@ -85,7 +88,8 @@ public class SenderCodecTest {
 
     @Test
     public void aSmallScreenIsNotMadeSmallerAndARotationKeepsItsCodec() {
-        assertEquals(Arrays.asList("video/avc 1280x720", "video/avc 1280x720 without the optional keys",
+        assertEquals(Arrays.asList("video/avc 1280x720", "video/avc 1280x720 without the colour keys",
+                        "video/avc 1280x720 without the optional keys",
                         "video/avc 1280x720 in software"),
                 plans(Sender.ladder("video/avc", java.util.Collections.singletonList("video/avc"), 1280, 720)));
     }
@@ -103,5 +107,15 @@ public class SenderCodecTest {
         assertEquals("[576, 1280]", Arrays.toString(Sender.shrink(864, 1920, 1280)));
         assertEquals("[1280, 576]", Arrays.toString(Sender.shrink(1920, 864, 1280)));
         assertEquals("[1280, 720]", Arrays.toString(Sender.shrink(1280, 720, 1280)));
+    }
+
+    @Test
+    public void theColourIsItsOwnStepSoARefusalKeepsTheLowLatencyKeys() {
+        java.util.List<Sender.Plan> l = Sender.ladder("video/hevc", java.util.Collections.singletonList("video/hevc"),
+                1920, 1080);
+        assertTrue(l.get(0).extras && l.get(0).color);
+        assertTrue(l.get(1).extras && !l.get(1).color);
+        assertTrue(!l.get(2).extras && !l.get(2).color);
+        for (Sender.Plan p : l) assertTrue(p.toString(), !p.color || p.extras);
     }
 }

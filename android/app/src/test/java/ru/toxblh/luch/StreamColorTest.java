@@ -38,6 +38,7 @@ public class StreamColorTest {
             {"hdr10plus-alone-takes-pq", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"hdr10plus\"]}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "pq", false},
             {"dolby-vision-alone-no-pq", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"dolby_vision\"]}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "sdr", true},
             {"android-number-only", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"5\"]}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "sdr", true},
+            {"mixed-list-keeps-the-strings", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"hdr10\", 5]}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "pq", false},
             {"old-receiver-true-is-hdr10", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": true}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "pq", false},
             {"old-receiver-false", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": false}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "sdr", true},
             {"no-hdr-key", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\"}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "sdr", true},
@@ -51,6 +52,7 @@ public class StreamColorTest {
             {"encoder-10bit-other-codec", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/av01"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"hdr10\"]}, \"video\": {\"video/hevc\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "sdr", true},
             {"av1-10bit-pq", "video/av01", Arrays.asList("pq"), Arrays.asList("video/av01"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"hdr10\"]}, \"video\": {\"video/av01\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "pq", false},
             {"no-hw-at-all", "video/hevc", Arrays.asList("pq"), Arrays.asList("video/hevc"), "{}", "sdr", true},
+            {"hlg-via-av1", "video/av01", Arrays.asList("hlg"), Arrays.asList("video/av01"), "{\"hw\": {\"display\": {\"type\": \"tv\", \"current\": \"1920x1080@60\", \"hdr\": [\"hlg\"]}, \"video\": {\"video/av01\": {\"max\": \"4096x2304\", \"1080p60\": true, \"2160p60\": true, \"10bit\": true}}}}", "hlg", false},
     };
 
     private static JSONObject json(String s) {
@@ -64,6 +66,7 @@ public class StreamColorTest {
     @Test
     @SuppressWarnings("unchecked")
     public void everyRowOfTheParityTable() throws Exception {
+        assertEquals("luch-parity spec/hdr.json has 27 rows", 27, ROWS.length);
         for (Object[] r : ROWS) {
             StreamColor.Choice c = StreamColor.choose(json((String) r[4]), (String) r[1], (List<String>) r[2],
                     (List<String>) r[3]);
@@ -157,5 +160,25 @@ public class StreamColorTest {
         JSONObject horizon = json((String) ROWS[3][4]);
         assertEquals(COLORS.getJSONObject("sdr").toString(),
                 new JSONObject(Sender.color(horizon, "video/hevc").toString()).toString());
+    }
+
+    @Test
+    public void aDecoderThatRefusesTheColourKeysIsStillTriedWithoutThem() {
+        List<LowLatencyDecoder.Attempt> a = LowLatencyDecoder.attempts(3, true);
+        assertEquals(5, a.size());
+        assertEquals(3, a.get(0).keep);
+        assertEquals(true, a.get(0).color);
+        assertEquals(0, a.get(3).keep);
+        assertEquals(true, a.get(3).color);
+        LowLatencyDecoder.Attempt last = a.get(a.size() - 1);
+        assertEquals(0, last.keep);
+        assertEquals(false, last.color);
+    }
+
+    @Test
+    public void withoutAColourNoAttemptIsAdded() {
+        List<LowLatencyDecoder.Attempt> a = LowLatencyDecoder.attempts(2, false);
+        assertEquals(3, a.size());
+        for (LowLatencyDecoder.Attempt x : a) assertEquals(false, x.color);
     }
 }

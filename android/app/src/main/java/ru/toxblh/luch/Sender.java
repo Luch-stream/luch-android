@@ -241,24 +241,29 @@ final class Sender {
         final String mime;
         final int w, h;
         final boolean extras;
+        /** The colour keys (BT.709, limited range) go in too: a step of their own, so one an encoder refuses does not
+         * take CBR and the low-latency keys with it. */
+        final boolean color;
         /** Android's own encoder, not the phone's hardware one. */
         final boolean software;
 
         Plan(String mime, int w, int h, boolean extras) {
-            this(mime, w, h, extras, false);
+            this(mime, w, h, extras, false, false);
         }
 
-        Plan(String mime, int w, int h, boolean extras, boolean software) {
+        Plan(String mime, int w, int h, boolean extras, boolean color, boolean software) {
             this.mime = mime;
             this.w = w;
             this.h = h;
             this.extras = extras;
+            this.color = color;
             this.software = software;
         }
 
         @Override
         public String toString() {
-            return mime + " " + w + "x" + h + (software ? " in software" : extras ? "" : " without the optional keys");
+            return mime + " " + w + "x" + h + (software ? " in software" : !extras ? " without the optional keys"
+                    : color ? "" : " without the colour keys");
         }
     }
 
@@ -275,11 +280,12 @@ final class Sender {
         int[] small = shrink(w, h, 1280);
         java.util.List<Plan> out = new java.util.ArrayList<>();
         for (String m : codecs) {
+            out.add(new Plan(m, w, h, true, true, false));
             out.add(new Plan(m, w, h, true));
             out.add(new Plan(m, w, h, false));
             if (small[0] != w || small[1] != h) out.add(new Plan(m, small[0], small[1], false));
         }
-        if (codecs.contains("video/avc")) out.add(new Plan("video/avc", small[0], small[1], false, true));
+        if (codecs.contains("video/avc")) out.add(new Plan("video/avc", small[0], small[1], false, false, true));
         return out;
     }
 
@@ -359,14 +365,16 @@ final class Sender {
 
     /** As {@link #makeEncoder(String, int, int, int)} with the encoder {@code name}. */
     static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps) throws IOException {
-        return makeEncoder(name, mime, w, h, fps, true);
+        return makeEncoder(name, mime, w, h, fps, true, true);
     }
 
     /**
      * As {@link #makeEncoder(String, String, int, int, int)}; without {@code extras}, only what every encoder takes:
-     * no CBR, no low-latency, priority or parameter-set keys, which some encoders refuse.
+     * no CBR, no low-latency, priority or parameter-set keys, which some encoders refuse; {@code color}: the colour
+     * keys (BT.709, limited range, Android 7+), tried on their own so a refusal costs only them.
      */
-    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras) throws IOException {
+    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color)
+            throws IOException {
         MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
@@ -381,11 +389,11 @@ final class Sender {
             if (!Av1.MIME.equals(mime)) f.setInteger("prepend-sps-pps-to-idr-frames", 1);
             if (Build.VERSION.SDK_INT >= 23) f.setInteger(MediaFormat.KEY_PRIORITY, 0);
             if (Build.VERSION.SDK_INT >= 30) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
-            // The screen is SDR (MediaProjection): BT.709, limited range, said in the stream's VUI as in the start.
-            if (Build.VERSION.SDK_INT >= 24) {
-                for (java.util.Map.Entry<String, Integer> k : StreamColor.SDR.formatKeys().entrySet()) {
-                    f.setInteger(k.getKey(), k.getValue());
-                }
+        }
+        // The screen is SDR (MediaProjection): BT.709, limited range, said in the stream's VUI as in the start.
+        if (color && Build.VERSION.SDK_INT >= 24) {
+            for (java.util.Map.Entry<String, Integer> k : StreamColor.SDR.formatKeys().entrySet()) {
+                f.setInteger(k.getKey(), k.getValue());
             }
         }
         MediaCodec e = MediaCodec.createByCodecName(name);
@@ -682,10 +690,10 @@ final class Sender {
             for (Plan p : plans) {
                 String name = p.software ? softwareEncoderFor(p.mime) : encoderFor(p.mime);
                 // a phone with no hardware H.264 has already tried its software one
-                if (name == null || !tried.add(name + " " + p.w + "x" + p.h + " " + p.extras)) continue;
+                if (name == null || !tried.add(name + " " + p.w + "x" + p.h + " " + p.extras + " " + p.color)) continue;
                 MediaCodec e = null;
                 try {
-                    e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras);
+                    e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras, p.color);
                     Surface input = e.createInputSurface();
                     e.start();
                     if (refused.length() > 0) Log.w(TAG, "sender encoder took " + p + " after refusing:" + refused);
