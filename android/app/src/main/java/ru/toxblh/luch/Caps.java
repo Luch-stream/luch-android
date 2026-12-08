@@ -117,7 +117,7 @@ final class Caps {
                 .put("low_latency", lowLatency);
     }
 
-    private static boolean tenBit(String mime, MediaCodecInfo.CodecCapabilities caps) {
+    static boolean tenBit(String mime, MediaCodecInfo.CodecCapabilities caps) {
         for (MediaCodecInfo.CodecProfileLevel pl : caps.profileLevels) {
             switch (mime) {
                 case "video/hevc":

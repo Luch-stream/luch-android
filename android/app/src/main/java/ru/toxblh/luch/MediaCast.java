@@ -60,7 +60,7 @@ final class MediaCast {
     static MediaCast open(Context context, MirrorSession.Control control, String sender, JSONObject msg)
             throws MediaLink.BadLink, NoSource {
         int[] screen = screen(context);
-        List<JSONObject> choices = MediaLink.choices(msg.optJSONArray("src"), Luch.decoders(), screen[0], screen[1]);
+        List<JSONObject> choices = MediaLink.choices(msg.optJSONArray("src"), Luch.mediaDecoders(), screen[0], screen[1]);
         if (choices.isEmpty()) throw new NoSource();
         boolean direct = !"sender".equals(msg.optString("via", "direct"));
         JSONObject src = choices.get(0);

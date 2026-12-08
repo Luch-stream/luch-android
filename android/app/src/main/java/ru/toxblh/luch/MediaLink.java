@@ -160,6 +160,8 @@ final class MediaLink {
         return mime.contains("mpegurl") ? "Auto" : "—";
     }
 
+    static final String DOLBY_VISION = "video/dolby-vision";
+
     private static final Map<String, String> CODECS = new HashMap<>();
 
     static {
@@ -175,8 +177,25 @@ final class MediaLink {
         CODECS.put("vp09", "video/x-vnd.on2.vp9");
         CODECS.put("av1", "video/av01");
         CODECS.put("av01", "video/av01");
-        CODECS.put("dvhe", "video/dolby-vision");
-        CODECS.put("dvh1", "video/dolby-vision");
+        CODECS.put("dvhe", DOLBY_VISION);
+        CODECS.put("dvh1", DOLBY_VISION);
+        CODECS.put("dvav", DOLBY_VISION);
+        CODECS.put("dva1", DOLBY_VISION);
+        CODECS.put("dav1", DOLBY_VISION);
+    }
+
+    /**
+     * Dolby Vision profiles played as their base layer without a Dolby Vision decoder, as Media3 (1.8) falls back: 4
+     * and 8 on HEVC, 9 on AVC, 10 on AV1. A 10.0 file has no such layer, which its codec name does not say: it plays
+     * with the wrong colour, as in Media3. A TV with a Dolby Vision decoder is taken to play every profile.
+     */
+    private static final Map<String, String> DV_BASE = new HashMap<>();
+
+    static {
+        DV_BASE.put("04", "video/hevc");
+        DV_BASE.put("08", "video/hevc");
+        DV_BASE.put("09", "video/avc");
+        DV_BASE.put("10", "video/av01");
     }
 
     /** Whether a codec name from a page ("hevc", "avc1.640028", "video/hevc") has a decoder here. */
@@ -186,7 +205,12 @@ final class MediaLink {
         int dot = c.indexOf('.');
         String key = dot > 0 ? c.substring(0, dot) : c;
         String mime = CODECS.get(key);
-        return mime == null || decoders.contains(mime); // an unknown name is left for the player to try
+        if (mime == null || decoders.contains(mime)) return true; // an unknown name is left for the player to try
+        if (!DOLBY_VISION.equals(mime) || dot < 0) return false;
+        // No Dolby Vision decoder: a profile with a base layer of its own plays as that ("dvh1.08.04": HEVC).
+        int end = c.indexOf('.', dot + 1);
+        String base = DV_BASE.get(c.substring(dot + 1, end > 0 ? end : c.length()));
+        return base != null && decoders.contains(base);
     }
 
     /** The allowed headers of a {@code media} message, in the case Android passes on. */
