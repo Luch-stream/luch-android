@@ -33,10 +33,14 @@ import java.util.Set;
  * <ul>
  * <li>The screen is always started, also when its activity exists: after Home it is in the background, and a show
  *     handed to it there plays to nobody. Each screen is singleTask and takes the new show in onNewIntent or take().
- * <li>With "display over other apps" a black plate ("Luch: opening the video from …") goes up just before the start
- *     and comes down when the screen is in front ({@link #resumed}). Android 15+ lets an app with that permission
- *     start its screen from the background only while one of its overlay windows is visible; the plate is that window,
- *     and shows the person that something is coming.
+ * <li>"Display over other apps" (SYSTEM_ALERT_WINDOW) is what lets the start through: Android 10+ exempts an app
+ *     the person granted it from the background-start limits outright, with no window of its own needed. (Android 15's
+ *     "visible overlay window" rule is about starting foreground services, not screens.)
+ * <li>With that permission a black plate ("Luch: opening the video from …") goes up with the start and comes down when
+ *     the screen is in front ({@link #resumed}), once the show is said not shown, or after 4 s. It is only for the
+ *     person: the start does not need it, but a player can take a few seconds to come (5 s after Home on Android
+ *     before 10, a slow TV), and the plate says meanwhile who is showing what instead of leaving the home screen
+ *     looking as if nothing happened.
  * <li>A screen not up is said to the sender ({@code screen_not_shown}), a toast asks the person to open Luch, and the
  *     show waits a minute: {@link StatusActivity} opens it as soon as it is in front ({@link #openPending}).
  * </ul>
@@ -49,8 +53,6 @@ final class ScreenOpener {
     private static final long TICK_MS = 250;
     /** The plate comes down by itself after this, whether the screen came or not. */
     private static final long PLATE_MS = 4000;
-    /** Time for the plate's window to be drawn before the start, so that the system sees it. */
-    private static final long PLATE_SETTLE_MS = 150;
 
     // ---- which screens are in front ----
 
@@ -67,6 +69,8 @@ final class ScreenOpener {
         // Its ready at once, before anything the screen itself says (photo_index, media_state).
         Cast c = current;
         if (c != null && c.screen == a.getClass()) c.check();
+        Cast o = opening;
+        if (o != null && o.screen == a.getClass()) o.check();
     }
 
     /** From each show screen's onStop. */
@@ -107,6 +111,12 @@ final class ScreenOpener {
 
     /** One cast at a time, as the screen shows one thing at a time. */
     private static volatile Cast current;
+    /**
+     * An open_app being opened: a slot of its own, as it is no show (ControlServer does not end what is shown for it):
+     * it must not cancel a show's plan, which would leave that show neither ready nor stopped.
+     */
+    private static volatile Cast opening;
+    private static long lastId;
 
     static final class Cast implements Runnable {
         final Context context;
@@ -122,6 +132,10 @@ final class ScreenOpener {
         Runnable ready;
         final ScreenPlan plan;
         final long since = SystemClock.uptimeMillis();
+        /** This start's number: a screen started for it knows it is the one asked for (OpenAppActivity). */
+        final long id;
+        /** In the open_app slot rather than the show's. */
+        final boolean isApp;
 
         Cast(Context context, String what, Class<? extends Activity> screen, Intent intent,
                 MirrorSession.Control control, String who, String app, Alive alive, Runnable drop) {
@@ -135,6 +149,23 @@ final class ScreenOpener {
             this.alive = alive;
             this.drop = drop;
             this.plan = new ScreenPlan(ScreenPlan.CAST, since);
+            this.isApp = OpenAppActivity.class == screen;
+            synchronized (ScreenOpener.class) {
+                this.id = ++lastId;
+            }
+            intent.putExtra(OpenAppActivity.ID, id);
+        }
+
+        private Cast slot() {
+            return isApp ? opening : current;
+        }
+
+        private void leave() {
+            if (isApp) {
+                if (opening == this) opening = null;
+            } else if (current == this) {
+                current = null;
+            }
         }
 
         /** The tick, on the main thread, until the screen is up or the show over. */
@@ -145,22 +176,36 @@ final class ScreenOpener {
 
         /** One step on the main thread; false once there is nothing more to do. */
         boolean check() {
-            if (current != this || !alive.still()) {
+            if (slot() != this || !alive.still()) {
                 plan.cancel();
-                if (current == this) current = null;
+                leave();
                 return false;
             }
-            for (ScreenPlan.Act a : plan.step(SystemClock.uptimeMillis(), up(screen, since))) act(a);
+            boolean shown = up(screen, since), plated = plan.plateWanted();
+            for (ScreenPlan.Act a : plan.step(SystemClock.uptimeMillis(), shown)) act(a);
+            // Said not shown or ended: the person is asked instead, the home screen is theirs again.
+            if (plated && !plan.plateWanted() && !shown) hidePlate();
             if (plan.unseen()) return true;
-            if (current == this) current = null;
+            leave();
             return false;
+        }
+
+        /** open_app: the app would not start from Luch's screen (OpenAppActivity). */
+        void failed() {
+            plan.cancel();
+            leave();
+            try {
+                control.send(new org.json.JSONObject().put("t", "error").put("code", "no_app").put("for", "open_app"));
+            } catch (org.json.JSONException ignored) {
+            }
         }
 
         private void act(ScreenPlan.Act a) {
             switch (a) {
                 case LAUNCH:
                     Log.i(LuchService.TAG, what + " screen not shown yet: starting it again");
-                    launch(context, intent, plateText(context, what, who), !plan.waiting());
+                    // The plate went up with the first start only: once down (4 s) it does not come back.
+                    launch(context, intent, plateText(context, what, who), false);
                     break;
                 case READY: {
                     if (ready != null) {
@@ -174,7 +219,6 @@ final class ScreenOpener {
                 case NOT_SHOWN:
                     Log.w(LuchService.TAG, what + " screen not shown: told the sender, waiting for the person");
                     control.send(ScreenPlan.notShown(what));
-                    hidePlate();   // the person is asked instead: the home screen is theirs again
                     break;
                 case TOAST:
                     toast(context, what, who);
@@ -209,17 +253,32 @@ final class ScreenOpener {
         begin(cast);
     }
 
-    /** {@code open_app}: the app is started from {@link OpenAppActivity}, which can only start while Luch may. */
-    static void openApp(Context c, MirrorSession.Control control, String who, String app, Intent target) {
+    /**
+     * {@code open_app}: the app is started from {@link OpenAppActivity}, which can only start while Luch may; wanted
+     * while {@code alive} (its sender still connected). Its own slot: a show being opened goes on.
+     */
+    static void openApp(Context c, MirrorSession.Control control, String who, String name, Intent target, Alive alive) {
         Intent i = new Intent(c, OpenAppActivity.class).putExtra(OpenAppActivity.TARGET, target)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        begin(new Cast(c, "open_app", OpenAppActivity.class, i, control, who, app, () -> true, null));
+        begin(new Cast(c, "open_app", OpenAppActivity.class, i, control, who, name, alive, null));
+    }
+
+    /**
+     * From OpenAppActivity, on the main thread: the open_app its start {@code id} was for, while that one still waits
+     * for its screen; null for a start of an earlier one or a repeat (the plan starts it again each second and
+     * Android may let several through at once): the app is started once.
+     */
+    static Cast claimApp(long id) {
+        Cast c = opening;
+        if (c == null || c.id != id || !c.plan.unseen() || !c.alive.still()) return null;
+        return c;
     }
 
     private static void begin(Cast cast) {
-        Cast old = current;
+        Cast old = cast.isApp ? opening : current;
         if (old != null) old.plan.cancel();
-        current = cast;
+        if (cast.isApp) opening = cast;
+        else current = cast;
         launch(cast.context, cast.intent, plateText(cast.context, cast.what, cast.who), true);
         MAIN.postDelayed(cast, TICK_MS);
     }
@@ -240,7 +299,12 @@ final class ScreenOpener {
             return;
         }
         MirrorSession m = MirrorSession.current;
-        if (m != null && !m.ended() && m.screenUnseen()) from.startActivity(m.screenIntent());
+        if (m != null && !m.ended() && m.screenUnseen()) {
+            from.startActivity(m.screenIntent());
+            return;
+        }
+        Cast o = opening;
+        if (o != null && o.plan.unseen() && o.alive.still()) from.startActivity(o.intent);
     }
 
     /** What is shown, for a launcher's question (StateQueryReceiver): "mirror", "audio", "media", "photo", "doc". */
@@ -275,20 +339,20 @@ final class ScreenOpener {
      */
     static volatile boolean refuseForTest;
 
-    /** Starts {@code intent} from the background, the plate up first when {@code plate} and Luch may draw it. */
+    /**
+     * Starts {@code intent} from the background, with the plate when {@code plate} and Luch may draw it (for the
+     * person only: the start does not wait for it).
+     */
     static void launch(Context c, Intent intent, String text, boolean plate) {
-        Context app = c.getApplicationContext();
+        Context ctx = c.getApplicationContext();
         MAIN.post(() -> {
-            Runnable go = () -> {
-                if (refuseForTest) return;
-                try {
-                    app.startActivity(intent);
-                } catch (RuntimeException e) {
-                    Log.w(LuchService.TAG, "could not start the screen: " + e);
-                }
-            };
-            if (plate && !luchInFront() && showPlate(app, text)) MAIN.postDelayed(go, PLATE_SETTLE_MS);
-            else go.run();
+            if (plate && !luchInFront()) showPlate(ctx, text);
+            if (refuseForTest) return;
+            try {
+                ctx.startActivity(intent);
+            } catch (RuntimeException e) {
+                Log.w(LuchService.TAG, "could not start the screen: " + e);
+            }
         });
     }
 
@@ -348,10 +412,10 @@ final class ScreenOpener {
         return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(c);
     }
 
-    /** On the main thread. False when Luch may not draw over other apps (or the system refused the window). */
+    /** On the main thread; nothing when Luch may not draw over other apps (or the system refused the window). */
     @SuppressWarnings("deprecation")   // TYPE_PHONE: the overlay type before Android 8
-    private static boolean showPlate(Context c, String text) {
-        if (!canOverlay(c)) return false;
+    private static void showPlate(Context c, String text) {
+        if (!canOverlay(c)) return;
         if (plate != null) {
             ((TextView) ((ViewGroup) plate).getChildAt(0)).setText(text);
         } else {
@@ -368,7 +432,8 @@ final class ScreenOpener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                             : WindowManager.LayoutParams.TYPE_PHONE,
-                    // Keys and touches go past it to whatever is in front, then to the screen it opens.
+                    // Never focused nor touched: keys and touches go to the window beneath, hidden under the black for
+                    // the few seconds it is up, then to the screen it opens.
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.OPAQUE);
@@ -377,13 +442,17 @@ final class ScreenOpener {
                 wm.addView(frame, lp);
             } catch (RuntimeException e) {
                 Log.w(LuchService.TAG, "no plate: " + e);
-                return false;
+                return;
             }
             plate = frame;
+            // From when it went up: starting the screen again each second does not keep it up longer.
+            MAIN.postDelayed(PLATE_TIMEOUT, PLATE_MS);
         }
-        MAIN.removeCallbacks(PLATE_TIMEOUT);
-        MAIN.postDelayed(PLATE_TIMEOUT, PLATE_MS);
-        return true;
+    }
+
+    /** The plate down, from any thread (a session given up or waiting for the notification's tap). */
+    static void plateDown() {
+        MAIN.post(ScreenOpener::hidePlate);
     }
 
     private static void hidePlate() {

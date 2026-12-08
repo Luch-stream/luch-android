@@ -121,10 +121,14 @@ sides together.
   `appops set <package> SYSTEM_ALERT_WINDOW allow`, with the package of the build installed (`ru.toxblh.luch`, the
   `-PluchDev` one `ru.toxblh.luch.dev`; `ScreenOpener.adbLine` uses `BuildConfig.APPLICATION_ID`). Every show's
   screen goes through `ScreenOpener` (`ScreenPlan` decides, JVM-tested): always `startActivity` (a screen left in the
-  background by Home is not on the screen), a black overlay plate just before it (Android 15+ wants a visible overlay
-  window of the app at that moment), a check that the screen came to the front, again each second, then
-  `screen_not_shown` to the sender, toasts, and the show kept a minute for `StatusActivity.onResume` to open. A new
-  show screen calls `ScreenOpener.resumed`/`stopped` in onResume/onStop.
+  background by Home is not on the screen), a check that the screen came to the front, again each second, then at
+  6.5 s `screen_not_shown` to the sender, toasts, and the show kept a minute for `StatusActivity.onResume` to open.
+  The permission alone exempts the app from the background-start limits (Android 15's "visible overlay window" rule is
+  for starting foreground services, not activities); the black plate that goes up with the start is only UX, saying
+  who shows what while a slow screen comes, and goes when it is up, when the show is said not shown, or after 4 s. A
+  screen's ready, and anything it says before it is in front (`UntilShown`: doc_ready, media_state), waits for it;
+  the player times its load only with a surface. open_app has its own slot (`OpenAppActivity`, singleInstance): it
+  never cancels a show's plan. A new show screen calls `ScreenOpener.resumed`/`stopped` in onResume/onStop.
 - Never put real hostnames, IP addresses or user names in screenshots, docs or tests: use `Living room TV`,
   `Linux Laptop`, `192.168.1.x` (the status screen has a demo mode: `--ez demo true`).
 

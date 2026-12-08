@@ -3,6 +3,7 @@
     <string name="notification_text">Готовий приймати</string>
     <string name="offer_channel">Вхідний показ екрана</string>
     <string name="offer_title">Luch: %s показує свій екран</string>
+    <string name="offer_title_audio">Luch: %s грає звук</string>
     <string name="offer_text">Натисніть, щоб відкрити</string>
     <string name="offer_someone">відправник</string>
     <string name="toast_connected">Luch: %s — підключено</string>
@@ -298,7 +299,7 @@
     <string name="setting_open_shows_on">Увімкнено</string>
     <string name="setting_open_shows_set_up">Налаштувати</string>
     <string name="open_shows_title">Щоб Luch відкривав показ сам</string>
-    <string name="open_shows_text">Android дає застосунку у фоні відкрити свій екран лише з дозволом «Поверх інших застосунків», а в налаштуваннях цього ТВ для нього немає сторінки. Увімкніть його з комп’ютера в тій самій мережі (після adb connect з адресою ТВ):\n\n%s</string>
+    <string name="open_shows_text">Android дає застосунку у фоні відкрити свій екран лише з дозволом «Поверх інших застосунків». Якщо в налаштуваннях тут для нього немає сторінки або він досі вимкнений, увімкніть його з комп’ютера в тій самій мережі (після adb connect з адресою цього пристрою):\n\n%s</string>
     <string name="screen_opening_media">Luch: відкриваю відео від %s…</string>
     <string name="screen_opening_photo">Luch: відкриваю фото від %s…</string>
     <string name="screen_opening_doc">Luch: відкриваю документ від %s…</string>

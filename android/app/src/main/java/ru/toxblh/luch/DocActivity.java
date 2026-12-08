@@ -53,12 +53,25 @@ public class DocActivity extends Activity {
         final String url, name;
         volatile int page;
         volatile int pages = -1;
+        /** doc_ready and the pages turned wait until the screen is in front (a screen in the background loads too). */
+        private final UntilShown untilShown = new UntilShown();
 
         Doc(MirrorSession.Control control, String url, String name, int page) {
             this.control = control;
             this.url = url;
             this.name = name;
             this.page = page;
+        }
+
+        /** To the sender, once the screen is up. */
+        void say(JSONObject m) {
+            if (!untilShown.hold(m)) control.send(m);
+        }
+
+        /** The screen is in front (ScreenOpener): what it said meanwhile goes now. */
+        void shown() {
+            java.util.List<JSONObject> out = untilShown.release();
+            if (out != null) for (JSONObject m : out) control.send(m);
         }
     }
 
@@ -219,7 +232,7 @@ public class DocActivity extends Activity {
         message.setVisibility(android.view.View.GONE);
         ink.reset();
         try {
-            d.control.send(new JSONObject().put("t", "doc_ready").put("pages", d.pages));
+            d.say(new JSONObject().put("t", "doc_ready").put("pages", d.pages));
         } catch (JSONException ignored) {
         }
         shown = -1;
@@ -292,7 +305,7 @@ public class DocActivity extends Activity {
         badge.setAlpha(1f);
         badge.animate().alpha(0f).setStartDelay(1800).setDuration(500).start();
         try {
-            d.control.send(new JSONObject().put("t", "doc_page").put("page", p));
+            d.say(new JSONObject().put("t", "doc_page").put("page", p));
         } catch (JSONException ignored) {
         }
     }

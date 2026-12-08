@@ -36,11 +36,14 @@ public class ScreenOpensTest {
     private Context context;
     private TestSender sender;
     private TestHttp http;
+    /** "Display over other apps" as it was before the test (allow, ignore, deny or default), put back after. */
+    private String overlayWas;
 
     @Before
     public void setUp() throws Exception {
         instrumentation = InstrumentationRegistry.getInstrumentation();
         context = instrumentation.getTargetContext();
+        overlayWas = overlayMode(shell("appops get " + context.getPackageName() + " SYSTEM_ALERT_WINDOW"));
         shell("appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
         shell("input keyevent KEYCODE_WAKEUP");
         LuchService.start(context);
@@ -62,6 +65,15 @@ public class ScreenOpensTest {
         long until = SystemClock.uptimeMillis() + 5_000;
         while (MediaCast.current != null && SystemClock.uptimeMillis() < until) SystemClock.sleep(100);
         shell("input keyevent KEYCODE_HOME");
+        if (overlayWas != null) shell("appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW " + overlayWas);
+    }
+
+    /** The mode in {@code appops get}'s answer ("SYSTEM_ALERT_WINDOW: allow; time=…"); "default" when none is set. */
+    static String overlayMode(String answer) {
+        for (String mode : new String[]{"allow", "ignore", "deny", "foreground"}) {
+            if (answer.matches("(?s).*SYSTEM_ALERT_WINDOW: " + mode + "\\b.*")) return mode;
+        }
+        return "default";
     }
 
     private JSONObject media() throws Exception {
@@ -96,6 +108,40 @@ public class ScreenOpensTest {
         assertEquals("media", first.getString("for"));
         assertNotNull("the show waits for the person", MediaCast.current);
         // The person opens Luch: its status screen opens the show.
+        ScreenOpener.refuseForTest = false;
+        context.startActivity(new Intent(context, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        until("media_ready", 10_000);
+        state("playing", 15_000);
+    }
+
+    /**
+     * The player left in the background takes the next video while its screen is refused: it must not time its load
+     * without a surface (an "error" stop after 30 s) but wait, said not shown, and play once Luch is opened.
+     */
+    @Test
+    public void aBackgroundPlayerWaitsForItsScreenInsteadOfFailingTheLoad() throws Exception {
+        sender.send(media());
+        until("media_ready", 5_000);
+        state("playing", 15_000);
+        shell("input keyevent KEYCODE_HOME");
+        waitFor(() -> !ScreenOpener.inFront(MediaActivity.class), 5_000, "the player behind the home screen");
+        sender.drain();
+        ScreenOpener.refuseForTest = true;
+        sender.send(media());
+        JSONObject e = until("error", 10_000);
+        assertEquals("screen_not_shown", e.getString("code"));
+        long until = SystemClock.uptimeMillis() + 40_000;
+        while (SystemClock.uptimeMillis() < until) {
+            JSONObject m;
+            try {
+                m = sender.next(until - SystemClock.uptimeMillis());
+            } catch (AssertionError quiet) {
+                break;
+            }
+            assertTrue("nothing ends it while it waits: " + m, !m.optString("t").equals("stop")
+                    && !(m.optString("t").equals("media_state") && m.optString("state").equals("error")));
+        }
+        assertNotNull("still waiting for the person", MediaCast.current);
         ScreenOpener.refuseForTest = false;
         context.startActivity(new Intent(context, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         until("media_ready", 10_000);
@@ -163,14 +209,14 @@ public class ScreenOpensTest {
         }
     }
 
-    private void shell(String cmd) throws Exception {
+    private String shell(String cmd) throws Exception {
         ParcelFileDescriptor pfd = instrumentation.getUiAutomation().executeShellCommand(cmd);
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         try (InputStream in = new FileInputStream(pfd.getFileDescriptor())) {
             byte[] buf = new byte[4096];
-            while (in.read(buf) > 0) {
-                // wait for the command to finish
-            }
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
         }
         pfd.close();
+        return out.toString("UTF-8");
     }
 }

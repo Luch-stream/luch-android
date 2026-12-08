@@ -443,8 +443,9 @@ is on nobody's screen: nobody is asked, the new show takes its place and its sen
 
 **When the screen does not come up.** A receiver in the background may not be allowed to bring its screen up (Android
 10+ without the "display over other apps" permission; up to 5 s after Home on older Android). A receiver answers
-`photo_ready`, `media_ready` and `app_opened` only once its screen is up (`doc_ready` once the file is in, as
-always), and starts the screen again each second. Still not up after about 5 s:
+`photo_ready`, `media_ready` and `app_opened` only once its screen is up (`doc_ready` once the file is in and the
+screen up; `app_opened` once the app's start went through, else `no_app`), and starts the screen again each second.
+Still not up after about 6.5 s (past the 5 s older Android holds a start after Home):
 
 ```
 receiver → {"t":"error","code":"screen_not_shown","for":"photo"|"media"|"doc"|"open_app"}
@@ -457,7 +458,8 @@ says it to its person at the error, in words: the TV did not open the player, op
 it by itself: Luch's settings on the TV, "Open shows by itself", which shows the way for that TV (Android's page, or
 `adb shell appops set <package> SYSTEM_ALERT_WINDOW allow` with the package of that build: `ru.toxblh.luch`,
 `ru.toxblh.luch.dev` for a development one). It keeps the show going on its side (its files served, its commands
-queued) until the stop, a late ready or the person cancels. Mirroring answered `ready` with its ports already: it
+queued) until the stop, a late ready or the person cancels; it waits for the first answer at least 10 s, as the
+error comes at about 6.5 s. Mirroring answered `ready` with its ports already: it
 ends with that stop reason, as above (sound only goes on). An older receiver answers the ready at once and never says
 this: a sender that hears nothing more (no `media_state` within about 10 s of `media_ready`) may tell its person the
 same.

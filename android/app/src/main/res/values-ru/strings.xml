@@ -3,6 +3,7 @@
     <string name="notification_text">Готов к приёму</string>
     <string name="offer_channel">Входящий показ экрана</string>
     <string name="offer_title">Луч: %s показывает экран</string>
+    <string name="offer_title_audio">Луч: %s играет звук</string>
     <string name="offer_text">Нажмите, чтобы открыть</string>
     <string name="offer_someone">отправитель</string>
     <string name="toast_connected">Луч: подключился %s</string>
@@ -297,7 +298,7 @@
     <string name="setting_open_shows_on">Включено</string>
     <string name="setting_open_shows_set_up">Настроить</string>
     <string name="open_shows_title">Чтобы Луч открывал показ сам</string>
-    <string name="open_shows_text">Android даёт приложению в фоне открыть свой экран только с разрешением «Поверх других приложений», а в настройках этого ТВ для него нет страницы. Включите его с компьютера в той же сети (после adb connect с адресом ТВ):\n\n%s</string>
+    <string name="open_shows_text">Android даёт приложению в фоне открыть свой экран только с разрешением «Поверх других приложений». Если в настройках здесь для него нет страницы или оно всё ещё выключено, включите его с компьютера в той же сети (после adb connect с адресом этого устройства):\n\n%s</string>
     <string name="screen_opening_media">Луч: открываю видео от %s…</string>
     <string name="screen_opening_photo">Луч: открываю фото от %s…</string>
     <string name="screen_opening_doc">Луч: открываю документ от %s…</string>

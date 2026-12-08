@@ -20,8 +20,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- Lets the always-on service bring up a show's screen when a sender starts one (ScreenOpener; Android 15+ also
-         wants one of its overlay windows visible then: the plate). The settings row "Open shows by itself" asks for it
+    <!-- Lets the always-on service bring up a show's screen when a sender starts one (ScreenOpener): Android 10+
+         exempts an app holding it from the background-start limits. The settings row "Open shows by itself" asks for it
          (Android's page where the TV has one) or gives "adb shell appops set <package> SYSTEM_ALERT_WINDOW allow". -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Being found over Bluetooth LE where mDNS does not get through (PROTOCOL.md 1c): this TV's card on the air,
@@ -52,6 +52,16 @@
 
     <!-- The settings pages SleepService.openSettings looks for (Android 11+ hides them otherwise). -->
     <queries>
+        <!-- "Open shows by itself" (ScreenOpener.ask): whether the TV has Android's page for "display over other apps",
+             else the app's page; resolveActivity sees neither on Android 11+ without these. -->
+        <intent>
+            <action android:name="android.settings.action.MANAGE_OVERLAY_PERMISSION" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
         <intent>
             <action android:name="android.settings.ACCESSIBILITY_DETAILS_SETTINGS" />
         </intent>
@@ -255,10 +265,12 @@
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
 
         <!-- open_app (PROTOCOL.md 4f): started like a show's screen, it starts the TV's app (ScreenOpener), which Android
-             lets only an app in front do. -->
+             lets only an app in front do. A task of its own, so that Back from the app does not land in Luch. -->
         <activity
             android:name=".OpenAppActivity"
             android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />

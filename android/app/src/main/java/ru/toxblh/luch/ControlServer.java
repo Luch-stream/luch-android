@@ -428,8 +428,11 @@ final class ControlServer {
                     case "open_app": {
                         String err = Remote.checkApp(context, msg);
                         if (err == null) {
-                            // app_opened once Luch's screen was up to start it, else screen_not_shown (ScreenOpener).
-                            ScreenOpener.openApp(context, control, peerName, msg.optString("app"), Remote.appIntent(context, msg));
+                            // app_opened once Luch's screen was up and started it, else screen_not_shown
+                            // (ScreenOpener); wanted while this connection lasts. A show being opened goes on.
+                            final MirrorSession.Control c = control;
+                            ScreenOpener.openApp(context, c, peerName, msg.optString("app"), Remote.appIntent(context, msg),
+                                    () -> SENDERS.contains(c));
                         } else {
                             send(out, new JSONObject().put("t", "error").put("code", err).put("for", "open_app"));
                         }
@@ -1098,9 +1101,9 @@ final class ControlServer {
             JSONObject msg) throws IOException, JSONException {
         try {
             DocActivity.Doc d = DocActivity.open(context, control, address, msg);
-            // doc_ready comes from the screen once the file is in; not up: screen_not_shown.
+            // doc_ready once the file is in and the screen up (held till then); not up: screen_not_shown.
             ScreenOpener.cast(context, "doc", DocActivity.class, control, peerName,
-                    () -> DocActivity.current == d, () -> DocActivity.closeFrom(control));
+                    () -> DocActivity.current == d, () -> DocActivity.closeFrom(control), d::shown);
         } catch (MediaLink.BadLink e) {
             send(out, new JSONObject().put("t", "error").put("code", "bad_link").put("for", "doc")
                     .put("detail", e.getMessage()));

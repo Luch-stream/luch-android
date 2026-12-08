@@ -16,7 +16,7 @@ import java.util.List;
  * act).
  *
  * <p>Two kinds. A cast (media, photo, doc, open_app) says it is ready only once its screen is up; not up after
- * {@link Rules#giveUpMs} it tells the sender {@code screen_not_shown} and waits {@link #WAIT_MS} for the person, then
+ * {@link Rules#giveUpMs} (6.5 s) it tells the sender {@code screen_not_shown} and waits {@link #WAIT_MS} for the person, then
  * ends. A session (mirroring, sound only) said ready with its ports already: not up after 8 s it ends, as it always
  * has, unless the notification to tap is up, which gives the person a minute from the start.
  */
@@ -57,10 +57,16 @@ final class ScreenPlan {
         }
     }
 
-    /** media, photo, doc, open_app. */
-    static final Rules CAST = new Rules(5000, true, true, -1, 5000);
-    /** Mirroring and sound only: the timings mirroring always had. */
-    static final Rules SESSION = new Rules(8000, false, false, 2000, 2000);
+    /**
+     * media, photo, doc, open_app: said not shown at 6.5 s, past the 5 s Android before 10 holds a start after Home,
+     * so that a screen it lets up at 5 s is not reported.
+     */
+    static final Rules CAST = new Rules(6500, true, true, -1, 6500);
+    /**
+     * Mirroring and sound only: the timings mirroring always had (the notification at 2 s, the end at 8 s); the toast
+     * from 6 s, as a slow TV or the delay after Home may still bring the screen before.
+     */
+    static final Rules SESSION = new Rules(8000, false, false, 2000, 6000);
 
     /** The first look, then one each second while opening (Android delays a start after Home by up to 5 s). */
     static final long FIRST_CHECK_MS = 1500, RETRY_MS = 1000;
@@ -109,6 +115,14 @@ final class ScreenPlan {
     /** Told the sender and waiting for the person to open Luch. */
     synchronized boolean waiting() {
         return phase == Phase.WAITING;
+    }
+
+    /**
+     * Whether the black plate ("Luch: opening …") belongs on the screen now: only while the screen is being opened.
+     * Not shown, waiting for the person or for the notification's tap, the home screen is theirs again.
+     */
+    synchronized boolean plateWanted() {
+        return phase == Phase.OPENING;
     }
 
     /** What to do at {@code now}, with the screen up or not. */

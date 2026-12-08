@@ -32,8 +32,8 @@ final class MediaCast {
     final List<JSONObject> qualities = new ArrayList<>();
     /** Commands that came before the player was ready, applied once it is. */
     private final List<JSONObject> early = new ArrayList<>();
-    /** The player's states before media_ready went (it says "loading" before its screen is in front); null after. */
-    private List<JSONObject> held = new ArrayList<>();
+    /** The player's states before media_ready went (it says "loading" before its screen is in front). */
+    private final UntilShown held = new UntilShown();
     private MediaActivity player;
 
     private MediaCast(MirrorSession.Control control, String sender, JSONObject msg, String url) {
@@ -160,23 +160,13 @@ final class MediaCast {
     }
 
     void state(JSONObject s) {
-        synchronized (this) {
-            if (held != null) {
-                held.add(s);
-                return;
-            }
-        }
-        control.send(s);
+        if (!held.hold(s)) control.send(s);
     }
 
     /** The player is in front (ScreenOpener): media_ready, then what it said meanwhile. */
     void ready() {
-        List<JSONObject> out;
-        synchronized (this) {
-            if (held == null) return;
-            out = held;
-            held = null;
-        }
+        List<JSONObject> out = held.release();
+        if (out == null) return;
         try {
             control.send(new JSONObject().put("t", "media_ready"));
         } catch (JSONException ignored) {
@@ -196,6 +186,9 @@ final class MediaCast {
     /** The player ended it (Back, the end of the file, an error): tells the sender. */
     void endedHere(String reason) {
         if (current == this) current = null;
+        // Never up: what it said meanwhile (an error's detail) goes before the stop, not lost.
+        List<JSONObject> unsaid = held.release();
+        if (unsaid != null) for (JSONObject s : unsaid) control.send(s);
         try {
             control.send(new JSONObject().put("t", "stop").put("by", "receiver").put("reason", reason));
         } catch (JSONException ignored) {

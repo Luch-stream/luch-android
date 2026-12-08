@@ -17,6 +17,8 @@ public class StateQueryReceiver extends BroadcastReceiver {
         MirrorSession s = MirrorSession.current;
         boolean away;
         if (kind == null) away = false;
+        // Sound only plays on when its screen never came (the asking ended): away whenever "now playing" is not in front.
+        else if (s != null && !s.ended() && s.audioOnly) away = !ScreenOpener.inFront(NowPlayingActivity.class);
         else if (s != null && !s.ended()) away = s.isAway() || s.screenUnseen();
         else away = !ScreenOpener.inFront(ScreenOpener.screenOf(kind));
         context.sendBroadcast(new Intent(MirrorSession.ACTION_STATE).putExtra("active", kind != null)

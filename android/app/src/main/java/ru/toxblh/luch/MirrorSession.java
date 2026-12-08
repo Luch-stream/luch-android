@@ -1968,7 +1968,7 @@ final class MirrorSession {
                 screenIntent(),
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
         nm.notify(OFFER_ID, b.setSmallIcon(R.drawable.ic_luch)
-                .setContentTitle(context.getString(R.string.offer_title, who))
+                .setContentTitle(context.getString(audioOnly ? R.string.offer_title_audio : R.string.offer_title, who))
                 .setContentText(context.getString(R.string.offer_text))
                 .setCategory(Notification.CATEGORY_CALL)
                 .setContentIntent(open).setFullScreenIntent(open, true).setAutoCancel(true).build());
@@ -1992,13 +1992,13 @@ final class MirrorSession {
             ScreenPlan plan = screenPlan;
             boolean up = screenUp();
             if (plan != null && !ended) {
-                boolean gaveUp = false;
+                boolean gaveUp = false, plated = plan.plateWanted();
                 for (ScreenPlan.Act a : plan.step(SystemClock.uptimeMillis(), up)) {
                     switch (a) {
                         case LAUNCH:
                             Log.i(LuchService.TAG, (audioOnly ? "sound" : "mirror") + " screen not shown yet: asking again"
                                     + (offered ? ", notification up" : ""));
-                            showScreen(!plan.waiting());
+                            showScreen(false);   // the plate went up with the first start only
                             break;
                         case OFFER:
                             if (!offered) offered = postOffer();
@@ -2018,6 +2018,8 @@ final class MirrorSession {
                             break;
                     }
                 }
+                // Waiting for the notification's tap, or given up: the plate goes, the home screen is the person's.
+                if (plated && !plan.plateWanted() && !up) ScreenOpener.plateDown();
                 if (gaveUp) {
                     end(SCREEN_NOT_SHOWN);
                     break;
@@ -2083,6 +2085,12 @@ final class MirrorSession {
                 if (sent++ % 5 == 0) Log.i(LuchService.TAG, "stats " + lastStats);
             } catch (JSONException ignored) {
             }
+        }
+        // Ended (by the sender, or given up) while its screen was still opening: no plate left over it.
+        ScreenPlan plan = screenPlan;
+        if (plan != null && plan.plateWanted()) {
+            plan.cancel();
+            ScreenOpener.plateDown();
         }
     }
 
