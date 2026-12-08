@@ -118,6 +118,14 @@ public class EpisodeNavTest {
     }
 
     @Test
+    public void outroAtWithTheLengthUnknownNeedsAMinute() throws Exception {
+        assertEquals("under 60 s: ignored", -1, nav("{\"next\":{},\"outro_at\":30}").cardAt(-1, false));
+        assertEquals(-1, nav("{\"next\":{},\"outro_at\":59.9}").cardAt(0, false));
+        assertEquals("60 s and on: taken", 60_000, nav("{\"next\":{},\"outro_at\":60}").cardAt(-1, false));
+        assertEquals(1_280_000, nav("{\"next\":{},\"outro_at\":1280}").cardAt(-1, false));
+    }
+
+    @Test
     public void readsEverything() throws Exception {
         EpisodeNav n = nav(FULL);
         assertNotNull(n);
