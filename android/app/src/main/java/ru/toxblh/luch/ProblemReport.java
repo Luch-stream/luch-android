@@ -73,7 +73,17 @@ final class ProblemReport {
 
     /** Send pressed: the report made, then sent with its progress; {@code sent} runs once it is in. */
     static void send(Activity activity, Form form, Runnable sent) {
+        // One send per report: the form made again while this one is on its way waits for it (ReportSends).
+        if (!ReportSends.begin(form.id)) {
+            idle(activity, form);
+            return;
+        }
         new Thread(() -> make(activity, form, true, sent), "luch-report").start();
+    }
+
+    /** The activity is gone or going: no dialog on it (a destroyed one throws BadTokenException). */
+    private static boolean gone(Activity activity) {
+        return activity.isFinishing() || activity.isDestroyed();
     }
 
     /** The file alone, for the share sheet or Download/ (a build without a DSN, or the person's choice). */
@@ -108,6 +118,7 @@ final class ProblemReport {
             Log.w(LuchService.TAG, "report failed", e);
             tell(activity, app.getString(R.string.report_failed, String.valueOf(e.getMessage())));
             idle(activity, form);
+            if (send) ReportSends.end(form.id, null);
             return;
         }
         Log.i(LuchService.TAG, "report made: " + made.zip.length() + " bytes, " + made.files
@@ -116,10 +127,15 @@ final class ProblemReport {
         if (dsn == null || !send) {
             shareOrSave(activity, made.zip, form.what);
             idle(activity, form);
+            if (send) ReportSends.end(form.id, null);
             return;
         }
         activity.runOnUiThread(() -> {
-            if (!activity.isFinishing()) upload(activity, dsn, made, form, onSent);
+            if (!gone(activity)) {
+                upload(activity, dsn, made, form, onSent);
+            } else {
+                ReportSends.end(form.id, null);
+            }
         });
     }
 
@@ -155,22 +171,23 @@ final class ProblemReport {
             ReportUpload.Sent ok = sent;
             ReportUpload.Failure bad = failure;
             activity.runOnUiThread(() -> {
-                if (progress.isShowing()) progress.dismiss();
+                ReportSends.end(form.id, ok);   // a form made again meanwhile hears it
+                if (!activity.isDestroyed() && progress.isShowing()) progress.dismiss();
                 if (ok != null) {
                     made.zip.delete();   // the report is in; the file was only there in case it did not go
                     if (onSent != null) onSent.run();
-                    if (!activity.isFinishing()) sent(activity, ok);
+                    if (!gone(activity)) sent(activity, ok);
                     return;
                 }
                 if (form.idle != null) form.idle.run();
-                if (activity.isFinishing() || up.cancelled()) return;   // cancelled: nothing went
+                if (gone(activity) || up.cancelled()) return;   // cancelled: nothing went
                 notSent(activity, bad, made.zip, form.what, !form.files.isEmpty());
             });
         }, "luch-report-send").start();
     }
 
     /** "Sent. Report number LUCH-…", with Copy: the number is how the person and we find the report again. */
-    private static void sent(Activity activity, ReportUpload.Sent sent) {
+    static void sent(Activity activity, ReportUpload.Sent sent) {
         String message = activity.getString(R.string.report_sent, sent.number);
         new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
@@ -219,7 +236,7 @@ final class ProblemReport {
         Intent chooser = chooser(activity.getApplicationContext(), zip, what);
         if (chooser != null) {
             b.setNeutralButton(R.string.report_share, (d, w) -> {
-                if (!activity.isFinishing()) activity.startActivity(chooser);
+                if (!gone(activity)) activity.startActivity(chooser);
             });
         }
         b.show();
@@ -249,7 +266,7 @@ final class ProblemReport {
         Intent chooser = chooser(activity.getApplicationContext(), zip, what);
         if (chooser != null) {
             activity.runOnUiThread(() -> {
-                if (!activity.isFinishing()) activity.startActivity(chooser);
+                if (!gone(activity)) activity.startActivity(chooser);
             });
             return;
         }
@@ -270,7 +287,7 @@ final class ProblemReport {
 
     private static void tell(Activity activity, String message) {
         activity.runOnUiThread(() -> {
-            if (activity.isFinishing()) return;
+            if (gone(activity)) return;
             new AlertDialog.Builder(activity, Compat.alertTheme())
                     .setTitle(R.string.report_problem)
                     .setMessage(message)

@@ -141,6 +141,7 @@ public final class ReportActivity extends Activity {
         else if (state != null && "voice".equals(form.input)) form.input = "typed";   // the recording is gone
         if (way != VoiceReport.Way.TYPE_ONLY) voice.requestFocus();
         else send.requestFocus();   // the field would bring up the keyboard at once on a phone
+        awaitSend();
     }
 
     private View layout() {
@@ -673,6 +674,23 @@ public final class ReportActivity extends Activity {
         // Nothing listens or records behind the person's back: away from the form, it stops (a recording is kept).
         if (recorder != null) stopRecording();
         if (recognizer != null) stopVoice();
+    }
+
+    /**
+     * Made again while this report's Send is on its way: the buttons wait for it, and its end is said here (the
+     * activity that pressed Send is gone).
+     */
+    private void awaitSend() {
+        boolean waiting = ReportSends.whenDone(form.id, sent -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (sent != null) {
+                drop();   // the report is in: no copy of the voice stays on the device
+                form.files.clear();
+                ProblemReport.sent(this, sent);
+            }
+            busy(false);
+        }));
+        if (waiting) busy(true);
     }
 
     @Override
