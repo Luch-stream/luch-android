@@ -102,6 +102,7 @@ final class ControlServer {
         }
         running = true;
         watchVolume();
+        DeviceState.listen(ControlServer::broadcastDevice);
         Thread accept = new Thread(() -> acceptLoop(socket, false), "luch-accept");
         accept.setDaemon(true);
         accept.start();
@@ -959,6 +960,11 @@ final class ControlServer {
 
     private Runnable volumeTell;
 
+    /** The battery's percent or cable changed: every connected sender shows it next to the TV (4e). */
+    static void broadcastDevice(JSONObject device) {
+        for (MirrorSession.Control c : SENDERS) c.send(device);
+    }
+
     /** A finished bench goes to every connected sender. */
     static void broadcastBench(JSONObject result) {
         try {
@@ -991,8 +997,8 @@ final class ControlServer {
                 .put("image_types", new JSONArray(ImageProbe.types(context)))
                 // Whether {"t":"sleep"} works here: "on", "off" (not turned on in Accessibility), "no" (Android < 9).
                 .put("sleep", SleepService.state(context))
-                // The music volume, when apps may set it (4e).
-                .put("volume", Remote.volume(context) == null ? JSONObject.NULL : Remote.volume(context))
+                // The music volume, when apps may set it (4e); left out when they may not (put drops a null).
+                .put("volume", Remote.volume(context))
                 // Android version, and what works worse on it than on 8.0+ (PROTOCOL.md, section 5).
                 .put("sdk", android.os.Build.VERSION.SDK_INT)
                 .put("limits", Caps.limits())
