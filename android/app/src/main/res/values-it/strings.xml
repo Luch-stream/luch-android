@@ -134,6 +134,12 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="media_audio_short">Audio</string>
     <string name="media_subs_short">Sottotitoli</string>
     <string name="media_quality">Qualità</string>
+    <string name="episode_prev">Episodio precedente</string>
+    <string name="episode_next">Episodio successivo</string>
+    <string name="episode_next_in">Prossimo episodio tra %d…</string>
+    <string name="episode_cancel">Annulla</string>
+    <string name="episode_switching">Cambio episodio…</string>
+    <string name="episode_failed">Impossibile cambiare episodio</string>
     <string name="pair_title">%s vuole connettersi</string>
     <string name="pair_ask">Consentire a %s di mostrare contenuti su questa TV? Subito dopo andrà digitato un codice.</string>
     <string name="pair_type_code">Digita questo codice su %s:</string>

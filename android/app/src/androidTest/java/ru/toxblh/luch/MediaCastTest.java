@@ -278,6 +278,39 @@ public class MediaCastTest {
         assertEquals("ended", stop.getString("reason"));
     }
 
+    /** Down twice reaches "Next episode", OK asks for it; nav_failed lets the video play on. */
+    @Test
+    public void theEpisodesRowAsksForTheNext() throws Exception {
+        sender.send(media().put("nav", new JSONObject().put("season", 1).put("episode", 1)
+                .put("prev", JSONObject.NULL).put("next", new JSONObject().put("season", 1).put("episode", 2).put("title", "Two"))));
+        state(m -> m.optString("state").equals("playing"), "playing");
+        shell("input keyevent KEYCODE_DPAD_DOWN");
+        waitFor(() -> MediaActivity.shown != null && MediaActivity.shown.focusedButton() != null, 3_000, "the buttons");
+        shell("input keyevent KEYCODE_DPAD_DOWN");
+        SystemClock.sleep(300);
+        assertEquals("Next episode · S1 E2 · Two ▶", MediaActivity.shown.focusedButton());
+        shell("input keyevent KEYCODE_DPAD_CENTER");
+        JSONObject go = until(m -> m.optString("t").equals("media_go"), 5_000, "media_go");
+        assertEquals("next", go.getString("to"));
+        sender.send(new JSONObject().put("t", "error").put("code", "nav_failed").put("for", "media_go"));
+        SystemClock.sleep(1000);
+        assertNotNull("plays on", MediaCast.current);
+        sender.send(new JSONObject().put("t", "media_nav").put("nav", JSONObject.NULL));
+        waitFor(() -> MediaCast.current != null && MediaCast.current.nav == null, 3_000, "the offer taken away");
+    }
+
+    /** With a next episode the end asks for it instead of stopping; nav_failed then ends it as before. */
+    @Test
+    public void theEndAsksForTheNextEpisode() throws Exception {
+        sender.send(media().put("start", 10.5).put("nav", new JSONObject().put("next", new JSONObject().put("episode", 2))));
+        state(m -> m.optString("state").equals("playing"), "playing");
+        JSONObject go = until(m -> m.optString("t").equals("media_go") || m.optString("t").equals("stop"), 15_000, "media_go");
+        assertEquals("media_go, not stop: " + go, "media_go", go.optString("t"));
+        sender.send(new JSONObject().put("t", "error").put("code", "nav_failed").put("for", "media_go"));
+        JSONObject stop = until(m -> m.optString("t").equals("stop"), 8_000, "stop");
+        assertEquals("ended", stop.getString("reason"));
+    }
+
     /**
      * A sender that tries the link another way right after the TV failed it (the browser extension: direct, then
      * relayed) gets the second cast played on, not closed with the first one's error screen a moment later.
