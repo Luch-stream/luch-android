@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import org.json.JSONObject;
+
+import java.util.Locale;
+
+/**
+ * Where a cast video sits in a series (PROTOCOL.md 4b, "Episodes: previous and next"): the {@code nav} of
+ * {@code media} or {@code media_nav}, the labels of the buttons, and {@link Ending}, what happens near and at the end
+ * (the "next episode" card, the switch, giving up). Plain Java: {@link MediaActivity} only wires it to the screen.
+ */
+final class EpisodeNav {
+    /** Longer episode titles are cut to this many characters, the last one "…". */
+    static final int TITLE_MAX = 40;
+    /** The card counts down this long before the next episode is asked for. */
+    static final long CARD_MS = 10_000;
+    /** Without {@code outro_at} the card comes this long before the end... */
+    static final long BEFORE_END_MS = 30_000;
+    /** ...of a video longer than this. */
+    static final long MIN_DUR_MS = 120_000;
+    /** No new {@code media} this long after {@code media_go}: the switch failed. */
+    static final long GIVE_UP_MS = 40_000;
+
+    /** One episode: season and episode number (NaN when not said) and its title ("" when not said). */
+    static final class Episode {
+        final double season, episode;
+        final String title;
+
+        Episode(double season, double episode, String title) {
+            this.season = season;
+            this.episode = episode;
+            this.title = title;
+        }
+    }
+
+    final String show;
+    final Episode now, prev, next;
+    /** Where the end credits begin, ms; -1 when not said. */
+    final long outroAtMs;
+
+    private EpisodeNav(JSONObject j) {
+        show = text(j, "show");
+        now = episode(j);
+        prev = side(j, "prev");
+        next = side(j, "next");
+        double outro = number(j, "outro_at");
+        outroAtMs = Double.isNaN(outro) ? -1 : (long) (outro * 1000);
+    }
+
+    /** {@code nav} as it came: null when absent, null or not an object; wrong field types read as absent. */
+    static EpisodeNav parse(Object nav) {
+        return nav instanceof JSONObject ? new EpisodeNav((JSONObject) nav) : null;
+    }
+
+    private static Episode side(JSONObject j, String key) {
+        Object o = j.opt(key);
+        return o instanceof JSONObject ? episode((JSONObject) o) : null;
+    }
+
+    private static Episode episode(JSONObject j) {
+        return new Episode(number(j, "season"), number(j, "episode"), text(j, "title"));
+    }
+
+    private static double number(JSONObject j, String key) {
+        Object o = j.opt(key);
+        if (!(o instanceof Number)) return Double.NaN;
+        double d = ((Number) o).doubleValue();
+        return Double.isInfinite(d) || d < 0 ? Double.NaN : d;
+    }
+
+    private static String text(JSONObject j, String key) {
+        Object o = j.opt(key);
+        return o instanceof String ? ((String) o).trim() : "";
+    }
+
+    /** Whether there is a {@code "prev"} or {@code "next"} episode to go to. */
+    boolean has(String to) {
+        return "next".equals(to) ? next != null : "prev".equals(to) && prev != null;
+    }
+
+    /** "S1 E6 · Title", "E6 · Title" without a season, the title alone without numbers; "" for nothing. */
+    static String label(Episode e) {
+        if (e == null) return "";
+        StringBuilder b = new StringBuilder();
+        if (!Double.isNaN(e.season)) b.append('S').append(num(e.season));
+        if (!Double.isNaN(e.episode)) b.append(b.length() > 0 ? " " : "").append('E').append(num(e.episode));
+        String t = cut(e.title);
+        if (!t.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(t);
+        return b.toString();
+    }
+
+    /** A button: "◀ Previous episode · S1 E4 · Title" or "Next episode · S2 E1 · Title ▶". */
+    static String button(String word, Episode e, boolean next) {
+        String l = label(e);
+        String s = l.isEmpty() ? word : word + " · " + l;
+        return next ? s + " ▶" : "◀ " + s;
+    }
+
+    private static String num(double d) {
+        return d == Math.rint(d) && d < 1e15 ? String.valueOf((long) d) : String.format(Locale.ROOT, "%s", d);
+    }
+
+    private static String cut(String t) {
+        if (t.length() <= TITLE_MAX) return t;
+        int end = TITLE_MAX - 1;
+        if (Character.isHighSurrogate(t.charAt(end - 1))) end--;
+        return t.substring(0, end) + "…";
+    }
+
+    /**
+     * Where (ms) the "next episode" card comes up for a video {@code durMs} long (-1 unknown): at {@code outro_at}
+     * when it is before the end, else 30 s before the end of a video longer than two minutes; never for a live
+     * stream or without a next episode. -1: no card.
+     */
+    long cardAt(long durMs, boolean live) {
+        if (live || next == null) return -1;
+        if (outroAtMs >= 0 && (durMs <= 0 || outroAtMs < durMs)) return outroAtMs;
+        return durMs > MIN_DUR_MS ? durMs - BEFORE_END_MS : -1;
+    }
+
+    /**
+     * The end of one video: the card and its countdown, the switch asked for and waited on. One per video; times are
+     * the caller's clock (elapsed ms), positions the player's.
+     */
+    static final class Ending {
+        private boolean cancelled, ended;
+        /** When the card came up, or -1. */
+        private long cardSince = -1;
+        /** When media_go went, or -1. */
+        private long askedAt = -1;
+
+        /**
+         * The card's seconds left at position {@code pos}: -1 no card, 0 time to ask for the next episode. Seeking
+         * back before the card's place takes it away; cancelled, or after a switch was asked for, it does not come.
+         */
+        int card(EpisodeNav nav, long pos, long durMs, boolean live, long now) {
+            long at = nav == null || cancelled || askedAt >= 0 ? -1 : nav.cardAt(durMs, live);
+            if (at < 0 || pos < at) {
+                cardSince = -1;
+                return -1;
+            }
+            if (cardSince < 0) cardSince = now;
+            long left = CARD_MS - (now - cardSince);
+            return left <= 0 ? 0 : (int) ((left + 999) / 1000);
+        }
+
+        boolean cardUp() {
+            return cardSince >= 0;
+        }
+
+        /** Cancel on the card (OK or Back): no card and no switch at the end for this video. */
+        void cancel() {
+            cancelled = true;
+            cardSince = -1;
+        }
+
+        /** The video ended: true to ask for the next episode (or keep waiting for it), false to end as before. */
+        boolean atEnd(EpisodeNav nav) {
+            ended = true;
+            return askedAt >= 0 || (!cancelled && nav != null && nav.next != null);
+        }
+
+        boolean ended() {
+            return ended;
+        }
+
+        /** media_go went at {@code now}. */
+        void asked(long now) {
+            askedAt = now;
+            cardSince = -1;
+        }
+
+        boolean waiting() {
+            return askedAt >= 0;
+        }
+
+        /** True once, when 40 s have passed since media_go without a new video. */
+        boolean gaveUp(long now) {
+            if (askedAt < 0 || now - askedAt < GIVE_UP_MS) return false;
+            stop();
+            return true;
+        }
+
+        /** The sender said nav_failed: true when a switch was being waited on. */
+        boolean failed() {
+            if (askedAt < 0) return false;
+            stop();
+            return true;
+        }
+
+        /** A switch that failed is not tried again by itself. */
+        private void stop() {
+            askedAt = -1;
+            cancelled = true;
+            cardSince = -1;
+        }
+    }
+}

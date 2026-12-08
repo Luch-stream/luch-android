@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+public class EpisodeNavTest {
+    private static final String FULL = "{\"show\":\"Show\",\"season\":1,\"episode\":5,\"title\":\"Five\","
+            + "\"prev\":{\"season\":1,\"episode\":4,\"title\":\"Four\"},"
+            + "\"next\":{\"season\":2,\"episode\":1,\"title\":\"One\"},\"outro_at\":1280.0,\"by\":\"kodik\"}";
+
+    private static EpisodeNav nav(String json) throws Exception {
+        return EpisodeNav.parse(new JSONObject("{\"nav\":" + json + "}").opt("nav"));
+    }
+
+    @Test
+    public void readsEverything() throws Exception {
+        EpisodeNav n = nav(FULL);
+        assertNotNull(n);
+        assertEquals("Show", n.show);
+        assertEquals("S1 E5 · Five", EpisodeNav.label(n.now));
+        assertEquals("S1 E4 · Four", EpisodeNav.label(n.prev));
+        assertEquals("S2 E1 · One", EpisodeNav.label(n.next));
+        assertEquals(1_280_000, n.outroAtMs);
+        assertTrue(n.has("prev"));
+        assertTrue(n.has("next"));
+        assertFalse(n.has("sideways"));
+    }
+
+    @Test
+    public void absentOrNullOrWrongIsNoNav() throws Exception {
+        assertNull(EpisodeNav.parse(null));
+        assertNull(EpisodeNav.parse(JSONObject.NULL));
+        assertNull(EpisodeNav.parse("text"));
+        assertNull(EpisodeNav.parse(5));
+        assertNull(nav("[1,2]"));
+    }
+
+    @Test
+    public void onlyTheSidesThatAreThere() throws Exception {
+        EpisodeNav first = nav("{\"prev\":null,\"next\":{\"episode\":2}}");
+        assertFalse(first.has("prev"));
+        assertTrue(first.has("next"));
+        EpisodeNav last = nav("{\"prev\":{\"episode\":9}}");
+        assertTrue(last.has("prev"));
+        assertFalse("absent next", last.has("next"));
+        EpisodeNav none = nav("{}");
+        assertFalse(none.has("prev"));
+        assertFalse(none.has("next"));
+        // An empty object is still an episode: the button shows without a label.
+        assertTrue(nav("{\"next\":{}}").has("next"));
+        // Not an object: as if absent.
+        assertFalse(nav("{\"next\":\"yes\",\"prev\":3}").has("next"));
+    }
+
+    @Test
+    public void wrongTypesReadAsAbsent() throws Exception {
+        EpisodeNav n = nav("{\"season\":\"one\",\"episode\":true,\"title\":7,\"outro_at\":\"soon\","
+                + "\"next\":{\"season\":-1,\"episode\":\"2\",\"title\":null}}");
+        assertNotNull(n);
+        assertEquals("", EpisodeNav.label(n.now));
+        assertEquals("", EpisodeNav.label(n.next));
+        assertEquals(-1, n.outroAtMs);
+        assertEquals(-1, nav("{\"outro_at\":-5}").outroAtMs);
+    }
+
+    @Test
+    public void labels() throws Exception {
+        assertEquals("E6 · Title", EpisodeNav.label(nav("{\"next\":{\"episode\":6,\"title\":\"Title\"}}").next));
+        assertEquals("Title", EpisodeNav.label(nav("{\"next\":{\"title\":\"Title\"}}").next));
+        assertEquals("S1 E6", EpisodeNav.label(nav("{\"next\":{\"season\":1,\"episode\":6}}").next));
+        assertEquals("E12.5 · Recap", EpisodeNav.label(nav("{\"next\":{\"episode\":12.5,\"title\":\"Recap\"}}").next));
+        assertEquals("S2", EpisodeNav.label(nav("{\"next\":{\"season\":2}}").next));
+        assertEquals("E3", EpisodeNav.label(nav("{\"next\":{\"episode\":3,\"title\":\"  \"}}").next));
+        assertEquals("", EpisodeNav.label(null));
+    }
+
+    @Test
+    public void longTitlesAreCut() throws Exception {
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < 100; i++) t.append('x');
+        String l = EpisodeNav.label(nav("{\"next\":{\"episode\":1,\"title\":\"" + t + "\"}}").next);
+        assertTrue(l, l.startsWith("E1 · xxx"));
+        assertTrue(l, l.endsWith("…"));
+        assertEquals(EpisodeNav.TITLE_MAX, l.length() - "E1 · ".length());
+    }
+
+    @Test
+    public void buttonTexts() throws Exception {
+        EpisodeNav n = nav(FULL);
+        assertEquals("◀ Previous episode · S1 E4 · Four", EpisodeNav.button("Previous episode", n.prev, false));
+        assertEquals("Next episode · S2 E1 · One ▶", EpisodeNav.button("Next episode", n.next, true));
+        assertEquals("Next episode ▶", EpisodeNav.button("Next episode", nav("{\"next\":{}}").next, true));
+    }
+
+    @Test
+    public void whenTheCardComes() throws Exception {
+        EpisodeNav n = nav(FULL);
+        assertEquals("at outro_at", 1_280_000, n.cardAt(1_400_000, false));
+        assertEquals("never live", -1, n.cardAt(-1, true));
+        assertEquals("live even with outro_at", -1, n.cardAt(1_400_000, true));
+        EpisodeNav plain = nav("{\"next\":{\"episode\":2}}");
+        assertEquals("30 s before the end", 1_370_000, plain.cardAt(1_400_000, false));
+        assertEquals("not for 2 minutes or less", -1, plain.cardAt(120_000, false));
+        assertEquals(91_000, plain.cardAt(121_000, false));
+        assertEquals("length unknown", -1, plain.cardAt(-1, false));
+        assertEquals("no next, no card", -1, nav("{\"prev\":{\"episode\":1},\"outro_at\":10}").cardAt(1_400_000, false));
+        // outro_at past the end is no use: the end itself goes on.
+        assertEquals(1_370_000, nav("{\"next\":{},\"outro_at\":5000}").cardAt(1_400_000, false));
+    }
+
+    @Test
+    public void theCardCountsDownTenSecondsThenGoes() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        long dur = 1_400_000;
+        assertEquals(-1, e.card(n, 1_000_000, dur, false, 0));
+        assertFalse(e.cardUp());
+        assertEquals(10, e.card(n, 1_370_000, dur, false, 1000));
+        assertTrue(e.cardUp());
+        assertEquals(10, e.card(n, 1_370_400, dur, false, 1400));
+        assertEquals(9, e.card(n, 1_371_000, dur, false, 2000));
+        assertEquals(1, e.card(n, 1_379_500, dur, false, 10_500));
+        assertEquals("go", 0, e.card(n, 1_380_000, dur, false, 11_000));
+    }
+
+    @Test
+    public void seekingBackBeforeTheCardTakesItAway() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        assertEquals(10, e.card(n, 1_375_000, 1_400_000, false, 0));
+        assertEquals(-1, e.card(n, 600_000, 1_400_000, false, 5000));
+        assertFalse(e.cardUp());
+        assertEquals("a fresh 10 s", 10, e.card(n, 1_375_000, 1_400_000, false, 9000));
+    }
+
+    @Test
+    public void cancelledStaysCancelledAndTheEndIsAsBefore() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        e.card(n, 1_375_000, 1_400_000, false, 0);
+        e.cancel();
+        assertFalse(e.cardUp());
+        assertEquals(-1, e.card(n, 1_376_000, 1_400_000, false, 1000));
+        assertEquals(-1, e.card(n, 1_390_000, 1_400_000, false, 30_000));
+        assertFalse("ends as before", e.atEnd(n));
+        assertTrue(e.ended());
+    }
+
+    @Test
+    public void theEndGoesNextWhenThereIsOne() throws Exception {
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        assertTrue(e.atEnd(nav("{\"next\":{\"episode\":2}}")));
+        assertFalse(new EpisodeNav.Ending().atEnd(nav("{\"prev\":{\"episode\":2}}")));
+        assertFalse(new EpisodeNav.Ending().atEnd(null));
+        // A short video with a next one: no card, but the end still goes on to it.
+        EpisodeNav.Ending s = new EpisodeNav.Ending();
+        assertEquals(-1, s.card(nav("{\"next\":{}}"), 59_000, 60_000, false, 0));
+        assertTrue(s.atEnd(nav("{\"next\":{}}")));
+    }
+
+    @Test
+    public void askedOnceThenWaitsAndGivesUpAfter40s() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        e.card(n, 1_375_000, 1_400_000, false, 0);
+        e.asked(10_000);
+        assertTrue(e.waiting());
+        assertFalse(e.cardUp());
+        assertEquals("no card while waiting", -1, e.card(n, 1_385_000, 1_400_000, false, 11_000));
+        assertTrue("the end while waiting keeps waiting", e.atEnd(n));
+        assertFalse(e.gaveUp(49_999));
+        assertTrue(e.gaveUp(50_000));
+        assertFalse("once", e.gaveUp(60_000));
+        assertFalse(e.waiting());
+        assertTrue(e.ended());
+        assertEquals("no second card after giving up", -1, e.card(n, 1_390_000, 1_400_000, false, 61_000));
+    }
+
+    @Test
+    public void navFailedStopsWaitingAtOnce() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        assertFalse("nothing asked: nothing to fail", e.failed());
+        e.asked(0);
+        assertTrue(e.failed());
+        assertFalse(e.waiting());
+        assertFalse(e.gaveUp(100_000));
+        assertFalse(e.ended());
+        assertEquals("no card again", -1, e.card(n, 1_390_000, 1_400_000, false, 1000));
+        assertFalse("and the end ends", e.atEnd(n));
+    }
+}
