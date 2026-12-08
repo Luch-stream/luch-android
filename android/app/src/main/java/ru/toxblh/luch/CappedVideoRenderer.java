@@ -40,14 +40,22 @@ final class CappedVideoRenderer extends MediaCodecVideoRenderer {
     @Override
     protected java.util.List<MediaCodecInfo> getDecoderInfos(MediaCodecSelector selector, Format format,
             boolean requiresSecureDecoder) throws MediaCodecUtil.DecoderQueryException {
-        java.util.List<MediaCodecInfo> infos = super.getDecoderInfos(selector, format, requiresSecureDecoder);
+        return ordered(caps, format, super.getDecoderInfos(selector, format, requiresSecureDecoder), i -> i.name);
+    }
+
+    /** A decoder's name. */
+    interface Named<T> {
+        String name(T t);
+    }
+
+    /** {@code infos} in the criteria's order for {@code format}. */
+    static <T> java.util.List<T> ordered(PlayCaps caps, Format format, java.util.List<T> infos, Named<T> named) {
         java.util.List<String> names = new java.util.ArrayList<>(infos.size());
-        for (MediaCodecInfo i : infos) names.add(i.name);
-        java.util.List<String> order = caps.order(format.sampleMimeType, format.width, format.height,
-                format.frameRate, names);
-        if (order == names) return infos;
-        java.util.List<MediaCodecInfo> out = new java.util.ArrayList<>(infos.size());
-        for (String n : order) out.add(infos.get(names.indexOf(n)));
+        for (T i : infos) names.add(named.name(i));
+        java.util.List<T> out = new java.util.ArrayList<>(infos.size());
+        for (int i : caps.order(format.sampleMimeType, format.width, format.height, format.frameRate, names)) {
+            out.add(infos.get(i));
+        }
         return out;
     }
 }

@@ -173,17 +173,16 @@ final class PlayCaps {
     /**
      * The player's decoders for a format ({@code names}, in the system's order) with the one the criteria picked
      * first: the player takes the first that says it can, which would be a lowered hardware decoder that drops
-     * frames again where a software one plays it. The others stay behind it, in their order.
+     * frames again where a software one plays it. The others stay behind it, in their order. As indexes into
+     * {@code names}, which may name a decoder twice (under another MIME type): its first is the one moved.
      */
-    List<String> order(String mime, int w, int h, double fps, List<String> names) {
+    List<Integer> order(String mime, int w, int h, double fps, List<String> names) {
         Fit fit = fit(mime, w, h, fps);
-        if ((fit.level != Level.HARDWARE && fit.level != Level.SOFTWARE) || fit.decoder == null
-                || !names.contains(fit.decoder) || names.get(0).equals(fit.decoder)) {
-            return names;
-        }
-        List<String> out = new ArrayList<>(names.size());
-        out.add(fit.decoder);
-        for (String n : names) if (!n.equals(fit.decoder)) out.add(n);
+        int pick = (fit.level == Level.HARDWARE || fit.level == Level.SOFTWARE) && fit.decoder != null
+                ? names.indexOf(fit.decoder) : -1;
+        List<Integer> out = new ArrayList<>(names.size());
+        if (pick > 0) out.add(pick);
+        for (int i = 0; i < names.size(); i++) if (i != pick || pick <= 0) out.add(i);
         return out;
     }
 

@@ -43,4 +43,16 @@ public class FrameCountsTest {
         assertEquals(620, f.rendered());
         assertEquals(7, f.dropped());
     }
+
+    @Test
+    public void aResetIsSeenAgainstTheLastCountNotTheStart() {
+        // Started over and already past the baseline when next read: still a reset, as it is below the last count.
+        Object a = new Object();
+        FrameCounts f = new FrameCounts();
+        f.start(a, 100, 4);
+        f.at(a, 700, 10);
+        f.at(a, 150, 5);
+        assertEquals(750, f.rendered());
+        assertEquals(11, f.dropped());
+    }
 }

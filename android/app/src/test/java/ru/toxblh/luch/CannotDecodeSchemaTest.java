@@ -41,6 +41,20 @@ public class CannotDecodeSchemaTest {
     }
 
     @Test
+    public void aSourceWithAWidthAloneIsRefusedWithoutASize() throws Exception {
+        // AV1, which this TV has no decoder for, said with a width alone: refused, and the format has no h of 0.
+        PlayCaps caps = PlayCaps.of(PlayCapsTest.slg(), new PlayCaps.Learned("fp"));
+        JSONObject s = new JSONObject().put("url", "https://example.com/v.mp4").put("mime", "video/mp4")
+                .put("codec", "av01.0.08M.08").put("w", 3840);
+        JSONObject why = MediaLink.refusal(new JSONArray().put(s), caps, 3840, 2160);
+        JSONObject err = ControlServer.mediaFailed(new MediaCast.NoSource(why));
+        assertEquals("video/av01", err.getJSONObject("format").getString("codec"));
+        assertFalse(err.getJSONObject("format").has("w"));
+        assertFalse(err.getJSONObject("format").has("h"));
+        valid(err);
+    }
+
+    @Test
     public void aSizeHalfKnownIsLeftOut() throws Exception {
         // A source with a width alone, or a player's format with no height (Format.NO_VALUE): no h of 0.
         JSONObject f = MediaLink.format("video/x-vnd.on2.vp9", 3840, 0, 0);

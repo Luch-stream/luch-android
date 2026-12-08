@@ -9,6 +9,8 @@ package ru.toxblh.luch;
 final class FrameCounts {
     private Object source;
     private int baseRendered, baseDropped, lastRendered, lastDropped, keptRendered, keptDropped;
+    /** The counts as last read, to see a reset by. */
+    private int rawRendered, rawDropped;
 
     /** The facts begin: {@code source}'s counts now are the baseline. */
     void start(Object source, int rendered, int dropped) {
@@ -16,11 +18,13 @@ final class FrameCounts {
         baseRendered = rendered;
         baseDropped = dropped;
         lastRendered = lastDropped = keptRendered = keptDropped = 0;
+        rawRendered = rendered;
+        rawDropped = dropped;
     }
 
     /** {@code source}'s counts now. */
     void at(Object source, int rendered, int dropped) {
-        if (source != this.source || rendered < baseRendered || dropped < baseDropped) {
+        if (source != this.source || rendered < rawRendered || dropped < rawDropped) {
             keptRendered += lastRendered;
             keptDropped += lastDropped;
             this.source = source;
@@ -28,6 +32,8 @@ final class FrameCounts {
         }
         lastRendered = rendered - baseRendered;
         lastDropped = dropped - baseDropped;
+        rawRendered = rendered;
+        rawDropped = dropped;
     }
 
     int rendered() {

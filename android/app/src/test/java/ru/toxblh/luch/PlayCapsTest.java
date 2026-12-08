@@ -224,13 +224,14 @@ public class PlayCapsTest {
         PlayCaps.Learned l = none();
         l.learn(VP9, "hw.vp9", 3840, 2160, 30, PlayFacts.Outcome.DROPS);
         PlayCaps c = PlayCaps.of(d, l);
-        List<String> system = Arrays.asList("hw.vp9", "c2.android.vp9.decoder");
-        assertEquals(Arrays.asList("c2.android.vp9.decoder", "hw.vp9"), c.order(VP9, 3840, 2160, 30, system));
+        // By index: the same decoder may be listed twice, under another MIME type (Dolby Vision's HEVC, say).
+        List<String> system = Arrays.asList("hw.vp9", "c2.android.vp9.decoder", "hw.vp9", "c2.android.vp9.decoder");
+        assertEquals(Arrays.asList(1, 0, 2, 3), c.order(VP9, 3840, 2160, 30, system));
         // where the hardware one is not lowered, or the format is beyond both, the system's order stands
-        assertEquals(system, c.order(VP9, 1920, 1080, 30, system));
-        assertEquals(system, c.order(VP9, 3840, 2160, 60, system));
-        assertEquals(system, c.order(VP9, 0, 0, 0, system));
-        assertEquals(Arrays.asList("x"), c.order("video/unknown", 3840, 2160, 30, Arrays.asList("x")));
+        assertEquals(Arrays.asList(0, 1, 2, 3), c.order(VP9, 1920, 1080, 30, system));
+        assertEquals(Arrays.asList(0, 1, 2, 3), c.order(VP9, 3840, 2160, 60, system));
+        assertEquals(Arrays.asList(0, 1, 2, 3), c.order(VP9, 0, 0, 0, system));
+        assertEquals(Arrays.asList(0), c.order("video/unknown", 3840, 2160, 30, Arrays.asList("x")));
     }
 
     @Test
