@@ -52,15 +52,19 @@ final class ProblemReport {
     }
 
     /**
-     * What the form hands over. {@code id} is the report's event id, made when the form opened: whatever joins the
-     * report before Send (a phone's text, a computer's log) is meant to name it. {@code files} go with it (a voice
-     * recording now), any type; {@code input} says how the text came in (typed, speech, voice).
+     * What the form hands over. {@code id} is the report's id, made when the form opened (its number for the person,
+     * the "report" tag of each event sent): whatever joins the report before Send (a phone's text, a computer's log)
+     * is meant to name it. {@code files} go with it to the developers only (a voice recording now), any type, never
+     * into the zip that Share and Save hand out; {@code input} says how the text came in (typed, speech, voice).
+     * {@code idle} runs on the UI thread when a Send or a Share is over without the report in (it failed, was
+     * cancelled, or the file went to the share sheet): the form's buttons work again.
      */
     static final class Form {
         final String id;
         String what = "", input = "typed";
         boolean hide = true;
         final java.util.List<ReportUpload.Attachment> files = new java.util.ArrayList<>();
+        Runnable idle;
 
         Form(String id) {
             this.id = id;
@@ -75,6 +79,11 @@ final class ProblemReport {
     /** The file alone, for the share sheet or Download/ (a build without a DSN, or the person's choice). */
     static void share(Activity activity, Form form) {
         new Thread(() -> make(activity, form, false, null), "luch-report").start();
+    }
+
+    private static void idle(Activity activity, Form form) {
+        Runnable r = form.idle;
+        if (r != null) activity.runOnUiThread(r);
     }
 
     /** What {@link #build} made: the file, what is in it, and the same texts for "Send to the developers". */
@@ -98,6 +107,7 @@ final class ProblemReport {
             // LinkageError: a helper class that cannot load (it once was Redact) fails the report, not the app.
             Log.w(LuchService.TAG, "report failed", e);
             tell(activity, app.getString(R.string.report_failed, String.valueOf(e.getMessage())));
+            idle(activity, form);
             return;
         }
         Log.i(LuchService.TAG, "report made: " + made.zip.length() + " bytes, " + made.files
@@ -105,6 +115,7 @@ final class ProblemReport {
         ReportUpload.Dsn dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
         if (dsn == null || !send) {
             shareOrSave(activity, made.zip, form.what);
+            idle(activity, form);
             return;
         }
         activity.runOnUiThread(() -> {
@@ -133,7 +144,7 @@ final class ProblemReport {
             ReportUpload.Sent sent = null;
             ReportUpload.Failure failure = null;
             try {
-                sent = up.send(made.report, form.id, new Date(), (done, total) ->
+                sent = up.send(made.report, ReportUpload.newEventId(), new Date(), (done, total) ->
                         activity.runOnUiThread(() -> bar.setProgress((int) (done * 1000 / Math.max(1, total)))));
                 Log.i(LuchService.TAG, "report sent as " + sent.number + " with " + made.report.attachments.size()
                         + " file(s)");
@@ -145,13 +156,15 @@ final class ProblemReport {
             ReportUpload.Failure bad = failure;
             activity.runOnUiThread(() -> {
                 if (progress.isShowing()) progress.dismiss();
-                if (activity.isFinishing() || ok == null && up.cancelled()) return;   // cancelled: nothing went
                 if (ok != null) {
+                    made.zip.delete();   // the report is in; the file was only there in case it did not go
                     if (onSent != null) onSent.run();
-                    sent(activity, ok);
-                } else {
-                    notSent(activity, bad, made.zip, form.what);
+                    if (!activity.isFinishing()) sent(activity, ok);
+                    return;
                 }
+                if (form.idle != null) form.idle.run();
+                if (activity.isFinishing() || up.cancelled()) return;   // cancelled: nothing went
+                notSent(activity, bad, made.zip, form.what, !form.files.isEmpty());
             });
         }, "luch-report-send").start();
     }
@@ -177,7 +190,7 @@ final class ProblemReport {
     }
 
     /** Why it did not go, and the file's other ways out: the share sheet (when there is one) and Download/. */
-    private static void notSent(Activity activity, ReportUpload.Failure f, File zip, String what) {
+    private static void notSent(Activity activity, ReportUpload.Failure f, File zip, String what, boolean files) {
         String why;
         switch (f.why) {
             case TOO_BIG:
@@ -198,7 +211,8 @@ final class ProblemReport {
         }
         AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
-                .setMessage(activity.getString(R.string.report_not_sent, why))
+                .setMessage(activity.getString(R.string.report_not_sent, why)
+                        + (files ? "\n\n" + activity.getString(R.string.report_voice_not_in_file) : ""))
                 .setPositiveButton(R.string.report_save, (d, w) ->
                         new Thread(() -> saveAndTell(activity, zip), "luch-report").start())
                 .setNegativeButton(android.R.string.cancel, null);
@@ -298,14 +312,11 @@ final class ProblemReport {
                 r.reports = hidden(redact, reports.toString(2));
                 entry(z, made, "reports.json", r.reports);
             }
-            for (ReportUpload.Attachment a : form.files) {
-                made.files.add(a.name);
-                z.putNextEntry(new ZipEntry(a.name));
-                z.write(a.bytes);
-                z.closeEntry();
-            }
         }
+        // The files (a voice) go to the developers only, in the event: never in this zip, which the share sheet and
+        // Download/ may hand to anyone.
         r.attachments.addAll(form.files);
+        r.id = form.id;
         r.version = BuildConfig.VERSION_NAME;
         r.osVersion = Build.VERSION.RELEASE;
         r.manufacturer = Build.MANUFACTURER;

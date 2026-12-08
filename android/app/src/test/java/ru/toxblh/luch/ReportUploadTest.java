@@ -30,10 +30,12 @@ import java.util.Random;
 
 /**
  * "Send to the developers": the one envelope a GlitchTip gets, byte for byte, against a local HTTP server. GlitchTip
- * (6.2 and 7.0 alike) reads an "attachment" item and throws it away, so all of the report, the voice too, is in the event.
+ * (6.2 and 7.0 alike) reads an "attachment" item and throws it away, so all of the report, the voice too, is in the
+ * event.
  */
 public class ReportUploadTest {
     private static final String EVENT_ID = "0123456789abcdef0123456789abcdef";
+    private static final String REPORT_ID = "fedcba9876543210fedcba9876543210";
     private static final Date NOW = new Date(1_800_000_000_123L);
 
     /** One request as the server saw it. */
@@ -143,6 +145,7 @@ public class ReportUploadTest {
         r.manufacturer = "Google";
         r.model = "Pixel 8";
         r.family = "phone";
+        r.id = REPORT_ID;
         r.reports = "[{\"kind\":\"crash\",\"what\":\"render\"}]";
         return r;
     }
@@ -173,7 +176,8 @@ public class ReportUploadTest {
         List<long[]> progress = new ArrayList<>();
         ReportUpload.Sent sent = new ReportUpload(ReportUpload.Dsn.parse(dsn()))
                 .send(report(), EVENT_ID, NOW, (done, total) -> progress.add(new long[]{done, total}));
-        assertEquals("LUCH-01234567", sent.number);
+        assertEquals("the number is the report's, made when the form opened", "LUCH-FEDCBA98", sent.number);
+        assertEquals(EVENT_ID, sent.eventId);
         assertEquals("no attachment envelope: GlitchTip would drop it and answer 200", 1, seen.size());
 
         Seen s = seen.get(0);
@@ -199,6 +203,7 @@ public class ReportUploadTest {
         assertEquals("sender", tags.getString("role"));
         assertEquals("HEVC", tags.getString("codec"));
         assertFalse("no recording, no voice tag", tags.has("voice"));
+        assertEquals("each attempt its own event id, the report's id in a tag", REPORT_ID, tags.getString("report"));
         assertEquals("Android", e.getJSONObject("contexts").getJSONObject("os").getString("name"));
         assertEquals("14", e.getJSONObject("contexts").getJSONObject("os").getString("version"));
         assertEquals("Pixel 8", e.getJSONObject("contexts").getJSONObject("device").getString("model"));
@@ -221,7 +226,8 @@ public class ReportUploadTest {
     public void aRecordingOrAnyFileTravelsInsideTheEvent() throws Exception {
         ReportUpload.Report r = report();
         r.what = "";
-        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(150_000), "voice recording, 0:42"));
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(150_000),
+                "voice recording, 0:42"));
         new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(r, EVENT_ID, NOW, (d, t) -> { });
         assertEquals(1, seen.size());
         JSONObject e = new JSONObject(new String(new Envelope(seen.get(0).body).payload, StandardCharsets.UTF_8));
@@ -250,17 +256,36 @@ public class ReportUploadTest {
         r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", v, "voice recording, 1:00"));
         r.attachments.add(new ReportUpload.Attachment("shot.png", "image/png", voice(1000), "screenshot"));
         JSONObject e = ReportUpload.event(r, EVENT_ID, NOW);
-        assertTrue(e.toString().getBytes(StandardCharsets.UTF_8).length < ReportUpload.EVENT_MAX);
-        assertArrayEquals(v, LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "voice.m4a")));
+        assertTrue("as big as on Android, whose org.json writes each / as \\/",
+                onDevice(e) < ReportUpload.EVENT_MAX);
+        assertArrayEquals(v,
+                LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "voice.m4a")));
         assertArrayEquals(voice(1000),
                 LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "shot.png")));
         assertTrue(e.getJSONObject("extra").getString("receiver-15.log").startsWith("(left out"));
     }
 
     @Test
+    public void slashesInTheBase64AreCountedAsAndroidWritesThem() throws Exception {
+        ReportUpload.Report r = report();
+        StringBuilder log = new StringBuilder();
+        for (int i = 0; log.length() < 200_000; i++) log.append("line ").append(i).append(" — ok\n");
+        r.logs.clear();
+        for (int i = 0; i < 8; i++) r.logs.put("receiver-" + (i + 1) + ".log", log.toString());
+        byte[] slashes = new byte[ReportUpload.FILES_MAX];
+        java.util.Arrays.fill(slashes, (byte) 0xFF);   // base64 "////…": twice its length once escaped
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", slashes, "voice recording, 1:00"));
+        JSONObject e = ReportUpload.event(r, EVENT_ID, NOW);
+        assertTrue(String.valueOf(onDevice(e)), onDevice(e) < ReportUpload.EVENT_MAX);
+        assertArrayEquals(slashes,
+                LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "voice.m4a")));
+    }
+
+    @Test
     public void filesTooBigAreRefusedHereNotDropped() {
         ReportUpload.Report r = report();
-        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(ReportUpload.FILES_MAX), "voice"));
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(ReportUpload.FILES_MAX),
+                "voice"));
         r.attachments.add(new ReportUpload.Attachment("more.txt", "text/plain", new byte[1], "one byte too many"));
         try {
             new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(r, EVENT_ID, NOW, (d, t) -> { });
@@ -301,12 +326,25 @@ public class ReportUploadTest {
         assertEquals("<html> <body>Bad gateway</body> </html>", f.detail);
     }
 
+    /** The event's size as Android's org.json writes it: every '/' escaped (the JVM's escapes only "</"). */
+    private static int onDevice(JSONObject e) {
+        String s = e.toString().replace("\\/", "/");
+        int slashes = 0;
+        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '/') slashes++;
+        return s.getBytes(StandardCharsets.UTF_8).length + slashes;
+    }
+
     @Test
     public void nobodyThereIsANetworkFailure() throws Exception {
-        int port;
-        try (ServerSocket free = new ServerSocket(0)) {
-            port = free.getLocalPort();
+        // A port held by a bound socket that never listens: refused, and no other test or process can take it.
+        try (Socket held = new Socket()) {
+            held.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0));
+            int port = held.getLocalPort();
+            nobodyAt(port);
         }
+    }
+
+    private void nobodyAt(int port) {
         try {
             new ReportUpload(ReportUpload.Dsn.parse("http://k@127.0.0.1:" + port + "/1")).send(report(), EVENT_ID, NOW,
                     (d, t) -> { });
@@ -324,8 +362,7 @@ public class ReportUploadTest {
         r.logs.clear();
         for (int i = 0; i < 15; i++) r.logs.put("receiver-" + (i + 1) + ".log", log.toString());
         JSONObject e = ReportUpload.event(r, EVENT_ID, NOW);
-        byte[] bytes = e.toString().getBytes(StandardCharsets.UTF_8);
-        assertTrue(String.valueOf(bytes.length), bytes.length < ReportUpload.EVENT_MAX);
+        assertTrue(String.valueOf(onDevice(e)), onDevice(e) < ReportUpload.EVENT_MAX);
         String first = e.getJSONObject("extra").getString("receiver-1.log");
         assertTrue(first.getBytes(StandardCharsets.UTF_8).length <= ReportUpload.LOG_TAIL);
         assertTrue("whole lines", first.startsWith("line "));

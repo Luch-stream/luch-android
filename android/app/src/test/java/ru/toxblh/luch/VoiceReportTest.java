@@ -9,8 +9,8 @@ import org.junit.Test;
 
 /** "Say it" on the report form: which way the voice goes in, what came back, and whether a recording heard anyone. */
 public class VoiceReportTest {
-    private static final VoiceReport.Way ACTIVITY = VoiceReport.Way.SPEECH_ACTIVITY, SERVICE = VoiceReport.Way.SPEECH_SERVICE,
-            RECORD = VoiceReport.Way.RECORD, TYPE = VoiceReport.Way.TYPE_ONLY;
+    private static final VoiceReport.Way ACTIVITY = VoiceReport.Way.SPEECH_ACTIVITY,
+            SERVICE = VoiceReport.Way.SPEECH_SERVICE, RECORD = VoiceReport.Way.RECORD, TYPE = VoiceReport.Way.TYPE_ONLY;
 
     @Test
     public void theSystemsSpeechToTextFirstThenARecordingThenTyping() {
@@ -23,22 +23,22 @@ public class VoiceReportTest {
         assertEquals("no microphone", TYPE, VoiceReport.choose(false, false, false, true, false));
         assertEquals("a recording nobody can send (no report server in this build) is not made",
                 TYPE, VoiceReport.choose(false, false, true, false, false));
-        assertEquals("speech-to-text failed: a recording instead", RECORD, VoiceReport.choose(true, true, true, true, true));
+        assertEquals("speech-to-text failed: a recording instead", RECORD,
+                VoiceReport.choose(true, true, true, true, true));
         assertEquals(TYPE, VoiceReport.choose(true, true, true, false, true));
     }
 
     @Test
     public void whatTheRecognizerActivityGaveBack() {
-        assertEquals(VoiceReport.Heard.TEXT, VoiceReport.activityResult(-1, true, 5000));
-        assertEquals("OK with no text", VoiceReport.Heard.NOT_CAUGHT, VoiceReport.activityResult(-1, false, 5000));
-        assertEquals("Back pressed while it listened", VoiceReport.Heard.CANCELLED,
-                VoiceReport.activityResult(0, false, 4000));
-        assertEquals("gone at once: it cannot listen here", VoiceReport.Heard.FAILED,
-                VoiceReport.activityResult(0, false, 300));
-        assertEquals("RESULT_NO_MATCH", VoiceReport.Heard.NOT_CAUGHT, VoiceReport.activityResult(1, false, 5000));
+        assertEquals(VoiceReport.Heard.TEXT, VoiceReport.activityResult(-1, true));
+        assertEquals("OK with no text", VoiceReport.Heard.NOT_CAUGHT, VoiceReport.activityResult(-1, false));
+        // RESULT_CANCELED is Back pressed, early or late, and also a stub that is "not available" here: a miss
+        // either way, so one Back does not end speech-to-text, and a stub is given up on after the second.
+        assertEquals(VoiceReport.Heard.NOT_CAUGHT, VoiceReport.activityResult(0, false));
+        assertEquals("RESULT_NO_MATCH", VoiceReport.Heard.NOT_CAUGHT, VoiceReport.activityResult(1, false));
         for (int code = 2; code <= 5; code++) {
             assertEquals("client, server, network, audio errors", VoiceReport.Heard.FAILED,
-                    VoiceReport.activityResult(code, false, 5000));
+                    VoiceReport.activityResult(code, false));
         }
     }
 
@@ -79,10 +79,14 @@ public class VoiceReportTest {
         assertEquals("nothing at all", VoiceReport.Level.NO_SIGNAL, VoiceReport.judge(new int[0], 0));
         assertEquals("all zeros: the TV gives apps no microphone", VoiceReport.Level.NO_SIGNAL,
                 VoiceReport.judge(new int[]{0, 0, 0, 0, 0, 0, 0, 0}, 8));
-        assertEquals("a hiss", VoiceReport.Level.TOO_QUIET,
+        assertEquals("a dead input's dither is no microphone either", VoiceReport.Level.NO_SIGNAL,
+                VoiceReport.judge(new int[]{0, 3, 12, 7, 20, 4, 9}, 7));
+        assertEquals("a hiss: kept, with a warning", VoiceReport.Level.TOO_QUIET,
                 VoiceReport.judge(new int[]{0, 40, 55, 80, 61, 30, 90, 70, 44, 52}, 10));
         assertEquals("one click is not a voice", VoiceReport.Level.TOO_QUIET,
                 VoiceReport.judge(new int[]{0, 50, 9000, 60, 40, 50, 60, 70}, 8));
+        assertEquals("a far microphone's voice", VoiceReport.Level.VOICE,
+                VoiceReport.judge(new int[]{0, 60, 180, 240, 210, 90, 70, 200, 160, 80}, 10));
         assertEquals(VoiceReport.Level.VOICE,
                 VoiceReport.judge(new int[]{0, 120, 2400, 5100, 3800, 900, 150, 4100, 2000, 300}, 10));
         assertEquals("only the first count readings are looked at", VoiceReport.Level.NO_SIGNAL,

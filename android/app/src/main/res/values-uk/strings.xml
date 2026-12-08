@@ -158,7 +158,8 @@
     <string name="touch_pad">Дотик: тачпад</string>
     <string name="takeover_ask">%s хоче показати інше. Зупинити те, що зараз на екрані, і дозволити?</string>
     <string name="direct_ask">%s хоче підключитися напряму (Wi-Fi Direct). Якщо зможе, телевізор залишиться й у своїй Wi-Fi мережі.</string>
-    <!-- "Report a problem" (ProblemReport): one file for the person to send, nothing sent by the app. -->
+    <!-- "Report a problem" (ProblemReport, ReportActivity): what went wrong, said or typed; a file to share, or sent
+         to the developers in a build with a report DSN. -->
     <string name="report_problem">Повідомити про проблему</string>
     <string name="report_question">Що пішло не так?</string>
     <string name="report_hint">Скажіть або напишіть: вистачить кількох слів</string>
@@ -166,20 +167,31 @@
     <string name="report_say">Сказати</string>
     <string name="report_listening">Слухаю… натисніть, щоб завершити</string>
     <string name="report_heard">Додано в текст: виправте там, якщо треба, або натисніть ще раз, щоб доказати.</string>
+    <string name="report_other_way_tv">Напишіть кілька слів пультом або надішліть звіт з телефона чи комп’ютера.</string>
+    <string name="report_other_way_phone">Напишіть кілька слів.</string>
+    <string name="report_type_only_tv">На цьому ТБ немає голосового введення.</string>
+    <string name="report_type_only_phone">На цьому пристрої немає голосового введення.</string>
+    <string name="report_speech_failed_tv">Розпізнавання мовлення на цьому ТБ не працює.</string>
+    <string name="report_speech_failed_phone">Розпізнавання мовлення на цьому пристрої не працює.</string>
+    <string name="report_mic_reason">Android запитає про мікрофон: він потрібен, щоб розпізнавання мовлення на пристрої вас почуло. Luch звук не зберігає.</string>
+    <string name="report_record_note_tv">На цьому ТБ немає розпізнавання мовлення, тож Luch може записати ваш голос (до %1$s). Запис піде зі звітом лише розробникам Luch (%2$s), щоб перетворити його на текст, і видалиться з ТБ після надсилання. Поки ви не натиснете кнопку, нічого не записується; тоді ж Android запитає про мікрофон.</string>
+    <string name="report_record_note_phone">Розпізнавання мовлення тут не працює, тож Luch може записати ваш голос (до %1$s). Запис піде зі звітом лише розробникам Luch (%2$s), щоб перетворити його на текст, і видалиться з пристрою після надсилання. Поки ви не натиснете кнопку, нічого не записується; тоді ж Android запитає про мікрофон.</string>
+    <string name="report_recorded_tv">Записано %1$s. Запис піде зі звітом лише розробникам Luch (%2$s) і видалиться з ТБ після надсилання.</string>
+    <string name="report_recorded_phone">Записано %1$s. Запис піде зі звітом лише розробникам Luch (%2$s) і видалиться з пристрою після надсилання.</string>
+    <string name="report_quiet">Дуже тихо: запис збережено і він піде, але розібрати його може бути важко. Запишіть знову ближче до мікрофона або видаліть.</string>
+    <string name="report_no_mic_tv">Цей ТБ не дає застосункам мікрофон: у записі немає звуку, його видалено.</string>
+    <string name="report_no_mic_phone">Мікрофон не дав звуку: запис видалено.</string>
+    <string name="report_mic_failed">Мікрофон не відкрився (%s).</string>
+    <string name="report_mic_denied">Без мікрофона нічого не записується.</string>
+    <string name="report_record_failed">Запис не вдався.</string>
+    <string name="report_too_long">Запис вийшов завеликим для надсилання і видалений: спробуйте коротше.</string>
+    <string name="report_voice_not_in_file">Запису у файлі немає: він іде лише розробникам Luch, кнопкою «Надіслати розробникам».</string>
     <string name="report_not_caught">Не розчув. Натисніть ще раз і говоріть після сигналу.</string>
-    <string name="report_speech_failed">Розпізнавання мовлення на цьому ТБ не працює.</string>
     <string name="report_record">Записати голос</string>
     <string name="report_record_again">Записати знову</string>
     <string name="report_record_delete">Видалити запис</string>
-    <string name="report_record_note">На цьому ТБ немає розпізнавання мовлення, тож Luch може записати ваш голос (до %1$s). Запис піде разом зі звітом розробникам Luch (%2$s) лише для того, щоб перетворити його на текст, і видалиться з ТБ після надсилання. Поки ви не натиснете кнопку, нічого не записується; тоді ж Android запитає про мікрофон.</string>
     <string name="report_recording">Стоп (%1$s з %2$s)</string>
     <string name="report_recording_note">Йде запис. Говоріть; натисніть ще раз, щоб зупинити. Запис піде лише розробникам Luch (%s).</string>
-    <string name="report_recorded">Записано %1$s. Запис піде зі звітом розробникам Luch (%2$s) і видалиться з ТБ після надсилання.</string>
-    <string name="report_no_mic">Цей ТБ не дає застосункам мікрофон: запис вийшов порожнім і видалений. Напишіть кілька слів або надішліть звіт з телефона чи комп’ютера.</string>
-    <string name="report_too_quiet">Майже нічого не чутно, запис видалено. Спробуйте ближче до мікрофона, напишіть кілька слів або надішліть звіт з телефона чи комп’ютера.</string>
-    <string name="report_mic_failed">Мікрофон не відкрився (%s). Напишіть кілька слів або надішліть звіт з телефона чи комп’ютера.</string>
-    <string name="report_mic_denied">Без мікрофона нічого не записується. Напишіть кілька слів або надішліть звіт з телефона чи комп’ютера.</string>
-    <string name="report_type_only">На цьому ТБ немає голосового введення. Напишіть кілька слів пультом або надішліть звіт з телефона чи комп’ютера.</string>
     <string name="report_hide">Приховати адреси й назви</string>
     <string name="report_make">Створити файл</string>
     <string name="report_subject">Luch: повідомлення про проблему</string>

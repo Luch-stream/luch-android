@@ -207,7 +207,6 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- The code a TV shows when this phone pairs with it (PROTOCOL.md 3a). -->
         <!-- "Report a problem" (ProblemReport): what went wrong, said or typed. -->
         <activity
             android:name=".ReportActivity"
@@ -216,6 +215,7 @@
             android:windowSoftInputMode="adjustResize|stateHidden"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
 
+        <!-- The code a TV shows when this phone pairs with it (PROTOCOL.md 3a). -->
         <activity
             android:name=".PairCode"
             android:exported="false"

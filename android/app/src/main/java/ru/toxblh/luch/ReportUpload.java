@@ -103,6 +103,8 @@ final class ReportUpload {
     /** What goes into the event; the texts are already as in the zip (hidden addresses and names stay hidden). */
     static final class Report {
         String what = "", about = "";
+        /** The report's id, made when its form opened: its number for the person, and a tag on each event sent. */
+        String id = "";
         /** reports.json: the crash and error reports kept here; empty for none. */
         String reports = "";
         /** Files added to the report, in order; together at most FILES_MAX. */
@@ -119,13 +121,13 @@ final class ReportUpload {
         }
     }
 
-    /** The outcome: the number to tell us. */
+    /** The outcome: the event that went, and the report's number to tell us. */
     static final class Sent {
         final String eventId, number;
 
-        Sent(String eventId) {
+        Sent(String eventId, String reportId) {
             this.eventId = eventId;
-            this.number = number(eventId);
+            this.number = number(reportId.isEmpty() ? eventId : reportId);
         }
     }
 
@@ -155,9 +157,11 @@ final class ReportUpload {
     }
 
     /**
-     * Sends the report as one event, its id {@code eventId} (made when the report was opened, so whatever joins it
-     * meanwhile, a phone's text or a computer's log, belongs to the same one). Files over FILES_MAX are refused here,
-     * never sent without them.
+     * Sends the report as one event. {@code eventId} is new for each attempt: GlitchTip takes the first event of an id
+     * and answers 200 to a second one without keeping it, so a send again after a failure (or after the person added
+     * to the report) must not reuse it. The report's own id, made when its form opened, goes in the "report" tag and
+     * is the number the person was shown; whatever joins the report later names that. Files over FILES_MAX are
+     * refused here, never sent without them.
      */
     Sent send(Report r, String eventId, Date now, Progress progress) throws Failure {
         if (r.filesSize() > FILES_MAX) throw new Failure(Why.TOO_BIG, 0, r.filesSize() + " bytes of files");
@@ -171,7 +175,7 @@ final class ReportUpload {
         long total = body.length;
         post(body, r.version, done -> progress.sent(done, total));
         progress.sent(total, total);
-        return new Sent(eventId);
+        return new Sent(eventId, r.id);
     }
 
     /** One event made elsewhere (AutoReports: a crash or a failure), in one envelope; nothing attached. */
@@ -218,6 +222,7 @@ final class ReportUpload {
         boolean voice = false;
         for (Attachment a : r.attachments) voice |= a.mime.startsWith("audio/");
         if (voice) tags.put("voice", "recorded");
+        if (!r.id.isEmpty()) tags.put("report", r.id);
         JSONObject extra = new JSONObject().put("what_happened", r.what);
         // What the texts take once in JSON (a newline is two bytes there); 16 KB for the rest of the event. The files
         // first, whole: they are what the person gave; the logs' ends take what is left.
@@ -227,13 +232,13 @@ final class ReportUpload {
             for (Attachment a : r.attachments) {
                 String b64 = LogShare.base64(a.bytes, 0, a.bytes.length);
                 extra.put(FILE_PREFIX + a.name, b64);
-                room -= b64.length() + a.name.length() + 16;
+                room -= json(b64) + json(FILE_PREFIX + a.name) + 2;
                 list.put(new JSONObject().put("name", a.name).put("mime", a.mime).put("bytes", a.bytes.length)
                         .put("title", a.title).put("key", FILE_PREFIX + a.name)
                         .put("how", "base64 in extra; tools/report_files.py LUCH-… writes it out"));
             }
             extra.put("attachments", list);
-            room -= list.toString().length();
+            room -= json(list.toString());
         }
         String about = fit(r.about, room);
         extra.put("about.txt", about);
@@ -304,8 +309,12 @@ final class ReportUpload {
         return json(t) > room ? "" : t;
     }
 
+    /** What {@code s} takes in the event as Android's org.json writes it: each '/' as "\\/" (the JVM's does not). */
     private static int json(String s) {
-        return JSONObject.quote(s).getBytes(StandardCharsets.UTF_8).length;
+        String q = JSONObject.quote(s).replace("\\/", "/");
+        int slashes = 0;
+        for (int i = 0; i < q.length(); i++) if (q.charAt(i) == '/') slashes++;
+        return q.getBytes(StandardCharsets.UTF_8).length + slashes;
     }
 
     static String iso(Date d) {

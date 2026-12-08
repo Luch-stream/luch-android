@@ -16,12 +16,15 @@ final class VoiceReport {
     static final int SAMPLE_RATE = 16_000;
     /** How often the recorder's level is read (MediaRecorder.getMaxAmplitude, the peak since the last read). */
     static final int LEVEL_MS = 100;
-    /** A peak this high (of 32767, about -38 dBFS) is a sound, not the hiss of an idle microphone. */
-    static final int VOICED = 400;
+    /** Peaks all under this (of 32767, about -60 dBFS): no microphone at all, zeros or a dead input's dither. */
+    static final int SILENT = 30;
+    /**
+     * A peak this high (about -47 dBFS) is a sound, not an idle microphone's hiss. Low on purpose: a TV's microphone
+     * is metres away; a recording under it is kept all the same, with a warning, only one under SILENT is not.
+     */
+    static final int VOICED = 150;
     /** That many voiced readings (0.3 s) make a voice; one click does not. */
     static final int VOICED_READINGS = 3;
-    /** A recognizer activity gone sooner than this never listened: it cannot here (some TVs' stubs). */
-    static final long GONE_AT_ONCE_MS = 1000;
 
     enum Way { SPEECH_ACTIVITY, SPEECH_SERVICE, RECORD, TYPE_ONLY }
 
@@ -48,12 +51,12 @@ final class VoiceReport {
 
     /**
      * RecognizerIntent's answer: RESULT_OK (-1) with text, RESULT_CANCELED (0), RESULT_NO_MATCH (1), then the
-     * client, server, network and audio errors (2..5).
+     * client, server, network and audio errors (2..5). Cancelled is a miss, not a failure: it is Back pressed (by
+     * mistake too, in the first second) as well as a recognizer that is "not available" here; two in a row give up.
      */
-    static Heard activityResult(int resultCode, boolean hasText, long elapsedMs) {
+    static Heard activityResult(int resultCode, boolean hasText) {
         if (resultCode == -1) return hasText ? Heard.TEXT : Heard.NOT_CAUGHT;
-        if (resultCode == 0) return elapsedMs < GONE_AT_ONCE_MS ? Heard.FAILED : Heard.CANCELLED;
-        if (resultCode == 1) return Heard.NOT_CAUGHT;
+        if (resultCode == 0 || resultCode == 1) return Heard.NOT_CAUGHT;
         return Heard.FAILED;
     }
 
@@ -85,7 +88,7 @@ final class VoiceReport {
             max = Math.max(max, peaks[i]);
             if (peaks[i] >= VOICED) voiced++;
         }
-        if (max == 0) return Level.NO_SIGNAL;
+        if (max < SILENT) return Level.NO_SIGNAL;
         return voiced >= VOICED_READINGS ? Level.VOICE : Level.TOO_QUIET;
     }
 
