@@ -119,9 +119,22 @@ final class EpisodeNav {
     private static void copyText(JSONObject from, JSONObject to, String key) throws org.json.JSONException {
         Object o = from.opt(key);
         if (!(o instanceof String)) return;
-        String t = oneLine((String) o);
-        if (t.codePointCount(0, t.length()) > TEXT_MAX) t = t.substring(0, t.offsetByCodePoints(0, TEXT_MAX)).trim();
+        String t = text((String) o, TEXT_MAX);
         if (!t.isEmpty()) to.put(key, t);
+    }
+
+    /** The longest {@code nav_failed} detail kept, in code points. */
+    static final int DETAIL_MAX = 300;
+
+    /** A {@code nav_failed} detail by the same text rule, cut to {@link #DETAIL_MAX}; "" for none. */
+    static String detail(String d) {
+        return d == null ? "" : text(d, DETAIL_MAX);
+    }
+
+    /** The text rule: {@link #oneLine}, cut to {@code max} code points (a surrogate pair whole), trimmed again. */
+    private static String text(String s, int max) {
+        String t = oneLine(s);
+        return t.codePointCount(0, t.length()) > max ? t.substring(0, t.offsetByCodePoints(0, max)).trim() : t;
     }
 
     private static Episode side(JSONObject j, String key) {

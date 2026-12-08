@@ -560,8 +560,9 @@ sender   → a new {"t":"media",...} (the other episode, from 0:00, with its own
   text each C0 (U+0000–001F) and C1 (U+007F–009F) control, U+2028, U+2029, U+200B–200D, U+2060–2065, U+FEFF,
   U+FFF9–FFFB and each bidi control (U+202A–202E, U+2066–2069, U+200E, U+200F, U+061C) becomes a space; then runs
   of white space (Unicode White_Space) become one space and the ends are trimmed; then the text is cut to 200
-  Unicode code points (never inside a surrogate pair); a text left empty is dropped. `by` is lowercased and kept
-  only if it then matches `^[a-z0-9_.-]{1,40}$`.
+  Unicode code points (never inside a surrogate pair) and trimmed again, so it never ends in a space; a text left
+  empty is dropped. `by` is lowercased and dropped unless it then matches `^[a-z0-9_.-]{1,40}$`. The `detail` of a
+  `nav_failed` follows the same text rule, cut to 300 code points.
 - **On the TV.** Under the controls a second row: "◀ Previous episode" and "Next episode ▶" with their titles, only
   those that exist; up and down move between the rows, OK picks; the remote's previous and next keys do the same.
   Near the end (at `outro_at`, else 30 s before the end of a video longer than two minutes; an `outro_at` before

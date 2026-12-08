@@ -163,7 +163,8 @@ final class MediaCast {
         MediaCast m = current;
         if (m == null || m.control != from) return;
         MediaActivity a = m.player;
-        if (a != null) a.runOnUiThread(() -> a.navFailed(m, detail));
+        String d = EpisodeNav.detail(detail);   // the sender's text, cleaned as nav's (PROTOCOL.md 4b)
+        if (a != null) a.runOnUiThread(() -> a.navFailed(m, d));
     }
 
     /** Asks the sender for the {@code "next"} or {@code "prev"} episode (media_go). */

@@ -120,6 +120,28 @@ public class EpisodeNavTest {
     }
 
     @Test
+    public void navFailedDetailFollowsTheTextRuleCutTo300() {
+        assertEquals("page closed", EpisodeNav.detail(" page\n‮closed\t "));
+        assertEquals("", EpisodeNav.detail("​ "));
+        assertEquals("", EpisodeNav.detail(null));
+        StringBuilder d = new StringBuilder();
+        for (int i = 0; i < 299; i++) d.append('d');
+        d.append(" 😀tail");
+        String c = EpisodeNav.detail(d.toString());
+        assertEquals("cut at 300, the space left at the end trimmed", 299, c.codePointCount(0, c.length()));
+        assertEquals(EpisodeNav.DETAIL_MAX, EpisodeNav.detail(d.substring(0, 299) + "😀😀")
+                .codePointCount(0, 301));
+    }
+
+    @Test
+    public void textCutLeavesNoSpaceAtTheEnd() throws Exception {
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < 199; i++) t.append('x');
+        t.append(" more");
+        assertEquals(199, EpisodeNav.clean(new JSONObject().put("title", t.toString())).getString("title").length());
+    }
+
+    @Test
     public void outroAtWithTheLengthUnknownNeedsAMinute() throws Exception {
         assertEquals("under 60 s: ignored", -1, nav("{\"next\":{},\"outro_at\":30}").cardAt(-1, false));
         assertEquals(-1, nav("{\"next\":{},\"outro_at\":59.9}").cardAt(0, false));
