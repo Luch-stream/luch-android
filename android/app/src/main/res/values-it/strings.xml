@@ -3,6 +3,7 @@
     <string name="notification_text">Pronto a ricevere</string>
     <string name="offer_channel">Schermo in arrivo</string>
     <string name="offer_title">Luch: %s mostra il suo schermo</string>
+    <string name="offer_title_audio">Luch: %s riproduce audio</string>
     <string name="offer_text">Tocca per aprirlo</string>
     <string name="offer_someone">un mittente</string>
     <string name="toast_connected">Luch: %s connesso</string>
@@ -209,6 +210,9 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_youtube">In riproduzione su YouTube su “%s”</string>
     <string name="cast_busy">“%s” sta mostrando altro e non è stato liberato</string>
     <string name="cast_failed">Impossibile mostrarlo: %s</string>
+    <string name="cast_screen_not_shown">La TV non ha aperto il lettore. Apri Luch sulla TV: il contenuto si aprirà da solo (attende un minuto). Per farlo aprire senza questo passaggio: sulla TV, Luch → Impostazioni → «%s».</string>
+    <string name="cast_screen_never">Nessuno ha aperto Luch su “%s”: la riproduzione è terminata</string>
+    <string name="cast_replaced">“%s” ora mostra altro: un altro mittente ha preso il suo posto</string>
     <string name="sender_capture_refused">Android non ha permesso a Luch di catturare lo schermo: riprova</string>
     <string name="cast_vpn">È attiva una VPN che manda il traffico locale del telefono nel suo tunnel, quindi la TV non si raggiunge. Nell\'app della VPN escludi Luch (WireGuard: Applicazioni escluse) o lascia passare la rete locale, poi riprova.</string>
     <string name="cast_no_link">Niente da mostrare: nessun file e nessun link</string>
@@ -297,4 +301,22 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="scan_hint">Inquadra il codice QR di una TV o di un computer</string>
     <string name="scan_add">Scansiona un codice</string>
     <string name="scan_denied">Serve la fotocamera per leggere il codice</string>
+    <!-- A show's screen coming up from the background (ScreenOpener). -->
+    <string name="setting_open_shows">Apri i contenuti da solo</string>
+    <string name="setting_open_shows_on">Attivo</string>
+    <string name="setting_open_shows_set_up">Configura</string>
+    <string name="open_shows_title">Perché Luch apra i contenuti da solo</string>
+    <string name="open_shows_text">Android permette a un\'app in background di aprire il suo schermo solo con il permesso «Mostra sopra altre app». Se qui le impostazioni non hanno una pagina per esso, o è ancora disattivato, attivalo da un computer sulla stessa rete (dopo adb connect con l\'indirizzo di questo dispositivo):\n\n%s</string>
+    <string name="screen_opening_media">Luch: apro il video da %s…</string>
+    <string name="screen_opening_photo">Luch: apro le foto da %s…</string>
+    <string name="screen_opening_doc">Luch: apro il documento da %s…</string>
+    <string name="screen_opening_open_app">Luch: apro YouTube per %s…</string>
+    <string name="screen_opening_start">Luch: apro lo schermo di %s…</string>
+    <string name="screen_opening_audio">Luch: apro l\'audio da %s…</string>
+    <string name="screen_wait_media">%s mostra un video: apri Luch</string>
+    <string name="screen_wait_photo">%s mostra delle foto: apri Luch</string>
+    <string name="screen_wait_doc">%s mostra un documento: apri Luch</string>
+    <string name="screen_wait_open_app">%s apre YouTube: apri Luch</string>
+    <string name="screen_wait_start">%s mostra il suo schermo: apri Luch</string>
+    <string name="screen_wait_audio">%s riproduce audio: apri Luch</string>
 </resources>

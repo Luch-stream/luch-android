@@ -250,8 +250,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         lastBy = "sender";
         report(null);
         showOsd();
-        main.removeCallbacks(loadTimeout);
-        main.postDelayed(loadTimeout, LOAD_MS);
+        main.removeCallbacks(loadTimeout);   // counted from open(): only a screen with a surface loads
         if (surfaceReady) open();
         for (JSONObject c : m.attach(this)) command(c, "sender");
     }
@@ -260,6 +259,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         MediaCast m = cast;
         if (m == null || player != null) return;
         prepared = false;
+        // The load is timed from here, with a surface to play on: a player in the background (after Home) that takes
+        // a new cast has none and loads nothing until its screen is in front; till then ScreenOpener's minute counts,
+        // not this (the same with or without a player there already).
+        main.removeCallbacks(loadTimeout);
+        main.postDelayed(loadTimeout, LOAD_MS);
         try {
             Map<String, String> headers = new HashMap<>(m.headers);
             DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
@@ -822,8 +826,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         liveCounted = -1;
         buffering = false;
         message.setText(getString(R.string.media_loading));
-        main.removeCallbacks(loadTimeout);
-        main.postDelayed(loadTimeout, LOAD_MS);
+        main.removeCallbacks(loadTimeout);   // counted from open()
         report(null);
         if (surfaceReady) open();
     }
@@ -1058,6 +1061,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     @Override
     public void surfaceDestroyed(SurfaceHolder holder) {
         surfaceReady = false;
+        main.removeCallbacks(loadTimeout);   // again from open() once the surface is back
         if (player != null && !isFinishing()) {
             resumeAt = position();
             if (!"loading".equals(state)) {
@@ -1078,6 +1082,18 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             p.removeListener(this);
             p.release();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ScreenOpener.resumed(this);
+    }
+
+    @Override
+    protected void onStop() {
+        ScreenOpener.stopped(this);
+        super.onStop();
     }
 
     @Override

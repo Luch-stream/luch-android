@@ -4,6 +4,7 @@
     <string name="notification_text">Ready to receive</string>
     <string name="offer_channel">Incoming screen</string>
     <string name="offer_title">Luch: %s shows its screen</string>
+    <string name="offer_title_audio">Luch: %s plays sound</string>
     <string name="offer_text">Tap to open it</string>
     <string name="offer_someone">a sender</string>
     <string name="toast_connected">Luch: %s connected</string>
@@ -205,6 +206,9 @@
     <string name="cast_youtube">Playing in YouTube on “%s”</string>
     <string name="cast_busy">“%s” is showing something else and was not let go</string>
     <string name="cast_failed">Could not show it: %s</string>
+    <string name="cast_screen_not_shown">The TV did not open the player. Open Luch on the TV: the show opens by itself (it waits a minute). To have it open without this: on the TV, Luch → Settings → “%s”.</string>
+    <string name="cast_screen_never">Nobody opened Luch on “%s”: the show ended</string>
+    <string name="cast_replaced">“%s” is showing something else now: another sender took its place</string>
     <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
     <string name="cast_vpn">A VPN is on and takes this phone\'s local traffic into its tunnel, so the TV can\'t be reached. In the VPN app, exclude Luch (WireGuard: Excluded applications) or let local network traffic through, then try again.</string>
     <string name="cast_no_link">Nothing to show: no file and no link</string>
@@ -292,4 +296,22 @@
     <string name="scan_hint">Point at the QR code of a TV or computer</string>
     <string name="scan_add">Scan a code</string>
     <string name="scan_denied">The camera is needed to read the code</string>
+    <!-- A show's screen coming up from the background (ScreenOpener). -->
+    <string name="setting_open_shows">Open shows by itself</string>
+    <string name="setting_open_shows_on">On</string>
+    <string name="setting_open_shows_set_up">Set up</string>
+    <string name="open_shows_title">Let Luch open shows by itself</string>
+    <string name="open_shows_text">Android lets an app in the background open its screen only with the “Display over other apps” permission. If the settings here have no page for it, or it is still off, turn it on from a computer on the same network (after adb connect with this device\'s address):\n\n%s</string>
+    <string name="screen_opening_media">Luch: opening the video from %s…</string>
+    <string name="screen_opening_photo">Luch: opening photos from %s…</string>
+    <string name="screen_opening_doc">Luch: opening the document from %s…</string>
+    <string name="screen_opening_open_app">Luch: opening YouTube for %s…</string>
+    <string name="screen_opening_start">Luch: opening the screen of %s…</string>
+    <string name="screen_opening_audio">Luch: opening the sound from %s…</string>
+    <string name="screen_wait_media">%s is showing a video: open Luch</string>
+    <string name="screen_wait_photo">%s is showing photos: open Luch</string>
+    <string name="screen_wait_doc">%s is showing a document: open Luch</string>
+    <string name="screen_wait_open_app">%s is opening YouTube: open Luch</string>
+    <string name="screen_wait_start">%s is showing its screen: open Luch</string>
+    <string name="screen_wait_audio">%s is playing sound: open Luch</string>
 </resources>

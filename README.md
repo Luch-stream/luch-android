@@ -28,9 +28,15 @@ it with adb:
 adb install luch-release.apk
 # start it now (it starts by itself at every boot):
 adb shell am start-foreground-service -n ru.toxblh.luch/.LuchService
-# let it bring up the picture when a sender starts (Android TV has no settings page for this):
+# let it open a show by itself when a sender starts one (where the TV has no settings page for it):
 adb shell appops set ru.toxblh.luch SYSTEM_ALERT_WINDOW allow
 ```
+
+Android 10+ lets an app in the background open its screen only with "display over other apps". Luch's settings on
+the TV say whether it has it ("Open shows by itself") and open Android's page for it where the TV has one, or show
+the adb line above for that very build: a development build is `ru.toxblh.luch.dev` and needs its own. Without it a
+cast shows only a toast "… is showing a video: open Luch"; opening Luch then opens the show, and the sender is told
+`screen_not_shown`.
 
 Opening **Luch** from the TV's app list shows the TV's name and address, the connected senders and the senders
 seen on the network.

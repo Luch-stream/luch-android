@@ -2,7 +2,6 @@
 package ru.toxblh.luch;
 
 import android.content.Context;
-import android.content.Intent;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -41,8 +40,8 @@ final class PhotoSession {
         this.address = address;
     }
 
-    /** Takes the list, checks that every link points at the sender, shows the first photo. */
-    static void open(Context context, MirrorSession.Control control, String senderAddress, JSONObject msg) throws IOException {
+    /** Takes the list, checks that every link points at the sender; the caller opens the screen (ScreenOpener). */
+    static PhotoSession open(Context context, MirrorSession.Control control, String senderAddress, JSONObject msg) throws IOException {
         JSONArray list = msg.optJSONArray("items");
         if (list == null || list.length() == 0) throw new IOException("no items");
         PhotoSession s = new PhotoSession(control, senderAddress);
@@ -68,8 +67,7 @@ final class PhotoSession {
         PhotoSession old = current;
         current = s;
         if (old != null) old.control.send(stop("replaced"));
-        context.startActivity(new Intent(context, PhotoActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        return s;
     }
 
     static JSONObject stop(String reason) {

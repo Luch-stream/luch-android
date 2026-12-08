@@ -3,7 +3,6 @@ package ru.toxblh.luch;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
@@ -54,6 +53,8 @@ public class DocActivity extends Activity {
         final String url, name;
         volatile int page;
         volatile int pages = -1;
+        /** doc_ready and the pages turned wait until the screen is in front (a screen in the background loads too). */
+        private final UntilShown untilShown = new UntilShown();
 
         Doc(MirrorSession.Control control, String url, String name, int page) {
             this.control = control;
@@ -61,13 +62,28 @@ public class DocActivity extends Activity {
             this.name = name;
             this.page = page;
         }
+
+        /** To the sender, once the screen is up. */
+        void say(JSONObject m) {
+            if (!untilShown.hold(m)) control.send(m);
+        }
+
+        /** The screen is in front (ScreenOpener): what it said meanwhile goes now. */
+        void shown() {
+            java.util.List<JSONObject> out = untilShown.release();
+            if (out != null) for (JSONObject m : out) control.send(m);
+        }
     }
 
     static volatile Doc current;
     private static volatile DocActivity instance;
 
-    /** Checks the link (on the sender only), then opens the screen; doc_ready follows once the file is in. */
-    static void open(Context c, MirrorSession.Control control, String sender, JSONObject msg) throws MediaLink.BadLink {
+    /**
+     * Checks the link (on the sender only) and makes it the show, loaded at once by a screen up already; the caller
+     * opens the screen (ScreenOpener: also when one exists, as after Home it is in the background). doc_ready follows
+     * once the file is in.
+     */
+    static Doc open(Context c, MirrorSession.Control control, String sender, JSONObject msg) throws MediaLink.BadLink {
         String url = msg.optString("url");
         MediaLink.check(url, sender, false, MediaLink.SYSTEM_DNS);
         Doc d = new Doc(control, url, msg.optString("name"), Math.max(0, msg.optInt("page", 0)));
@@ -76,7 +92,7 @@ public class DocActivity extends Activity {
         if (old != null && old.control != control) old.control.send(PhotoSession.stop("replaced"));
         DocActivity a = instance;
         if (a != null) a.runOnUiThread(a::load);
-        else c.startActivity(new Intent(c, DocActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        return d;
     }
 
     static void closeFrom(MirrorSession.Control control) {
@@ -216,7 +232,7 @@ public class DocActivity extends Activity {
         message.setVisibility(android.view.View.GONE);
         ink.reset();
         try {
-            d.control.send(new JSONObject().put("t", "doc_ready").put("pages", d.pages));
+            d.say(new JSONObject().put("t", "doc_ready").put("pages", d.pages));
         } catch (JSONException ignored) {
         }
         shown = -1;
@@ -289,7 +305,7 @@ public class DocActivity extends Activity {
         badge.setAlpha(1f);
         badge.animate().alpha(0f).setStartDelay(1800).setDuration(500).start();
         try {
-            d.control.send(new JSONObject().put("t", "doc_page").put("page", p));
+            d.say(new JSONObject().put("t", "doc_page").put("page", p));
         } catch (JSONException ignored) {
         }
     }
@@ -349,8 +365,15 @@ public class DocActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        ScreenOpener.resumed(this);
         Ui.theme(this, true);
         ink.toFront();
+    }
+
+    @Override
+    protected void onStop() {
+        ScreenOpener.stopped(this);
+        super.onStop();
     }
 
     @Override

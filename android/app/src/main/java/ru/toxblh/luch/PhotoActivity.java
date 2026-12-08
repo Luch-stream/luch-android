@@ -158,6 +158,7 @@ public class PhotoActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        ScreenOpener.resumed(this);
         Ui.theme(this, true);
         PhotoSession s = PhotoSession.current;
         if (s == null) {
@@ -166,6 +167,12 @@ public class PhotoActivity extends Activity {
         }
         ink.toFront();
         show(s.index);
+    }
+
+    @Override
+    protected void onStop() {
+        ScreenOpener.stopped(this);
+        super.onStop();
     }
 
     @Override

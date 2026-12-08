@@ -3,6 +3,7 @@
     <string name="notification_text">Готовий приймати</string>
     <string name="offer_channel">Вхідний показ екрана</string>
     <string name="offer_title">Luch: %s показує свій екран</string>
+    <string name="offer_title_audio">Luch: %s грає звук</string>
     <string name="offer_text">Натисніть, щоб відкрити</string>
     <string name="offer_someone">відправник</string>
     <string name="toast_connected">Luch: %s — підключено</string>
@@ -204,6 +205,9 @@
     <string name="cast_youtube">Відтворюється в YouTube на «%s»</string>
     <string name="cast_busy">«%s» показує інше, і зупинити це не дозволили</string>
     <string name="cast_failed">Не вдалося показати: %s</string>
+    <string name="cast_screen_not_shown">ТВ не відкрив плеєр. Відкрийте Luch на ТВ — показ відкриється сам (чекає хвилину). Щоб відкривалося без цього: на ТВ Luch → Налаштування → «%s».</string>
+    <string name="cast_screen_never">Ніхто не відкрив Luch на «%s»: показ завершено</string>
+    <string name="cast_replaced">«%s» показує інше: місце зайняв інший відправник</string>
     <string name="sender_capture_refused">Android не дозволив Лучу знімати екран: спробуйте ще раз</string>
     <string name="cast_vpn">Увімкнено VPN, і він спрямовує локальний трафік телефона в тунель, тому до ТБ не достукатися. У застосунку VPN виключіть Luch (WireGuard: «Виключені застосунки») або пропустіть локальну мережу повз тунель і спробуйте знову.</string>
     <string name="cast_no_link">Нема чого показати: немає ні файлу, ні посилання</string>
@@ -293,4 +297,22 @@
     <string name="scan_hint">Наведіть на QR-код телевізора або комп’ютера</string>
     <string name="scan_add">Сканувати код</string>
     <string name="scan_denied">Для читання коду потрібна камера</string>
+    <!-- A show's screen coming up from the background (ScreenOpener). -->
+    <string name="setting_open_shows">Відкривати показ самому</string>
+    <string name="setting_open_shows_on">Увімкнено</string>
+    <string name="setting_open_shows_set_up">Налаштувати</string>
+    <string name="open_shows_title">Щоб Luch відкривав показ сам</string>
+    <string name="open_shows_text">Android дає застосунку у фоні відкрити свій екран лише з дозволом «Поверх інших застосунків». Якщо в налаштуваннях тут для нього немає сторінки або він досі вимкнений, увімкніть його з комп’ютера в тій самій мережі (після adb connect з адресою цього пристрою):\n\n%s</string>
+    <string name="screen_opening_media">Luch: відкриваю відео від %s…</string>
+    <string name="screen_opening_photo">Luch: відкриваю фото від %s…</string>
+    <string name="screen_opening_doc">Luch: відкриваю документ від %s…</string>
+    <string name="screen_opening_open_app">Luch: відкриваю YouTube для %s…</string>
+    <string name="screen_opening_start">Luch: відкриваю екран від %s…</string>
+    <string name="screen_opening_audio">Luch: відкриваю звук від %s…</string>
+    <string name="screen_wait_media">%s показує відео: відкрийте Luch</string>
+    <string name="screen_wait_photo">%s показує фото: відкрийте Luch</string>
+    <string name="screen_wait_doc">%s показує документ: відкрийте Luch</string>
+    <string name="screen_wait_open_app">%s відкриває YouTube: відкрийте Luch</string>
+    <string name="screen_wait_start">%s показує екран: відкрийте Luch</string>
+    <string name="screen_wait_audio">%s грає звук: відкрийте Luch</string>
 </resources>

@@ -252,6 +252,23 @@ public class CastService extends Service {
     /** How long each photo stays up in a slideshow. */
     static final long SLIDE_MS = 5000;
 
+    /**
+     * The text for a receiver's refusal or stop before the show came up (its {@code code}, its stop's reason): a
+     * string with the TV's name, or 0 for the generic "could not show it: <code>".
+     */
+    static int failureText(String code) {
+        switch (code) {
+            case "busy":
+                return R.string.cast_busy;
+            case "screen_not_shown":
+                return R.string.cast_screen_never;
+            case "replaced":
+                return R.string.cast_replaced;
+            default:
+                return 0;
+        }
+    }
+
     /** The photos on the TV turn by themselves, one every {@link #SLIDE_MS}, round to the first after the last. */
     static void slideshow(boolean on) {
         Session s = current;
@@ -566,8 +583,9 @@ public class CastService extends Service {
             } catch (Link.Refused r) {
                 fail("cancelled".equals(r.reason) ? null : refusal(r), "other_device".equals(r.reason));
             } catch (Link.Failure f) {
-                fail("busy".equals(f.code) ? service.getString(R.string.cast_busy, to.name)
-                        : service.getString(R.string.cast_failed, f.getMessage()), false);
+                int text = failureText(f.code);
+                fail(text != 0 ? service.getString(text, to.name) : service.getString(R.string.cast_failed, f.getMessage()),
+                        false);
             } catch (InterruptedException e) {
                 fail(null, false);
             } catch (LanRoute.InTheWay v) {
@@ -922,6 +940,14 @@ public class CastService extends Service {
         @Override
         public void allowOnTv() {
             status = service.getString(R.string.cast_allow, to.name);
+            post(status);
+            notifyState();
+        }
+
+        /** The TV did not open its screen: the show waits there for its person, this link with it (Link.request). */
+        @Override
+        public void screenNotShown() {
+            status = service.getString(R.string.cast_screen_not_shown, service.getString(R.string.setting_open_shows));
             post(status);
             notifyState();
         }

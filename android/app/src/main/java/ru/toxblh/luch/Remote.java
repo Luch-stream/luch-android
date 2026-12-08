@@ -153,21 +153,17 @@ final class Remote {
         return s;
     }
 
-    /** Opens {@code open_app}; returns null on success, else the protocol's error code. */
-    static String openApp(Context c, JSONObject msg) {
+    /** Checks {@code open_app}; returns null when it can be opened, else the protocol's error code. */
+    static String checkApp(Context c, JSONObject msg) {
         if (!"youtube".equals(msg.optString("app"))) return "no_app";
-        String id = msg.optString("id");
-        if (!youtubeId(id)) return "bad_id";
-        String pkg = installed(c, YOUTUBE);
-        if (pkg == null) return "no_app";
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(youtubeLink(id, msg.optDouble("start", 0))))
-                .setPackage(pkg)
+        if (!youtubeId(msg.optString("id"))) return "bad_id";
+        return installed(c, YOUTUBE) == null ? "no_app" : null;
+    }
+
+    /** What starts the app of a checked {@code open_app}: {@link ScreenOpener#openApp} starts it from Luch's front. */
+    static Intent appIntent(Context c, JSONObject msg) {
+        return new Intent(Intent.ACTION_VIEW, Uri.parse(youtubeLink(msg.optString("id"), msg.optDouble("start", 0))))
+                .setPackage(installed(c, YOUTUBE))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            c.startActivity(i);
-            return null;
-        } catch (RuntimeException e) {
-            return "no_app";
-        }
     }
 }

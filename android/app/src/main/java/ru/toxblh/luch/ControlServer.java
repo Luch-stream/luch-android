@@ -385,7 +385,8 @@ final class ControlServer {
                             break;
                         }
                         final MirrorSession.Control c = control;
-                        takeScreen(out, control, askingTakeover, peerName, "photo", msg, m -> showPhotos(out, c, address, m));
+                        final String name = peerName;
+                        takeScreen(out, control, askingTakeover, peerName, "photo", msg, m -> showPhotos(out, c, address, name, m));
                         break;
                     }
                     case "media": {
@@ -425,9 +426,13 @@ final class ControlServer {
                         break;
                     }
                     case "open_app": {
-                        String err = Remote.openApp(context, msg);
+                        String err = Remote.checkApp(context, msg);
                         if (err == null) {
-                            send(out, new JSONObject().put("t", "app_opened").put("app", msg.optString("app")));
+                            // app_opened once Luch's screen was up and started it, else screen_not_shown
+                            // (ScreenOpener); wanted while this connection lasts. A show being opened goes on.
+                            final MirrorSession.Control c = control;
+                            ScreenOpener.openApp(context, c, peerName, msg.optString("app"), Remote.appIntent(context, msg),
+                                    () -> SENDERS.contains(c));
                         } else {
                             send(out, new JSONObject().put("t", "error").put("code", err).put("for", "open_app"));
                         }
@@ -439,7 +444,8 @@ final class ControlServer {
                             break;
                         }
                         final MirrorSession.Control c = control;
-                        takeScreen(out, control, askingTakeover, peerName, "doc", msg, m -> showDoc(out, c, address, m));
+                        final String name = peerName;
+                        takeScreen(out, control, askingTakeover, peerName, "doc", msg, m -> showDoc(out, c, address, name, m));
                         break;
                     }
                     case "doc_page":
@@ -1049,11 +1055,13 @@ final class ControlServer {
         }
     }
 
-    private void showPhotos(OutputStream out, MirrorSession.Control control, String address, JSONObject msg)
-            throws IOException, JSONException {
+    private void showPhotos(OutputStream out, MirrorSession.Control control, String address, String peerName,
+            JSONObject msg) throws IOException, JSONException {
         try {
-            PhotoSession.open(context, control, address, msg);
-            send(out, new JSONObject().put("t", "photo_ready"));
+            PhotoSession s = PhotoSession.open(context, control, address, msg);
+            // photo_ready once the screen is up, else screen_not_shown.
+            ScreenOpener.cast(context, "photo", PhotoActivity.class, control, peerName,
+                    () -> PhotoSession.current == s, () -> PhotoSession.closeFrom(control));
         } catch (IOException | RuntimeException e) {
             send(out, new JSONObject().put("t", "error").put("code", "photo_failed")
                     .put("detail", String.valueOf(e.getMessage())));
@@ -1063,8 +1071,10 @@ final class ControlServer {
     private void playMedia(OutputStream out, MirrorSession.Control control, String address, String peerName,
             JSONObject msg) throws IOException, JSONException {
         try {
-            MediaCast.open(context, control, address, msg);
-            send(out, new JSONObject().put("t", "media_ready"));
+            MediaCast m = MediaCast.open(context, control, address, msg);
+            // media_ready once the player is up, else screen_not_shown.
+            ScreenOpener.cast(context, "media", MediaActivity.class, control, peerName,
+                    () -> MediaCast.current == m, () -> MediaCast.closeFrom(control), m::ready);
             Log.i(LuchService.TAG, "media from " + peerName);
         } catch (MediaLink.BadLink e) {
             send(out, new JSONObject().put("t", "error").put("code", "bad_link").put("for", "media")
@@ -1075,10 +1085,13 @@ final class ControlServer {
         }
     }
 
-    private void showDoc(OutputStream out, MirrorSession.Control control, String address, JSONObject msg)
-            throws IOException, JSONException {
+    private void showDoc(OutputStream out, MirrorSession.Control control, String address, String peerName,
+            JSONObject msg) throws IOException, JSONException {
         try {
-            DocActivity.open(context, control, address, msg);
+            DocActivity.Doc d = DocActivity.open(context, control, address, msg);
+            // doc_ready once the file is in and the screen up (held till then); not up: screen_not_shown.
+            ScreenOpener.cast(context, "doc", DocActivity.class, control, peerName,
+                    () -> DocActivity.current == d, () -> DocActivity.closeFrom(control), d::shown);
         } catch (MediaLink.BadLink e) {
             send(out, new JSONObject().put("t", "error").put("code", "bad_link").put("for", "doc")
                     .put("detail", e.getMessage()));
@@ -1132,7 +1145,8 @@ final class ControlServer {
             java.util.concurrent.atomic.AtomicReference<TakeoverAsk> asking, String name, String what, JSONObject msg,
             Show show) throws IOException, JSONException {
         MirrorSession.Control shown = onScreen();
-        if (shown == null || sameSender(shown, control)) {
+        // A show that never came up and waits for the person is on nobody's screen: nobody is asked about it.
+        if (shown == null || sameSender(shown, control) || ScreenOpener.waiting(shown)) {
             // The same connection's same kind of show replaces itself (another quality, a new screen mode, the next
             // photos): that goes through as before. Anything else of this computer's ends what is shown first.
             if (shown != null && !(shown == control && what.equals(onScreenKind()))) clearScreen();

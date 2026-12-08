@@ -2,8 +2,6 @@
 package ru.toxblh.luch;
 
 import android.app.Activity;
-import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
@@ -62,11 +60,6 @@ public class NowPlayingActivity extends Activity {
             main.postDelayed(this, 1000);
         }
     };
-
-    static void show(Context c) {
-        c.startActivity(new Intent(c, NowPlayingActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
-    }
 
     static void refresh() {
         NowPlayingActivity a = instance;
@@ -329,6 +322,18 @@ public class NowPlayingActivity extends Activity {
         MirrorSession s = MirrorSession.current;
         if (s != null) s.stopByReceiver(MirrorSession.BY_BACK);
         finish();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        ScreenOpener.resumed(this);
+    }
+
+    @Override
+    protected void onStop() {
+        ScreenOpener.stopped(this);
+        super.onStop();
     }
 
     @Override

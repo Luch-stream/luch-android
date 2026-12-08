@@ -2,7 +2,6 @@
 package ru.toxblh.luch;
 
 import android.content.Context;
-import android.content.Intent;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -33,6 +32,8 @@ final class MediaCast {
     final List<JSONObject> qualities = new ArrayList<>();
     /** Commands that came before the player was ready, applied once it is. */
     private final List<JSONObject> early = new ArrayList<>();
+    /** The player's states before media_ready went (it says "loading" before its screen is in front). */
+    private final UntilShown held = new UntilShown();
     private MediaActivity player;
 
     private MediaCast(MirrorSession.Control control, String sender, JSONObject msg, String url) {
@@ -49,10 +50,11 @@ final class MediaCast {
     }
 
     /**
-     * Checks the message and every link in it, then opens the player. Runs on the connection's thread: resolving a
-     * direct link's host may take a moment.
+     * Checks the message and every link in it, then makes it the show; a player up already takes it. The caller opens
+     * the screen ({@link ScreenOpener}: also when a player exists, as after Home it is in the background). Runs on the
+     * connection's thread: resolving a direct link's host may take a moment.
      */
-    static void open(Context context, MirrorSession.Control control, String sender, JSONObject msg)
+    static MediaCast open(Context context, MirrorSession.Control control, String sender, JSONObject msg)
             throws MediaLink.BadLink, NoSource {
         int[] screen = screen(context);
         List<JSONObject> choices = MediaLink.choices(msg.optJSONArray("src"), Luch.decoders(), screen[0], screen[1]);
@@ -89,10 +91,7 @@ final class MediaCast {
             MediaActivity a = old.player;
             if (a != null) a.runOnUiThread(() -> a.take(m));
         }
-        if (old == null || old.player == null) {
-            context.startActivity(new Intent(context, MediaActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
-        }
+        return m;
     }
 
     static final class NoSource extends Exception {
@@ -161,7 +160,18 @@ final class MediaCast {
     }
 
     void state(JSONObject s) {
-        control.send(s);
+        if (!held.hold(s)) control.send(s);
+    }
+
+    /** The player is in front (ScreenOpener): media_ready, then what it said meanwhile. */
+    void ready() {
+        List<JSONObject> out = held.release();
+        if (out == null) return;
+        try {
+            control.send(new JSONObject().put("t", "media_ready"));
+        } catch (JSONException ignored) {
+        }
+        for (JSONObject s : out) control.send(s);
     }
 
     /** The sender said stop, or its connection went. */
@@ -176,6 +186,9 @@ final class MediaCast {
     /** The player ended it (Back, the end of the file, an error): tells the sender. */
     void endedHere(String reason) {
         if (current == this) current = null;
+        // Never up: what it said meanwhile (an error's detail) goes before the stop, not lost.
+        List<JSONObject> unsaid = held.release();
+        if (unsaid != null) for (JSONObject s : unsaid) control.send(s);
         try {
             control.send(new JSONObject().put("t", "stop").put("by", "receiver").put("reason", reason));
         } catch (JSONException ignored) {

@@ -93,7 +93,7 @@ public class LinkTest {
 
     private static final class FakeUi implements Link.Ui {
         final String code;
-        final AtomicInteger allows = new AtomicInteger(), codes = new AtomicInteger();
+        final AtomicInteger allows = new AtomicInteger(), codes = new AtomicInteger(), notShown = new AtomicInteger();
 
         FakeUi(String code) {
             this.code = code;
@@ -108,6 +108,11 @@ public class LinkTest {
         public String code() {
             codes.incrementAndGet();
             return code;
+        }
+
+        @Override
+        public void screenNotShown() {
+            notShown.incrementAndGet();
         }
     }
 
@@ -375,6 +380,89 @@ public class LinkTest {
         } catch (Link.Failure f) {
             assertEquals("busy", f.code);
         }
+        l.close();
+    }
+
+    /** A receiver whose screen did not come up says so; the show waits there for the person, the ready comes late. */
+    @Test
+    public void aScreenNotShownWaitsForTheLateReady() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Link l = connect((in, out) -> {
+            read(in);
+            out.send(welcome(1));
+            read(in);
+            out.send(new JSONObject().put("t", "error").put("code", "screen_not_shown").put("for", "media"));
+            Thread.sleep(300);
+            out.send(new JSONObject().put("t", "media_ready"));
+            out.send(new JSONObject().put("t", "media_state").put("state", "playing"));
+            read(in);
+        }, PHONE_FP, TV_FP, failed);
+        MemoryPins pins = new MemoryPins();
+        pins.put("tv-1", Pairing.hex(TV_FP));
+        FakeUi ui = new FakeUi(null);
+        l.hello(hello(), "tv-1", pins, ui);
+        JSONObject ready = l.request(new JSONObject().put("t", "media"), "media_ready", ui);
+        assertEquals("media_ready", ready.getString("t"));
+        assertEquals("the person is told once", 1, ui.notShown.get());
+        assertEquals("media_state", l.next(1000).getString("t"));
+        l.close();
+        assertNull(failed.get());
+    }
+
+    /** Nobody opened Luch on the TV: the receiver's stop ends the request with the reason. */
+    @Test
+    public void aScreenNeverShownEndsAtTheReceiversStop() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Link l = connect((in, out) -> {
+            read(in);
+            out.send(welcome(1));
+            read(in);
+            out.send(new JSONObject().put("t", "error").put("code", "screen_not_shown").put("for", "photo"));
+            out.send(new JSONObject().put("t", "stop").put("by", "receiver").put("reason", "screen_not_shown"));
+            read(in);
+        }, PHONE_FP, TV_FP, failed);
+        MemoryPins pins = new MemoryPins();
+        pins.put("tv-1", Pairing.hex(TV_FP));
+        FakeUi ui = new FakeUi(null);
+        l.hello(hello(), "tv-1", pins, ui);
+        long t0 = System.currentTimeMillis();
+        try {
+            l.request(new JSONObject().put("t", "photo"), "photo_ready", ui);
+            fail();
+        } catch (Link.Failure f) {
+            assertEquals("screen_not_shown", f.code);
+        }
+        assertTrue("at the stop, not at a timeout", System.currentTimeMillis() - t0 < 5000);
+        assertEquals(1, ui.notShown.get());
+        l.close();
+    }
+
+    /** Another show took the waiting one's place on the TV: the request ends with that reason, said in words. */
+    @Test
+    public void aWaitingShowReplacedOnTheTvEndsWithReplaced() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Link l = connect((in, out) -> {
+            read(in);
+            out.send(welcome(1));
+            read(in);
+            out.send(new JSONObject().put("t", "error").put("code", "screen_not_shown").put("for", "media"));
+            out.send(new JSONObject().put("t", "stop").put("by", "receiver").put("reason", "replaced"));
+            read(in);
+        }, PHONE_FP, TV_FP, failed);
+        MemoryPins pins = new MemoryPins();
+        pins.put("tv-1", Pairing.hex(TV_FP));
+        FakeUi ui = new FakeUi(null);
+        l.hello(hello(), "tv-1", pins, ui);
+        try {
+            l.request(new JSONObject().put("t", "media"), "media_ready", ui);
+            fail();
+        } catch (Link.Failure f) {
+            assertEquals("replaced", f.code);
+            assertEquals(R.string.cast_replaced, CastService.failureText(f.code));
+        }
+        assertEquals(R.string.cast_screen_never, CastService.failureText("screen_not_shown"));
+        assertEquals(R.string.cast_busy, CastService.failureText("busy"));
+        assertEquals("anything else: the generic text with the code", 0, CastService.failureText("media_failed"));
         l.close();
     }
 }

@@ -214,6 +214,10 @@ public class StatusActivity extends Activity {
         stir();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
+        // Back from Android's page for "display over other apps" still without it: the adb way.
+        ScreenOpener.afterAsking(this);
+        // A show whose screen the system did not let up waits for this: Luch is in front now, so it opens.
+        ScreenOpener.openPending(this);
         // Back from Android's "install unknown apps" page with the switch on: go on with the update asked for.
         if (updateAfterAllow && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
             updateAfterAllow = false;
@@ -1245,6 +1249,9 @@ public class StatusActivity extends Activity {
             card.addView(switchRow(getString(R.string.setting_offer), Luch.offerNotification(this),
                     (b, on) -> Luch.setOfferNotification(this, on)));
         }
+        // Whether a show opens by itself, from the background: without it a cast is only a toast (ScreenOpener).
+        card.addView(divider());
+        card.addView(openShowsRow());
         // Who may connect (PROTOCOL.md 3a): at home pairings stay; a guest's computer is forgotten at standby.
         Gate gate = ControlServer.gate(this);
         card.addView(divider());
@@ -1369,6 +1376,8 @@ public class StatusActivity extends Activity {
         switches.addView(divider());
         switches.addView(switchRow(getString(R.string.setting_offer), Luch.offerNotification(this),
                 (b, on) -> Luch.setOfferNotification(this, on)));
+        switches.addView(divider());
+        switches.addView(openShowsRow());
         // What this phone, as a receiver, tells senders about its sound: a receiver's setting, so it is here.
         switches.addView(divider());
         switches.addView(soundFormatRow());
@@ -1561,6 +1570,26 @@ public class StatusActivity extends Activity {
         top.addView(optionSwitch(AutoReports.enabled(this), on -> AutoReports.setEnabled(this, on)));
         row.addView(top);
         row.addView(Ui.text(this, getString(R.string.auto_reports_what), 14, Ui.MUTED, false));
+        return row;
+    }
+
+    /**
+     * "Open shows by itself": whether Luch may draw over other apps, which Android 10+ wants before an app in the
+     * background brings its screen up. Off: Android's page for it, the app's page, or the adb line (ScreenOpener.ask).
+     */
+    private View openShowsRow() {
+        boolean on = ScreenOpener.canOverlay(this);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.addView(Ui.text(this, getString(R.string.setting_open_shows), 17, Ui.TEXT, false),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(Ui.text(this, getString(on ? R.string.setting_open_shows_on : R.string.setting_open_shows_set_up),
+                15, on ? Ui.MUTED : Ui.AMBER, !on));
+        // Also when on: the same page turns it off again.
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(v -> ScreenOpener.ask(this));
         return row;
     }
 

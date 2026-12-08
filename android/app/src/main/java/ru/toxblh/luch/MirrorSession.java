@@ -305,6 +305,7 @@ final class MirrorSession {
         senderApp = start.optString("_app"); // put there by the control server from the sender's hello
         input = new InputLink(control, start.optBoolean("_input"), start.optString("_name"), key);
         audioOnly = "audio".equals(start.optString("mode"));
+        senderName = start.optString("_name");
         sync = SyncSession.from(start);
         android.hardware.display.DisplayManager dm = Compat.service(context,
                 android.hardware.display.DisplayManager.class);
@@ -364,6 +365,10 @@ final class MirrorSession {
 
     /** Sound only (PROTOCOL.md 4d): no picture, the "now playing" screen instead of the mirror's. */
     final boolean audioOnly;
+    /** The sender's name from its hello, for the plate and the toasts while the screen is not up. */
+    private final String senderName;
+    /** Whether the screen came up, and what to do while it has not (made at the start). */
+    private volatile ScreenPlan screenPlan;
     /** The sync part of a group session (PROTOCOL.md 4k), null for a sender without it. */
     final SyncSession sync;
     /** The display's refresh period, for releasing pictures at their time. */
@@ -405,8 +410,8 @@ final class MirrorSession {
             thread(s::audioLoop, "luch-audio");
         }
         thread(s::statsLoop, "luch-stats");
-        if (s.audioOnly) NowPlayingActivity.show(context);
-        else showScreen(context);
+        s.screenPlan = new ScreenPlan(ScreenPlan.SESSION, SystemClock.uptimeMillis());
+        s.showScreen(true);
         return new int[]{s.videoSocket.getLocalPort(), s.audioSocket.getLocalPort()};
     }
 
@@ -1902,16 +1907,36 @@ final class MirrorSession {
         return b.toString();
     }
 
-    private static void showScreen(Context context) {
-        context.startActivity(new Intent(context, MirrorActivity.class)
+    /** The session's screen: the mirror's, or the "now playing" one for sound only. */
+    Intent screenIntent() {
+        return new Intent(context, audioOnly ? NowPlayingActivity.class : MirrorActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                        | Intent.FLAG_ACTIVITY_SINGLE_TOP);
     }
 
-    /** Seconds to keep asking for the screen; then the session ends, reason "screen_not_shown". */
-    private static final int SHOW_TRIES = 8;
-    /** The same, once a notification to tap is up: the person needs time to pull the shade down and tap it. */
-    private static final int OFFER_TRIES = 60;
+    private void showScreen(boolean plate) {
+        String what = audioOnly ? "audio" : "start";
+        String who = senderName.isEmpty() ? context.getString(R.string.offer_someone) : senderName;
+        ScreenOpener.launch(context, screenIntent(), ScreenOpener.plateText(context, what, who), plate);
+    }
+
+    /** Whether the screen is up: a surface to draw on, or the screen in front (also after a session it outlived). */
+    private boolean screenUp() {
+        if (audioOnly) return ScreenOpener.inFront(NowPlayingActivity.class);
+        return surface != null || ScreenOpener.inFront(MirrorActivity.class);
+    }
+
+    /** Not up yet (the person may open it from the status screen). */
+    boolean screenUnseen() {
+        ScreenPlan p = screenPlan;
+        return p != null && p.unseen();
+    }
+
+    /** Not up, kept only by the notification to tap: nobody is watching it. */
+    boolean screenWaiting() {
+        ScreenPlan p = screenPlan;
+        return p != null && p.waiting();
+    }
     private static final int OFFER_ID = 2;
     private static final String OFFER_CHANNEL = "mirror_offer";
     private boolean offered;
@@ -1940,10 +1965,10 @@ final class MirrorSession {
         java.util.List<Luch.Peer> peers = Luch.connected();
         String who = peers.isEmpty() ? context.getString(R.string.offer_someone) : peers.get(0).name;
         PendingIntent open = PendingIntent.getActivity(context, 0,
-                new Intent(context, MirrorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                screenIntent(),
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
         nm.notify(OFFER_ID, b.setSmallIcon(R.drawable.ic_luch)
-                .setContentTitle(context.getString(R.string.offer_title, who))
+                .setContentTitle(context.getString(audioOnly ? R.string.offer_title_audio : R.string.offer_title, who))
                 .setContentText(context.getString(R.string.offer_text))
                 .setCategory(Notification.CATEGORY_CALL)
                 .setContentIntent(open).setFullScreenIntent(open, true).setAutoCancel(true).build());
@@ -1959,22 +1984,48 @@ final class MirrorSession {
     static final String SCREEN_NOT_SHOWN = "screen_not_shown";
 
     private void statsLoop() {
-        int tries = 0, sent = 0;
+        int sent = 0;
         while (!ended) {
             SystemClock.sleep(1000);
             // The system may refuse to open the screen for a while: for 5 s after Home on older Android, or without
-            // the "display over other apps" permission. Ask again each second, then give up saying why.
-            if (!audioOnly && surface == null && !MirrorActivity.isShown() && !ended) {
-                if (++tries == 2 && !offered) offered = postOffer();
-                if (tries > (offered ? OFFER_TRIES : SHOW_TRIES)) {
+            // the "display over other apps" permission. Ask again each second, then give up saying why (ScreenPlan).
+            ScreenPlan plan = screenPlan;
+            boolean up = screenUp();
+            if (plan != null && !ended) {
+                boolean gaveUp = false, plated = plan.plateWanted();
+                for (ScreenPlan.Act a : plan.step(SystemClock.uptimeMillis(), up)) {
+                    switch (a) {
+                        case LAUNCH:
+                            Log.i(LuchService.TAG, (audioOnly ? "sound" : "mirror") + " screen not shown yet: asking again"
+                                    + (offered ? ", notification up" : ""));
+                            showScreen(false);   // the plate went up with the first start only
+                            break;
+                        case OFFER:
+                            if (!offered) offered = postOffer();
+                            plan.offered(offered);
+                            break;
+                        case TOAST:
+                            ScreenOpener.toast(context, audioOnly ? "audio" : "start",
+                                    senderName.isEmpty() ? context.getString(R.string.offer_someone) : senderName);
+                            break;
+                        case END:
+                            // Sound only plays without its screen, as it did before there was one: only the
+                            // asking stops. Mirroring without a screen shows nothing: it ends.
+                            if (audioOnly) Log.w(LuchService.TAG, "sound screen never shown: the sound goes on");
+                            else gaveUp = true;
+                            break;
+                        default:
+                            break;
+                    }
+                }
+                // Waiting for the notification's tap, or given up: the plate goes, the home screen is the person's.
+                if (plated && !plan.plateWanted() && !up) ScreenOpener.plateDown();
+                if (gaveUp) {
                     end(SCREEN_NOT_SHOWN);
                     break;
                 }
-                Log.i(LuchService.TAG, "mirror screen not shown yet: asking again" + (offered ? ", notification up" : ""));
-                showScreen(context);
-            } else if (offered) {
-                cancelOffer();
             }
+            if (up && offered) cancelOffer();
             long away = awaySince;
             if (away != 0 && SystemClock.uptimeMillis() - away > AWAY_LIMIT_MS && !ended) {
                 end(AWAY_TIMEOUT);
@@ -2034,6 +2085,12 @@ final class MirrorSession {
                 if (sent++ % 5 == 0) Log.i(LuchService.TAG, "stats " + lastStats);
             } catch (JSONException ignored) {
             }
+        }
+        // Ended (by the sender, or given up) while its screen was still opening: no plate left over it.
+        ScreenPlan plan = screenPlan;
+        if (plan != null && plan.plateWanted()) {
+            plan.cancel();
+            ScreenOpener.plateDown();
         }
     }
 
