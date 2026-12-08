@@ -46,6 +46,11 @@ public class SoundCheckSimTest {
          */
         double[][] stalls = {};
         double jitterMs;
+        /** Each packet up to this much more on the way, evenly (ms). */
+        double evenMs;
+        /** Packets lost on the way, each with this chance, from {@code lossFromS} on; {@code lost} counts them. */
+        double loss, lossFromS;
+        int lost;
         /** The length of a frame (start.audio.frame_ms), µs. */
         long frameUs = FRAME_US;
         /** The packets carry the 997 Hz tone (Crackles), and the track keeps what it is given, left channel. */
@@ -102,7 +107,12 @@ public class SoundCheckSimTest {
                         }
                     }
                     for (int i = 0; i < framesPerSend; i++, seq++) {
-                        path.add(new long[]{Math.round(at + i * 20), seq, P0 + seq * frameUs});
+                        double way = evenMs > 0 ? r.nextDouble() * evenMs * 1000 : 0;
+                        if (loss > 0 && nextSend >= lossFromS * 1e6 && r.nextDouble() < loss) {
+                            if (nextSend < seconds * 1e6 - 100_000) lost++;
+                            continue;
+                        }
+                        path.add(new long[]{Math.round(at + way + i * 20), seq, P0 + seq * frameUs});
                     }
                     nextSend += framesPerSend * frameUs;
                 }
@@ -517,5 +527,54 @@ public class SoundCheckSimTest {
             assertEquals(log, plain.fingerprint, red.fingerprint);
             assertEquals(log, 0, red.playout.concealed());
         }
+    }
+
+    /**
+     * A network that starts losing while the sound plays, with 4 to 5 ms of jitter (luch-recv's
+     * a_copy_on_its_way_is_waited_for_when_losses_begin): the frames right behind a lost one are here before its turn,
+     * its copy (two packets later) a few ms after. Each lost frame is to be played from its copy.
+     */
+    @Test
+    public void aCopyOnItsWayIsWaitedForWhenLossesBegin() {
+        for (double even : new double[]{4, 5}) {
+            Run run = new Run(7);
+            run.opus = true;
+            run.copies = true;
+            run.timerLateMs = 0;
+            run.netMs = 1;
+            run.evenMs = even;
+            run.loss = 0.03;
+            run.lossFromS = 5;
+            run.run(8);
+            String log = String.format(Locale.US, "jitter up to %.0f ms: %d lost, %d repaired; ", even, run.lost,
+                    run.red.repaired()) + run.log() + String.format(Locale.US, ", heard p99 %.1f ms", run.heardMs(0.99));
+            report(run);
+            System.out.println(log);
+            assertTrue(log, run.lost > 10);
+            assertEquals(log, run.lost, run.red.repaired());
+            assertEquals(log, 0, run.out.underruns);
+        }
+    }
+
+    /**
+     * Packets reordered on the way (up to 8 ms more on the way, 5 ms apart), none lost: a gap in the numbers that the
+     * next packet fills is no loss, and D does not wait for copies.
+     */
+    @Test
+    public void reorderedPacketsAreNoLossForTheCopiesWait() {
+        Run plain = new Run(7), red = new Run(7);
+        for (Run run : new Run[]{plain, red}) {
+            run.opus = true;
+            run.timerLateMs = 0;
+            run.netMs = 1;
+            run.evenMs = 8;
+        }
+        red.copies = true;
+        plain.run(20);
+        red.run(20);
+        String log = red.log() + " / without copies: " + plain.log();
+        System.out.println("reordered: " + log);
+        assertEquals(log, 0, red.red.waitUs(20_000_000));
+        assertEquals(log, plain.lastDelayMs, red.lastDelayMs, 0.5);
     }
 }
