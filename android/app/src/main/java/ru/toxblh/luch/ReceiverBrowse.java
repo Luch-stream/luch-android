@@ -106,6 +106,16 @@ final class ReceiverBrowse {
         nsd.resolveService(toResolve.poll(), new NsdManager.ResolveListener() {
             @Override
             public void onResolveFailed(NsdServiceInfo s, int error) {
+                // Before Android 14 one resolve runs at a time for the whole app: Luch's look and the other TVs'
+                // one (OtherDiscovery, ReceiverBrowse) take turns, so a busy answer is a try again, not a loss.
+                if (error == NsdManager.FAILURE_ALREADY_ACTIVE) {
+                    main.postDelayed(() -> {
+                        resolving = false;
+                        toResolve.addFirst(s);
+                        resolveNext();
+                    }, 250);
+                    return;
+                }
                 main.post(() -> {
                     resolving = false;
                     resolveNext();

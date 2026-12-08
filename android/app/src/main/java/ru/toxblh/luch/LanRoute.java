@@ -67,7 +67,7 @@ final class LanRoute {
     }
 
     /** The Wi‑Fi or Ethernet network {@code to} is on, when a VPN is the active network; else null. */
-    private static Network lanFor(Context context, InetAddress to) {
+    static Network lanFor(Context context, InetAddress to) {
         if (Build.VERSION.SDK_INT < 23 || context == null || to == null || to.isLoopbackAddress()) return null;
         ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
         if (cm == null) return null;

@@ -9,7 +9,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
-import java.io.Closeable;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -37,7 +36,7 @@ import javax.net.ssl.TrustManager;
  * there was TLS is another device under its name. The protocol part is plain Java over any socket (JVM tests play
  * the receiver); {@link #open} is the Android part.
  */
-final class Link implements Closeable {
+final class Link implements TvLink {
     /** The sender's key in the keystore, apart from the receiver's own. */
     static final String ALIAS = "luch-sender";
     /** How long a plain connection waits for its Allow on the TV (the TV asks for 60 s). */
@@ -122,7 +121,8 @@ final class Link implements Closeable {
      * Says {@code hello} (its t, id, name, app and want; v and pair are set here) and goes through the pairing when the
      * receiver asks for it; returns the welcome. {@code receiverId}: whose pin this connection is held to.
      */
-    JSONObject hello(JSONObject hello, String receiverId, Pins pins, Ui ui)
+    @Override
+    public JSONObject hello(JSONObject hello, String receiverId, Pins pins, Ui ui)
             throws IOException, JSONException, InterruptedException {
         String pinned = pins.get(receiverId);
         if (!secure && pinned != null) {
@@ -201,7 +201,8 @@ final class Link implements Closeable {
      * person allows it on the TV: it is sent again every second meanwhile, and a refusal on the TV closes the
      * connection.
      */
-    JSONObject request(JSONObject msg, String ok, Ui ui) throws IOException, JSONException {
+    @Override
+    public JSONObject request(JSONObject msg, String ok, Ui ui) throws IOException, JSONException {
         String t = msg.optString("t");
         send(msg);
         long deadline = System.currentTimeMillis() + ALLOW_WAIT_MS;
@@ -274,7 +275,8 @@ final class Link implements Closeable {
      * {@code ms}:
      * {@link SocketTimeoutException} when nothing came, {@link EOFException} when the receiver closed.
      */
-    JSONObject next(long ms) throws IOException {
+    @Override
+    public JSONObject next(long ms) throws IOException {
         JSONObject h = held.poll();
         if (h != null) return h;
         long until = System.currentTimeMillis() + ms;
@@ -304,17 +306,20 @@ final class Link implements Closeable {
         }
     }
 
-    synchronized void send(JSONObject o) throws IOException {
+    @Override
+    public synchronized void send(JSONObject o) throws IOException {
         out.write((o + "\n").getBytes(StandardCharsets.UTF_8));
         out.flush();
     }
 
     /** This phone's address towards the receiver: where it serves what it shares. */
-    InetAddress localAddress() {
+    @Override
+    public InetAddress localAddress() {
         return socket.getLocalAddress();
     }
 
-    InetAddress peerAddress() {
+    @Override
+    public InetAddress peerAddress() {
         return socket.getInetAddress();
     }
 
@@ -435,15 +440,28 @@ final class Link implements Closeable {
      * Null when it did not answer within {@code ms} in all, connecting and answering together (PROTOCOL.md 4e).
      */
     static JSONObject probe(Context context, Luch.Receiver to, int ms) {
-        long until = System.currentTimeMillis() + ms;
         try (Socket s = new Socket()) {
             InetSocketAddress at = new InetSocketAddress(to.address, to.port);
             LanRoute.bind(context, s, at.getAddress());
+            return probe(s, at, helloFrom(context), ms);
+        } catch (IOException | JSONException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The probe on socket {@code s} (bound as the caller wants) to {@code at}: {@code hello} goes as a probe hello,
+     * the answer within {@code ms} in all, connecting included, then bye. Null when none came. Plain Java (luch-parity
+     * drives it).
+     */
+    static JSONObject probe(Socket s, InetSocketAddress at, JSONObject hello, int ms) {
+        long until = System.currentTimeMillis() + ms;
+        try {
             s.connect(at, ms);
             long left = until - System.currentTimeMillis();
             if (left <= 0) return null;
             Link l = new Link(s, null, null);
-            l.send(helloFrom(context).put("v", Luch.VERSION).put("probe", true));
+            l.send(hello.put("v", Luch.VERSION).put("probe", true));
             JSONObject w = l.next(left);
             try {
                 l.send(new JSONObject().put("t", "bye"));

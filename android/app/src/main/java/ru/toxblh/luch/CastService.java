@@ -154,8 +154,19 @@ public class CastService extends Service {
         start(context, to, uris, text, null);
     }
 
+    /**
+     * The way to each TV without Luch a show was started for, taken when it starts: the look that found it may stop
+     * (and forget it) before the service runs.
+     */
+    private static final java.util.Map<String, OtherTv> CHOSEN = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** As above; {@code from}: the share's intent, whose gallery extras (if any) go along. */
     static void start(Context context, Luch.Receiver to, List<Uri> uris, String text, Intent from) {
+        if (OtherTvs.isOther(to.id)) {
+            OtherTv way = OtherTvs.chosen(to.id, context.getSharedPreferences("luch", MODE_PRIVATE)
+                    .getString("way_" + to.id, null), Luch.receivers());
+            if (way != null) CHOSEN.put(to.id, way);
+        }
         Intent i = new Intent(context, CastService.class).putExtra("id", to.id).putExtra("name", to.name)
                 .putExtra("addr", to.address).putExtra("port", to.port).putExtra("tls", to.tlsPort)
                 .putExtra(Intent.EXTRA_TEXT, text);
@@ -298,6 +309,8 @@ public class CastService extends Service {
         }
         if (s != null) s.stop();
         Session next = new Session(this, to, uris, intent.getStringExtra(Intent.EXTRA_TEXT));
+        next.other = CHOSEN.remove(to.id);
+        next.isOther = OtherTvs.isOther(to.id);
         if (intent.getStringArrayExtra(EXTRA_TYPES) != null) {
             next.shared = describe(this, uris, intent);
             next.startIndex = intent.getIntExtra(EXTRA_INDEX, 0);
@@ -478,7 +491,10 @@ public class CastService extends Service {
         private volatile List<Uri> uris;
         private final String text;
         private final Handler main = new Handler(Looper.getMainLooper());
-        private volatile Link link;
+        private volatile TvLink link;
+        /** A TV without Luch: the way to it (null when it was lost before the show began), spoken to by OtherLink. */
+        OtherTv other;
+        boolean isOther;
         private ShareServer server;
         private volatile boolean ended, showing;
         private volatile SharePlan plan;
@@ -539,7 +555,12 @@ public class CastService extends Service {
                     fail(problem(plan.problem), false);
                     return;
                 }
-                link = Link.open(service, to);
+                if (isOther && other == null) {
+                    fail(service.getString(R.string.cast_other_gone, to.name), false);
+                    return;
+                }
+                if (isOther) OtherDiscovery.lan(service);
+                link = isOther ? OtherLink.open(other) : Link.open(service, to);
                 if (ended) return;
                 String mode = plan.mode();
                 // the gallery may go from photos to a video on this connection: it says it wants both
@@ -592,9 +613,12 @@ public class CastService extends Service {
                 Log.w(TAG, "cast failed: a VPN takes the local traffic: " + v.getCause());
                 fail(ended ? null : v.getMessage(), false);
             } catch (Exception e) {
-                if (!ended) {
+                // A TV without Luch that is off or refuses is its doing, not this app's: no error report then.
+                if (!ended && !(isOther && e instanceof IOException)) {
                     Log.w(TAG, "cast failed", e);
                     Reports.error(service, "cast failed", e, null);
+                } else if (!ended) {
+                    Log.i(TAG, "cast to " + other.way + " failed: " + e);
                 }
                 fail(ended ? null : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
             }
@@ -1054,7 +1078,7 @@ public class CastService extends Service {
         /** Stop from here: the receiver is told, then everything closes. */
         void stop() {
             new Thread(() -> {
-                Link l = link;
+                TvLink l = link;
                 if (l != null && showing) {
                     try {
                         l.send(new JSONObject().put("t", "stop"));
@@ -1071,7 +1095,7 @@ public class CastService extends Service {
                 if (ended) return;
                 ended = true;
             }
-            Link l = link;
+            TvLink l = link;
             if (l != null) l.close();
             if (server != null) server.close();
             sends.shutdown();
@@ -1088,6 +1112,7 @@ public class CastService extends Service {
         // ---- words ----
 
         private String problem(SharePlan.Problem p) {
+            if (isOther && p == SharePlan.Problem.NO_MODE) return service.getString(R.string.cast_other_no_mode, to.name);
             return CastService.problem(service, p, to.name);
         }
 

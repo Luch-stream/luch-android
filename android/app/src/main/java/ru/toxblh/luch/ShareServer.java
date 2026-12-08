@@ -69,7 +69,7 @@ final class ShareServer implements Closeable {
     String share(Source s, String mime, String name, String host) {
         entries.add(new Entry(s, mime));
         int n = entries.size() - 1;
-        return "http://" + host + ":" + port() + "/" + token + "/" + n + "/" + pathName(name);
+        return "http://" + (host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host) + ":" + port() + "/" + token + "/" + n + "/" + pathName(name);
     }
 
     /** The name in a link: what the receiver may show, or guess the type from; nothing that breaks a URL. */
@@ -120,21 +120,37 @@ final class ShareServer implements Closeable {
         }
     }
 
+    /** DLNA's words for a file served (7.4.1.3.17): byte seeks, streaming; a picture: interactive, no seeks. */
+    static final String DLNA_STREAM = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000";
+    static final String DLNA_PHOTO = "DLNA.ORG_OP=00;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00D00000000000000000000000000000";
+    private static final String CORS = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\n"
+            + "Access-Control-Allow-Headers: Range, Content-Type, Origin, Accept\r\nAccess-Control-Max-Age: 600\r\n";
+
     private void serve(Socket c) {
         try (Socket s = c) {
             if (!s.getInetAddress().equals(client)) return;   // only the receiver this was shared with
             s.setSoTimeout(10_000);
             InputStream in = new BufferedInputStream(s.getInputStream());
             String request = line(in);
-            String range = null;
+            String range = null, transferMode = null;
+            boolean dlnaFeatures = false, origin = false;
             for (String h; (h = line(in)) != null && !h.isEmpty(); ) {
                 int colon = h.indexOf(':');
-                if (colon > 0 && h.substring(0, colon).trim().equalsIgnoreCase("range")) {
-                    range = h.substring(colon + 1).trim();
-                }
+                if (colon <= 0) continue;
+                String name = h.substring(0, colon).trim(), value = h.substring(colon + 1).trim();
+                if (name.equalsIgnoreCase("range")) range = value;
+                else if (name.equalsIgnoreCase("getcontentFeatures.dlna.org")) dlnaFeatures = "1".equals(value);
+                else if (name.equalsIgnoreCase("transferMode.dlna.org")) transferMode = value;
+                else if (name.equalsIgnoreCase("origin")) origin = true;
             }
             OutputStream out = s.getOutputStream();
             String[] parts = request == null ? new String[0] : request.split(" ");
+            if (parts.length > 0 && parts[0].equals("OPTIONS")) {
+                // a Chromecast's page asks before it fetches with a Range (everything here is behind a token anyway)
+                out.write(status(204, "No Content").append(CORS).append("Content-Length: 0\r\n\r\n").toString()
+                        .getBytes(StandardCharsets.US_ASCII));
+                return;
+            }
             boolean head = parts.length > 0 && parts[0].equals("HEAD");
             Entry e = parts.length > 1 && (head || parts[0].equals("GET")) ? find(parts[1]) : null;
             if (e == null) {
@@ -159,6 +175,18 @@ final class ShareServer implements Closeable {
             }
             h.append("Content-Type: ").append(e.mime).append("\r\n");
             if (size >= 0) h.append("Accept-Ranges: bytes\r\nContent-Length: ").append(end - start + 1).append("\r\n");
+            // DLNA TVs that ask (as luchd answers them): many will not play, or not seek, a link that does not say
+            if (dlnaFeatures) {
+                h.append("contentFeatures.dlna.org: ").append(e.mime.startsWith("image/") ? DLNA_PHOTO : DLNA_STREAM)
+                        .append("\r\n");
+            }
+            if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
+                h.append("transferMode.dlna.org: ").append(transferMode).append("\r\n");
+            }
+            if (origin) {
+                h.append("Access-Control-Allow-Origin: *\r\n")
+                        .append("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n");
+            }
             out.write(h.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
             if (head) return;
             long left = size >= 0 ? end - start + 1 : Long.MAX_VALUE;

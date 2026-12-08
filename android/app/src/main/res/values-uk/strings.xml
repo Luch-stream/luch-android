@@ -227,6 +227,8 @@
     <string name="cast_web_page">Це посилання на вебсторінку. Телевізор показує відео, музику, фото та PDF, а сторінку можна показати, транслюючи цей екран.</string>
     <string name="cast_no_mode">«%s» ще не вміє цього показувати: оновіть на ньому Luch</string>
     <string name="cast_no_youtube">На «%s» немає застосунку YouTube</string>
+    <string name="cast_other_gone">«%s» більше не знайдено в цій мережі</string>
+    <string name="cast_other_no_mode">На «%s» немає Luch: з цього телефона він бере відео й музику, а через Cast і DLNA ще й фото. Для решти встановіть на нього Luch.</string>
     <string name="cast_unsupported">Luch не може показати файл такого типу</string>
     <string name="cast_denied">На «%s» відмовили</string>
     <string name="cast_no_answer">На «%s» ніхто не відповів</string>

@@ -232,6 +232,8 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_web_page">Questo link è una pagina web. La TV mostra video, musica, foto e PDF; per una pagina web usa la condivisione dello schermo.</string>
     <string name="cast_no_mode">“%s” non può ancora mostrarlo: aggiorna Luch sulla TV</string>
     <string name="cast_no_youtube">“%s” non ha l\'app YouTube</string>
+    <string name="cast_other_gone">“%s” non si trova più su questa rete</string>
+    <string name="cast_other_no_mode">“%s” non ha Luch: da questo telefono prende video e musica, e foto tramite Cast o DLNA. Per il resto installa Luch sul TV.</string>
     <string name="cast_unsupported">Luch non può mostrare questo tipo di file</string>
     <string name="cast_denied">Rifiutato su “%s”</string>
     <string name="cast_no_answer">Nessuna risposta su “%s”</string>
