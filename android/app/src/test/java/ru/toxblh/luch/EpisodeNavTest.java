@@ -131,6 +131,20 @@ public class EpisodeNavTest {
     }
 
     @Test
+    public void outroAtBeforeHalfTheVideoIsIgnored() throws Exception {
+        // A wrong outro_at (an intro end, seconds instead of a position) would cut the episode short.
+        assertEquals("before half: the default", 1_370_000,
+                nav("{\"next\":{},\"outro_at\":60}").cardAt(1_400_000, false));
+        assertEquals("0 is before half too", 1_370_000, nav("{\"next\":{},\"outro_at\":0}").cardAt(1_400_000, false));
+        assertEquals("at half it counts", 700_000, nav("{\"next\":{},\"outro_at\":700}").cardAt(1_400_000, false));
+        assertEquals("at the very end: the default", 1_370_000,
+                nav("{\"next\":{},\"outro_at\":1400}").cardAt(1_400_000, false));
+        assertEquals("short video, bad outro_at: no card", -1,
+                nav("{\"next\":{},\"outro_at\":10}").cardAt(100_000, false));
+        assertEquals("short video, good outro_at", 90_000, nav("{\"next\":{},\"outro_at\":90}").cardAt(100_000, false));
+    }
+
+    @Test
     public void theCardCountsDownTenSecondsThenGoes() throws Exception {
         EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
         EpisodeNav.Ending e = new EpisodeNav.Ending();

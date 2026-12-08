@@ -136,12 +136,13 @@ final class EpisodeNav {
 
     /**
      * Where (ms) the "next episode" card comes up for a video {@code durMs} long (-1 unknown): at {@code outro_at}
-     * when it is before the end, else 30 s before the end of a video longer than two minutes; never for a live
-     * stream or without a next episode. -1: no card.
+     * when it is in the second half, before the end (any, the length unknown), else 30 s before the end of a video
+     * longer than two minutes; never for a live stream or without a next episode. -1: no card. An {@code outro_at}
+     * before half the video is taken for a mistake (an intro's end, say) that would cut the episode short.
      */
     long cardAt(long durMs, boolean live) {
         if (live || next == null) return -1;
-        if (outroAtMs >= 0 && (durMs <= 0 || outroAtMs < durMs)) return outroAtMs;
+        if (outroAtMs >= 0 && (durMs <= 0 || (outroAtMs >= durMs / 2 && outroAtMs < durMs))) return outroAtMs;
         return durMs > MIN_DUR_MS ? durMs - BEFORE_END_MS : -1;
     }
 
