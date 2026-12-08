@@ -35,7 +35,9 @@ sides together.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
     port and known there as its Bluetooth device), `DirectGroup` (the Wi-Fi Direct group), `Direct` (the answers,
     names and passphrases, the group's lifetime, who is asked; plain Java with a JVM test).
-  - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome. `Av1`: AV1
+  - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome, which `Welcome` builds from
+    plain values. What it sends must validate against `protocol/schema` (`WelcomeSchemaTest`, protocol/README.md):
+    a new field goes into the schema with the code. `Av1`: AV1
     temporal units (PROTOCOL.md 4, video): the sender's key frames with the sequence header, what the decoder is
     given (no temporal delimiter, the last sequence header for a decoder made again); plain Java with a JVM test.
     `Av1MirrorTest` mirrors the AV1 bench clip and this device's own encoder through the receiver (no sleep key:

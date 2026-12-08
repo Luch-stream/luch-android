@@ -969,43 +969,31 @@ final class ControlServer {
     }
 
     private JSONObject welcome(boolean secure) throws JSONException {
-        return new JSONObject()
-                .put("t", "welcome")
-                // v1 over TLS; an older sender on the plain port hears v0 and where the TLS port is.
-                .put("v", secure ? Luch.VERSION_TLS : Luch.VERSION)
-                .put("tls_port", tlsPort)
-                .put("id", Luch.id(context))
-                .put("name", Luch.name(context))
-                .put("model", Luch.model())
-                .put("decoders", new JSONArray(Luch.decoders()))
-                .put("max", Luch.maxSize())
-                .put("modes", Direct.withMode(BleWake.withMode(new JSONArray().put("mirror").put("photo").put("media")
+        Welcome w = new Welcome();
+        w.secure = secure;
+        w.tlsPort = tlsPort;
+        w.id = Luch.id(context);
+        w.name = Luch.name(context);
+        w.model = Luch.model();
+        w.decoders = Luch.decoders();
+        w.max = Luch.maxSize();
+        w.modes = Direct.withMode(BleWake.withMode(new JSONArray().put("mirror").put("photo").put("media")
                         .put("audio").put("doc").put("ink").put("latency").put(LogShare.MODE),
                         Nearby.unavailable(context)),
-                        DirectGroup.unavailable(context)))
-                // The TV's own apps it can open with a link (PROTOCOL.md, section 4f).
-                .put("apps", Remote.apps(context))
-                // What "media" plays here (PROTOCOL.md, section 4b).
-                .put("media_types", new JSONArray(java.util.Arrays.asList(MediaLink.TYPES)))
-                // The picture formats "photo" shows here, read from samples by this decoder (PROTOCOL.md 4a, 5).
-                .put("image_types", new JSONArray(ImageProbe.types(context)))
-                // Whether {"t":"sleep"} works here: "on", "off" (not turned on in Accessibility), "no" (Android < 9).
-                .put("sleep", SleepService.state(context))
-                // The music volume, when apps may set it (4e).
-                .put("volume", Remote.volume(context) == null ? JSONObject.NULL : Remote.volume(context))
-                // Android version, and what works worse on it than on 8.0+ (PROTOCOL.md, section 5).
-                .put("sdk", android.os.Build.VERSION.SDK_INT)
-                .put("limits", Caps.limits())
-                // Playing in step with other devices (PROTOCOL.md, section 4k).
-                .put("sync", SyncSession.capabilities())
-                // What the hardware says it can do, and what it measured (null until the bench has run).
-                .put("hw", Caps.collect(context))
-                // What could control the sender from here (4i).
-                .put("input", Caps.input(context))
-                // Input sealed under the media key when the sender's grant asks for it (4i, version 1).
-                .put("input_sealed", true)
-                .put("touch_points", Caps.touchPoints(context))
-                .put("bench", Bench.cached(context) == null ? JSONObject.NULL : Bench.cached(context));
+                DirectGroup.unavailable(context));
+        w.apps = Remote.apps(context);
+        w.mediaTypes = java.util.Arrays.asList(MediaLink.TYPES);
+        w.imageTypes = ImageProbe.types(context);
+        w.sleep = SleepService.state(context);
+        w.volume = Remote.volume(context);
+        w.sdk = android.os.Build.VERSION.SDK_INT;
+        w.limits = Caps.limits();
+        w.sync = SyncSession.capabilities();
+        w.hw = Caps.collect(context);
+        w.input = Caps.input(context);
+        w.touchPoints = Caps.touchPoints(context);
+        w.bench = Bench.cached(context);
+        return w.json();
     }
 
     /** A line of at most MAX_LINE characters; longer ones end the connection. */

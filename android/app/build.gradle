@@ -183,4 +183,6 @@ dependencies {
     // as Android's is only a stub there.
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+    // What the receiver sends checked against protocol/schema (WelcomeSchemaTest): a draft 2020-12 validator.
+    testImplementation 'com.networknt:json-schema-validator:1.5.9'
 }

@@ -79,20 +79,29 @@ final class Caps {
                 MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType(type);
                 MediaCodecInfo.VideoCapabilities v = caps.getVideoCapabilities();
                 if (v == null) continue;
-                JSONObject c = new JSONObject();
-                c.put("decoder", info.getName());
-                c.put("max", v.getSupportedWidths().getUpper() + "x" + v.getSupportedHeights().getUpper());
-                c.put("1080p60", v.areSizeAndRateSupported(1920, 1080, 60));
-                c.put("1080p120", v.areSizeAndRateSupported(1920, 1080, 120));
-                c.put("2160p30", v.areSizeAndRateSupported(3840, 2160, 30));
-                c.put("2160p60", v.areSizeAndRateSupported(3840, 2160, 60));
-                c.put("10bit", tenBit(mime, caps));
-                c.put("low_latency", Build.VERSION.SDK_INT >= 30
-                        && caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency));
-                out.put(mime, c);
+                out.put(mime, decoder(info.getName(), v.getSupportedWidths().getUpper(),
+                        v.getSupportedHeights().getUpper(), v.areSizeAndRateSupported(1920, 1080, 60),
+                        v.areSizeAndRateSupported(1920, 1080, 120), v.areSizeAndRateSupported(3840, 2160, 30),
+                        v.areSizeAndRateSupported(3840, 2160, 60), tenBit(mime, caps),
+                        Build.VERSION.SDK_INT >= 30
+                                && caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)));
             }
         }
         return out;
+    }
+
+    /** One hardware decoder in hw.video (PROTOCOL.md 5; protocol/schema/welcome.json, videoDecoder). */
+    static JSONObject decoder(String name, int maxWidth, int maxHeight, boolean fullHd60, boolean fullHd120,
+            boolean uhd30, boolean uhd60, boolean tenBit, boolean lowLatency) throws JSONException {
+        return new JSONObject()
+                .put("decoder", name)
+                .put("max", maxWidth + "x" + maxHeight)
+                .put("1080p60", fullHd60)
+                .put("1080p120", fullHd120)
+                .put("2160p30", uhd30)
+                .put("2160p60", uhd60)
+                .put("10bit", tenBit)
+                .put("low_latency", lowLatency);
     }
 
     private static boolean tenBit(String mime, MediaCodecInfo.CodecCapabilities caps) {
@@ -125,21 +134,26 @@ final class Caps {
      * {"audio_latency_ms":N, "limits":[...]}. docs/older-android.md says what each limit means.
      */
     static JSONObject limits() {
+        // Android 7 lets the receiver shorten the audio buffer to about 20 ms; before it, the system's minimum
+        // stays, and the sound comes that much after the picture (or the picture waits, with "sync").
+        int min = android.media.AudioTrack.getMinBufferSize(48000, android.media.AudioFormat.CHANNEL_OUT_STEREO,
+                android.media.AudioFormat.ENCODING_PCM_16BIT);
+        return limits(Build.VERSION.SDK_INT, min);
+    }
+
+    /** {@link #limits()} on Android {@code sdk} whose 48 kHz stereo track needs {@code minBuffer} bytes at least. */
+    static JSONObject limits(int sdk, int minBuffer) {
         JSONObject out = new JSONObject();
         JSONArray l = new JSONArray();
         try {
-            // Android 7 lets the receiver shorten the audio buffer to about 20 ms; before it, the system's minimum
-            // stays, and the sound comes that much after the picture (or the picture waits, with "sync").
-            int min = android.media.AudioTrack.getMinBufferSize(48000, android.media.AudioFormat.CHANNEL_OUT_STEREO,
-                    android.media.AudioFormat.ENCODING_PCM_16BIT);
-            int ms = Build.VERSION.SDK_INT >= 24 ? 20 : Math.max(20, min / 4 * 1000 / 48000);
+            int ms = sdk >= 24 ? 20 : Math.max(20, minBuffer / 4 * 1000 / 48000);
             out.put("audio_latency_ms", ms);
-            if (Build.VERSION.SDK_INT < 24) l.put("audio_lag");
-            if (Build.VERSION.SDK_INT < 30) l.put("decoder_low_latency");     // KEY_LOW_LATENCY is Android 11
-            if (Build.VERSION.SDK_INT < 30) l.put("game_mode");               // minimal post-processing, Android 11
-            if (Build.VERSION.SDK_INT < 29) l.put("wifi_low_latency");        // WIFI_MODE_FULL_LOW_LATENCY, Android 10
-            if (Build.VERSION.SDK_INT < 24) l.put("hdr_info");
-            if (Build.VERSION.SDK_INT < 23) l.put("display_modes");
+            if (sdk < 24) l.put("audio_lag");
+            if (sdk < 30) l.put("decoder_low_latency");     // KEY_LOW_LATENCY is Android 11
+            if (sdk < 30) l.put("game_mode");               // minimal post-processing, Android 11
+            if (sdk < 29) l.put("wifi_low_latency");        // WIFI_MODE_FULL_LOW_LATENCY, Android 10
+            if (sdk < 24) l.put("hdr_info");
+            if (sdk < 23) l.put("display_modes");
             out.put("limits", l);
         } catch (JSONException ignored) {
         }
@@ -233,46 +247,69 @@ final class Caps {
     }
 
     private static JSONObject display(Context context) throws JSONException {
-        JSONObject out = new JSONObject();
         Display d = Compat.service(context, DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
-        if (d == null) return out;
-        JSONArray modes = new JSONArray();
+        if (d == null) return new JSONObject();
+        java.util.List<String> modes = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= 23) {
             for (Display.Mode m : d.getSupportedModes()) {
-                modes.put(m.getPhysicalWidth() + "x" + m.getPhysicalHeight() + "@" + Math.round(m.getRefreshRate()));
+                modes.add(m.getPhysicalWidth() + "x" + m.getPhysicalHeight() + "@" + Math.round(m.getRefreshRate()));
             }
         } else {
             // Android 5: only the current mode is known.
             android.graphics.Point size = new android.graphics.Point();
             d.getRealSize(size);
-            modes.put(Math.max(size.x, size.y) + "x" + Math.min(size.x, size.y) + "@" + Math.round(d.getRefreshRate()));
+            modes.add(Math.max(size.x, size.y) + "x" + Math.min(size.x, size.y) + "@" + Math.round(d.getRefreshRate()));
         }
-        out.put("modes", modes);
         // What the client would render into right now: mode with the rotation applied, the rate, and the mode the
-        // screen really shows.
-        stands(out, d);
+        // screen really shows (Android 6+), as the `display` message says it too.
+        JSONObject now = stands(new JSONObject(), d);
         // Pixels per Android dp at that size (2.4375 on a Pixel drawing at 1080x2404): a sender that draws a desktop
         // for a phone makes it this many times smaller in points, so it reads at the size of the phone's own apps.
         android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
         d.getRealMetrics(metrics);
-        if (metrics.density > 0) out.put("density", Math.round(metrics.density * 10000) / 10000.0);
-        out.put("refresh", Math.round(d.getRefreshRate()));
-        out.put("type", deviceType(context));
-        JSONArray hdr = new JSONArray();
         Display.HdrCapabilities h = Build.VERSION.SDK_INT >= 24 ? d.getHdrCapabilities() : null;
-        if (h != null && Build.VERSION.SDK_INT >= 24) {
-            for (int t : h.getSupportedHdrTypes()) {
-                switch (t) {
-                    case Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION: hdr.put("dolby_vision"); break;
-                    case Display.HdrCapabilities.HDR_TYPE_HDR10: hdr.put("hdr10"); break;
-                    case Display.HdrCapabilities.HDR_TYPE_HLG: hdr.put("hlg"); break;
-                    case 4: hdr.put("hdr10plus"); break;
-                    default: hdr.put(String.valueOf(t)); break;
-                }
-            }
+        int[] hdr = h == null ? new int[0] : h.getSupportedHdrTypes();
+        return display(modes, now.getString("current"), now.has("output") ? now.getString("output") : null,
+                now.getInt("rotation"), metrics.density, Math.round(d.getRefreshRate()), deviceType(context), hdr,
+                Build.VERSION.SDK_INT >= 30 ? d.isMinimalPostProcessingSupported() : null);
+    }
+
+    /**
+     * hw.display (PROTOCOL.md 5; protocol/schema/welcome.json, display) from what the system said: modes and output
+     * as "WxH@Hz" (output null before Android 6), the rotation in degrees, Android's HDR type numbers, game mode null
+     * before Android 11, where it cannot be known.
+     */
+    static JSONObject display(java.util.List<String> modes, String current, String output, int rotation, float density,
+            int refresh, String type, int[] hdrTypes, Boolean gameMode) throws JSONException {
+        JSONObject out = new JSONObject();
+        out.put("modes", new JSONArray(modes));
+        out.put("current", current);
+        if (output != null) out.put("output", output);
+        out.put("rotation", rotation);
+        if (density > 0) out.put("density", Math.round(density * 10000) / 10000.0);
+        out.put("refresh", refresh);
+        out.put("type", type);
+        JSONArray hdr = new JSONArray();
+        for (int t : hdrTypes) {
+            String name = hdrName(t);
+            // A type twice in the system's list is one format.
+            boolean seen = false;
+            for (int i = 0; i < hdr.length(); i++) seen |= name.equals(hdr.optString(i));
+            if (!seen) hdr.put(name);
         }
         out.put("hdr", hdr);
-        if (Build.VERSION.SDK_INT >= 30) out.put("game_mode", d.isMinimalPostProcessingSupported());
+        if (gameMode != null) out.put("game_mode", gameMode);
         return out;
+    }
+
+    /** Android's HDR type (Display.HdrCapabilities) as the welcome names it; a newer one by its number. */
+    static String hdrName(int type) {
+        switch (type) {
+            case 1: return "dolby_vision";   // HDR_TYPE_DOLBY_VISION
+            case 2: return "hdr10";          // HDR_TYPE_HDR10
+            case 3: return "hlg";            // HDR_TYPE_HLG
+            case 4: return "hdr10plus";      // HDR_TYPE_HDR10_PLUS
+            default: return String.valueOf(type);
+        }
     }
 }

@@ -5,6 +5,11 @@ Luch pushes a screen, a window, a video or photos from a computer (the *sender*)
 finds and starts a session. v0 is discovery and the control channel in plain TCP; v1 is the same channel over TLS,
 with pairing (section 3a) and sealed media (section 4). How it is kept safe, and why so, is in section 8.
 
+The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`) are written down exactly,
+field by field, in [protocol/schema](protocol/schema) (JSON Schema, draft 2020-12): every implementation checks what it
+sends against them, and reads what older versions sent (`protocol/legacy`). [protocol/README.md](protocol/README.md)
+says how. Where this text and a schema differ, fix whichever is wrong in the same change.
+
 ## 1. Discovery
 
 A sender finds receivers by itself, whatever the network: a ladder it climbs while nothing is found, each rung
@@ -997,15 +1002,18 @@ the card or used for discovery.
 `welcome` also carries:
 
 - `hw`: read from the hardware, instant. `video`: per MIME type with a hardware decoder, `decoder`, `max` (WxH),
-  `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans). `audio`: the sound formats the
+  `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans; one left out is unknown, not
+  false), and on desktop receivers `hardware` (false: the decoder runs on the processor). `audio`: the sound formats the
   receiver plays, best first: first the two a session's sound may come in (section 4), then every other MIME type it
   has a decoder for (for cast media, 4b; a session never sends those). `audio_red`: true when it reads redundant
   copies in sound packets (section 4, audio). The Android receiver lists
   `["audio/opus","audio/pcm",...]`: Opus first, a twelfth of PCM's bits over Wi-Fi; `audio/opus` only with a decoder for
   it. Its "Sound format: PCM" setting puts `audio/pcm` first, for a person who wants no codec. A receiver without
-  Opus (the iOS app) lists `["audio/pcm"]`. A welcome without the list is from an older receiver: it plays Opus only. `display`: `modes` ("WxH@Hz"), `hdr`, `game_mode` (minimal post-processing / ALLM). `device`: a snapshot
+  Opus (the iOS app) lists `["audio/pcm"]`. A welcome without the list is from an older receiver: it plays Opus only. `display`: `modes` ("WxH@Hz"), `hdr` (the
+  HDR formats the screen shows, of `dolby_vision`, `hdr10`, `hlg`, `hdr10plus`, or Android's number for another; `[]`
+  for none; Mac and Windows receivers before 0.7 sent `false`), `game_mode` (minimal post-processing / ALLM). `device`: a snapshot
   of `battery`, `charge_mah`, `charging`, `thermal`, `power_save`, `interactive` when available.
-  `display` also carries `current` (rotated WxH@Hz), `rotation` (degrees), `refresh` (Hz), `type` (tv/tablet/phone)
+  `display` also carries `current` (rotated WxH@Hz), `rotation` (degrees), `refresh` (Hz), `type` (tv/tablet/phone, or desktop for a computer)
   and `density` (pixels per Android dp at `current`, 2.4375 on a phone drawing at 1080x2404): a sender that draws a
   desktop for a phone or tablet makes it that many times smaller in points, the size of the phone's own apps.
   `output` (WxH@Hz, turned like `current`) is the mode the screen really runs at. Many TVs draw their menus at
@@ -1044,7 +1052,8 @@ the card or used for discovery.
   `current`: 4K at scale 1 would make its text tiny. `type` is not read: a phone whose person lowered its
   resolution draws below its panel too, and its decoder's flags still have to vouch for the size.
 
-- `bench`: measured, or `null` until done. Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`): decode
+- `bench`: measured, or `null` until done. Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`), with
+  `res` (the size measured at) and on Android `key` (the firmware and app version it holds for): decode
   latency at 1920x1080, 60 fps, low-latency configuration, queueInputBuffer → output. `prefer`: the MIME type to
   encode for: the fastest measured decoder, with codecs within 0.5 ms of the fastest treated as tied, and AV1
   within 2 ms (the same picture in fewer bits is time saved on the network, and AV1 is wanted wherever both ends

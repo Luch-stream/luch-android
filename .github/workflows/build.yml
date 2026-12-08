@@ -13,6 +13,29 @@ permissions:
   contents: write   # for the release on a v* tag
 
 jobs:
+  # The protocol's schemas (protocol/README.md): they take their own examples and refuse the wrong ones, and what this
+  # receiver sends validates against them.
+  protocol:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Schemas and their examples
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 protocol/check.py
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: What the receiver sends
+        working-directory: android
+        run: ./gradlew --no-daemon testFdroidDebugUnitTest --tests 'ru.toxblh.luch.WelcomeSchemaTest'
+
   build:
     runs-on: ubuntu-latest
     defaults:
