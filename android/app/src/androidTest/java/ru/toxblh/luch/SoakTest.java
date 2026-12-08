@@ -36,6 +36,8 @@ public class SoakTest {
 
     @Before
     public void setUp() throws Exception {
+        // Nothing is woken or started unless a soak is asked for: a run of every test passes through here.
+        assumeTrue("no soak asked for", !arg("soak", "").isEmpty());
         instrumentation = InstrumentationRegistry.getInstrumentation();
         context = instrumentation.getTargetContext();
         shell("appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
@@ -97,8 +99,11 @@ public class SoakTest {
             while (!Thread.currentThread().isInterrupted()) {
                 try {
                     s.next(1_000);
+                } catch (InterruptedException | java.io.IOException gone) {
+                    // interrupted, or the connection is closed: nothing more to answer (no spinning on a dead socket)
+                    return;
                 } catch (Throwable quiet) {
-                    if (quiet instanceof InterruptedException) return;
+                    // a quiet second: read on
                 }
             }
         }, "soak-pong");
