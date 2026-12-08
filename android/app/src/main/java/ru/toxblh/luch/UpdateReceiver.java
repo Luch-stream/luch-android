@@ -26,7 +26,16 @@ public class UpdateReceiver extends BroadcastReceiver {
                     break;
                 }
                 Intent ask = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (ask != null) context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                try {
+                    if (ask == null) throw new android.content.ActivityNotFoundException("no question in the answer");
+                    context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    Log.i(LuchService.TAG, "update: the installer asks the person");
+                } catch (RuntimeException e) {
+                    // Not stuck on "installing" for good: the button comes back.
+                    Log.w(LuchService.TAG, "update: the installer's question could not be shown: " + e);
+                    Updater.installing = false;
+                    Luch.notifyListeners();
+                }
                 break;
             }
             case PackageInstaller.STATUS_SUCCESS:

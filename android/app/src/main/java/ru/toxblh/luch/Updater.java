@@ -41,6 +41,8 @@ final class Updater {
     static final String LATEST = BuildConfig.UPDATE_FEEDS;
     static final String DIGEST_SUFFIX = ".sha256";
     static final String ASSET = "luch-release.apk";
+    /** Where a person downloads the release by hand when this copy cannot install it. */
+    static final String RELEASES_PAGE = "https://github.com/Luch-stream/luch-android/releases/latest";
     private static final int TIMEOUT_MS = 15_000;
     private static final long MAX_APK = 50L * 1024 * 1024;
 
@@ -204,28 +206,90 @@ final class Updater {
         }
     }
 
+    /** A package's name and signing certificates as one PackageManager call read them; certs null when it read none. */
+    static final class Signed {
+        final String pkg;
+        final byte[][] certs;
+
+        Signed(String pkg, byte[][] certs) {
+            this.pkg = pkg;
+            this.certs = certs;
+        }
+    }
+
+    /** One PackageManager call, made only when its answer is needed; null when it found nothing. */
+    interface Read {
+        Signed read();
+    }
+
+    /**
+     * Whether the archive is signed like this app: compared as the newer call (Android 9+, {@code mineNew} and
+     * {@code theirsNew}; null before it) reads them and, when that reads no certificates on either side, as the older
+     * one does. Android 9 reads no signing info from an archive (signingInfo null), which once counted as "another
+     * key" and stopped the update for good.
+     */
+    static boolean sameSigner(String myPkg, Read mineNew, Read theirsNew, Read mineOld, Read theirsOld) {
+        if (mineNew != null) {
+            Signed m = mineNew.read(), t = theirsNew.read();
+            if (readable(m) && readable(t)) return same(myPkg, m, t);
+            if (t != null && t.pkg != null && !myPkg.equals(t.pkg)) return false;
+        }
+        Signed m = mineOld.read(), t = theirsOld.read();
+        return readable(m) && readable(t) && same(myPkg, m, t);
+    }
+
+    private static boolean readable(Signed s) {
+        return s != null && s.certs != null && s.certs.length > 0;
+    }
+
+    private static boolean same(String myPkg, Signed mine, Signed theirs) {
+        return myPkg.equals(theirs.pkg) && Arrays.deepEquals(mine.certs, theirs.certs);
+    }
+
+    /** Samsung's Auto Blocker (One UI 6+) refuses apps from anywhere but the stores, whatever the per-app switch says. */
+    static boolean samsung(String manufacturer) {
+        return manufacturer != null && manufacturer.trim().equalsIgnoreCase("samsung");
+    }
+
     static boolean sameSigner(Context context, File apk) {
         PackageManager pm = context.getPackageManager();
-        try {
-            Signature[] mine, theirs;
-            if (Build.VERSION.SDK_INT >= 28) {
-                PackageInfo self = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNING_CERTIFICATES);
-                PackageInfo other = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNING_CERTIFICATES);
-                if (other == null || other.signingInfo == null || self.signingInfo == null) return false;
-                if (!context.getPackageName().equals(other.packageName)) return false;
-                mine = self.signingInfo.getApkContentsSigners();
-                theirs = other.signingInfo.getApkContentsSigners();
-            } else {
-                PackageInfo self = pm.getPackageInfo(context.getPackageName(), PackageManager.GET_SIGNATURES);
-                PackageInfo other = pm.getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
-                if (other == null || !context.getPackageName().equals(other.packageName)) return false;
-                mine = self.signatures;
-                theirs = other.signatures;
-            }
-            return mine != null && theirs != null && mine.length > 0 && Arrays.equals(mine, theirs);
-        } catch (PackageManager.NameNotFoundException e) {
-            return false;
+        String me = context.getPackageName(), path = apk.getPath();
+        Read mineNew = null, theirsNew = null;
+        if (Build.VERSION.SDK_INT >= 28) {
+            mineNew = () -> signingInfo(installed(pm, me, PackageManager.GET_SIGNING_CERTIFICATES));
+            theirsNew = () -> signingInfo(pm.getPackageArchiveInfo(path, PackageManager.GET_SIGNING_CERTIFICATES));
         }
+        @SuppressWarnings("deprecation") int legacy = PackageManager.GET_SIGNATURES;
+        boolean same = sameSigner(me, mineNew, theirsNew,
+                () -> signatures(installed(pm, me, legacy)),
+                () -> signatures(pm.getPackageArchiveInfo(path, legacy)));
+        Log.i(LuchService.TAG, "update: the APK is signed " + (same ? "like this app" : "with another key"));
+        return same;
+    }
+
+    private static PackageInfo installed(PackageManager pm, String pkg, int flags) {
+        try {
+            return pm.getPackageInfo(pkg, flags);
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
+    private static Signed signingInfo(PackageInfo p) {
+        if (p == null || Build.VERSION.SDK_INT < 28) return null;   // read only on Android 9+
+        return new Signed(p.packageName, p.signingInfo == null ? null : bytes(p.signingInfo.getApkContentsSigners()));
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Signed signatures(PackageInfo p) {
+        return p == null ? null : new Signed(p.packageName, bytes(p.signatures));
+    }
+
+    private static byte[][] bytes(Signature[] s) {
+        if (s == null) return null;
+        byte[][] out = new byte[s.length][];
+        for (int i = 0; i < s.length; i++) out[i] = s[i].toByteArray();
+        return out;
     }
 
     /**
@@ -393,7 +457,10 @@ final class Updater {
     static void start(Context context, Release r, boolean byUser) {
         Context app = context.getApplicationContext();
         synchronized (Updater.class) {
-            if (installing) return;
+            if (installing) {
+                Log.i(LuchService.TAG, "update " + r.version + ": already under way");
+                return;
+            }
             installing = true;
         }
         Luch.notifyListeners();
@@ -421,7 +488,9 @@ final class Updater {
 
     /** Check, download, verify and install, in one go (call off the main thread). */
     static void update(Context context, Release r, boolean byUser) throws IOException {
+        Log.i(LuchService.TAG, "update " + r.version + ": downloading" + (byUser ? ", asked for on the status screen" : ""));
         File apk = download(context, r);
+        Log.i(LuchService.TAG, "update " + r.version + ": downloaded " + apk.length() + " bytes, digest matches");
         if (!sameSigner(context, apk)) {
             apk.delete();
             throw new IOException(OTHER_KEY_MESSAGE);

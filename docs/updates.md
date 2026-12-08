@@ -22,11 +22,14 @@ removes the updater code from the other builds (check with the APK's dex: no `ap
 2. It takes a release only if it is final (not a draft or pre-release), its version is higher than the app's, and it
    has an asset named exactly `luch-release.apk` with a SHA-256: GitHub's `digest` of the asset, or, on ALS (Forgejo has none), the file `luch-release.apk.sha256` published next to it.
 3. The download must match that digest, and the APK must be signed with the same key as the running app. The system
-   installer checks the key again.
+   installer checks the key again. Android 9 reads no signing certificates from an archive
+   (`GET_SIGNING_CERTIFICATES` gives `signingInfo` null): the older `GET_SIGNATURES` decides then (`UpdaterSignerTest`).
 4. Installing:
    - **The person presses "Update to X" on the status screen.** The first time, Android asks whether Luch may install
      apps (a settings page; on TVs without one the screen explains where to allow it); back from it with the switch
-     on, the update goes on by itself, and Android may ask to confirm it. Once the new version starts, the status
+     on, the update goes on by itself, and Android may ask to confirm it. Back with it still off, the screen says
+     so under the button (on Samsung: Auto Blocker, Settings → Security and privacy, forbids it whatever the switch
+     says) and offers the releases page instead; every step is in the log (LUCH-3D). Once the new version starts, the status
      screen comes back if Luch may display over other apps (Android 10+ allows no screen from the background
      otherwise; then the TV is left on its launcher).
    - **In the background**, only when the system will not ask anything (Android 12+, Luch already being the app that

@@ -11,8 +11,12 @@
     <string name="status_announce_failed">Could not announce on the network (error %d)</string>
     <string name="status_port_busy">The control port is busy</string>
     <string name="update_to">Update to %s</string>
+    <string name="update_not_allowed">The update did not start: Luch is still not allowed to install apps. Press the button again and turn on “Allow from this source”, or download the new version yourself.</string>
+    <string name="update_not_allowed_samsung">The update did not start: Luch is still not allowed to install apps. On Samsung, Auto Blocker forbids it: Settings → Security and privacy → Auto Blocker, turn it off, then press the button again and turn on “Allow from this source”. Or download the new version yourself.</string>
+    <string name="update_no_allow_page">The update did not start: this device has no page to allow Luch to install apps (Settings → Apps → Special app access → Install unknown apps). Download the new version yourself.</string>
+    <string name="update_download">Download from the releases page</string>
+    <string name="update_no_browser">There is no browser here: download the new version from %s on another device.</string>
     <string name="update_installing">Updating…</string>
-    <string name="update_allow">To update, allow Luch to install apps: Settings → Apps → Special app access → Install unknown apps.</string>
     <string name="state_live">Receiving</string>
     <string name="state_ready">Ready</string>
     <string name="state_ready_big">Ready to receive</string>

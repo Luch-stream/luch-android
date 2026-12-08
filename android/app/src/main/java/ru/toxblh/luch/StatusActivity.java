@@ -210,15 +210,11 @@ public class StatusActivity extends Activity {
             browsing = true;
         }
         calmed = false;
+        backFromAllow();
         render();
         stir();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
-        // Back from Android's "install unknown apps" page with the switch on: go on with the update asked for.
-        if (updateAfterAllow && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
-            updateAfterAllow = false;
-            installUpdate();
-        }
     }
 
     @Override
@@ -1653,14 +1649,21 @@ public class StatusActivity extends Activity {
                 false, v -> installUpdate());
         b.setEnabled(!Updater.installing);
         content.addView(b, pill(12));
+        if (updateNote != null && !Updater.installing) {
+            content.addView(Ui.text(this, updateNote, 15, Ui.MUTED, false), Ui.below(this, 12));
+            content.addView(Ui.button(this, getString(R.string.update_download), false, v -> openReleases()), pill(12));
+        }
     }
 
     /** Sent to Android's "install unknown apps" page by the update button. */
     private boolean updateAfterAllow;
+    /** Why the update asked for did not start and what to do, under its button until it starts (LUCH-3D). */
+    private String updateNote;
 
     private void installUpdate() {
         Updater.Release r = Updater.available;
         if (r == null) return;
+        Log.i(LuchService.TAG, "update " + r.version + ": asked for on the status screen");
         // Android 8+ asks per app whether it may install apps; before it, the system-wide "unknown sources" switch
         // applies and the installer itself says so.
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
@@ -1669,12 +1672,44 @@ public class StatusActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName())));
                 updateAfterAllow = true;
-            } catch (ActivityNotFoundException e) {
-                content.addView(Ui.text(this, getString(R.string.update_allow), 15, Ui.MUTED, false));
+                Log.i(LuchService.TAG, "update: may not install apps, Android's install unknown apps page opened");
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w(LuchService.TAG, "update: may not install apps and there is no page to allow it: " + e);
+                updateNote = getString(R.string.update_no_allow_page);
+                render();
             }
             return;
         }
+        updateNote = null;
         Updater.start(this, r, true);
+    }
+
+    /** Back from Android's "install unknown apps" page: on with the update, or why it does not go on. */
+    private void backFromAllow() {
+        if (!updateAfterAllow || Build.VERSION.SDK_INT < 26) return;
+        updateAfterAllow = false;
+        if (getPackageManager().canRequestPackageInstalls()) {
+            Log.i(LuchService.TAG, "update: allowed to install apps, going on");
+            installUpdate();
+            return;
+        }
+        // Nothing happened here before, and nothing was logged: the update just did not come (LUCH-3D, Samsung).
+        boolean samsung = Updater.samsung(Build.MANUFACTURER);
+        Log.w(LuchService.TAG, "update: back without the permission to install apps" + (samsung ? " (Samsung: Auto Blocker?)" : ""));
+        updateNote = getString(samsung ? R.string.update_not_allowed_samsung : R.string.update_not_allowed);
+    }
+
+    /** The releases page in a browser, for an update this app cannot install itself. */
+    private void openReleases() {
+        Log.i(LuchService.TAG, "update: the releases page asked for");
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.RELEASES_PAGE)));
+        } catch (ActivityNotFoundException e) {
+            Log.w(LuchService.TAG, "update: no browser for the releases page");
+            String none = getString(R.string.update_no_browser, Updater.RELEASES_PAGE);
+            if (updateNote == null || !updateNote.endsWith(none)) updateNote = (updateNote == null ? "" : updateNote + "\n\n") + none;
+            render();
+        }
     }
 
     /** "Wi‑Fi, " or "Ethernet, " before the port, nothing when the kind of network is not known. */
