@@ -91,6 +91,12 @@ public final class ArrivalSchedule {
     private int[] lateUs = new int[1024];
     private int lateHead, lateCount;
     private int[] sorted = new int[0];
+    /**
+     * Whether the lateness window or the slots changed since they were last sorted: the loop ticks every turn (up to
+     * every 2 ms), packets come every 5 ms, and sorting 2 s of them each tick was a tenth of the audio thread.
+     */
+    private boolean changed = true;
+    private int sorts;
     /** The latest arrival of each of the last SLOTS slots: when the slot began, how late (µs); slotCount of them. */
     private final long[] slotAt = new long[SLOTS], slotLate = new long[SLOTS];
     private int slotHead, slotCount;
@@ -185,6 +191,7 @@ public final class ArrivalSchedule {
             lateUs[j] = (int) Math.max(0, lateUs[j] - up);
         }
         for (int i = 0; i < slotCount; i++) slotLate[i] = Math.max(0, slotLate[i] - up);
+        changed = true;
         return up;
     }
 
@@ -200,6 +207,7 @@ public final class ArrivalSchedule {
         curMinRel = Long.MAX_VALUE;
         lateHead = lateCount = 0;
         slotHead = slotCount = 0;
+        changed = true;
         rebaseSince = -1;
         liftUs = 0;
         delayUs = -1;
@@ -312,6 +320,7 @@ public final class ArrivalSchedule {
     }
 
     private void addLateness(long at, long lateness) {
+        changed = true;
         // The slot's latest arrival.
         int lastSlot = (slotHead - 1 + SLOTS) % SLOTS;
         if (slotCount > 0 && at - slotAt[lastSlot] < SLOT_US) {
@@ -361,11 +370,17 @@ public final class ArrivalSchedule {
 
     private void quantiles(long nowUs) {
         int n = lateAt.length;
-        while (lateCount > 0 && nowUs - lateAt[(lateHead - lateCount + n) % n] > WINDOW_US) lateCount--;
+        while (lateCount > 0 && nowUs - lateAt[(lateHead - lateCount + n) % n] > WINDOW_US) {
+            lateCount--;
+            changed = true;
+        }
+        if (!changed) return;   // the same window: the same answers
+        changed = false;
         if (lateCount > 0) {
             if (sorted.length < lateCount) sorted = new int[lateAt.length];
             for (int i = 0; i < lateCount; i++) sorted[i] = lateUs[(lateHead - lateCount + i + n) % n];
             Arrays.sort(sorted, 0, lateCount);
+            sorts++;
             quantileUs = sorted[Math.min(lateCount - 1, (int) Math.ceil(quantile * lateCount) - 1)];
         }
         // The 95th percentile of the slots' latest: of 60, the fourth latest.
@@ -386,7 +401,15 @@ public final class ArrivalSchedule {
 
     /** Measures with another quantile of the last 2 s's lateness than QUANTILE (0.5 to 1). */
     public void setQuantile(double q) {
-        if (q >= 0.5 && q <= 1) quantile = q;
+        if (q >= 0.5 && q <= 1) {
+            quantile = q;
+            changed = true;
+        }
+    }
+
+    /** How many times the window's lateness was sorted (for a test of what a tick costs). */
+    int sorts() {
+        return sorts;
     }
 
     public double quantile() {
