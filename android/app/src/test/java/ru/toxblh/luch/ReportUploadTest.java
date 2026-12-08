@@ -3,7 +3,7 @@ package ru.toxblh.luch;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -28,7 +28,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
-/** "Send to the developers": the two envelopes a GlitchTip gets, byte for byte, against a local HTTP server. */
+/**
+ * "Send to the developers": the one envelope a GlitchTip gets, byte for byte, against a local HTTP server. GlitchTip
+ * (6.2 and 7.0 alike) reads an "attachment" item and throws it away, so all of the report, the voice too, is in the event.
+ */
 public class ReportUploadTest {
     private static final String EVENT_ID = "0123456789abcdef0123456789abcdef";
     private static final Date NOW = new Date(1_800_000_000_123L);
@@ -112,14 +115,16 @@ public class ReportUploadTest {
         return "http://abc123@127.0.0.1:" + server.getLocalPort() + "/42";
     }
 
-    /** A zip's worth of bytes, newlines and all: the framing must go by the length, not by lines. */
-    private static byte[] zip() {
-        byte[] z = new byte[50_000];
-        new Random(9).nextBytes(z);
-        z[0] = 'P';
-        z[1] = 'K';
-        z[100] = '\n';
-        return z;
+    /** A recording's worth of bytes, newlines and all, as MediaRecorder writes an MP4 with AAC. */
+    private static byte[] voice(int size) {
+        byte[] v = new byte[size];
+        new Random(9).nextBytes(v);
+        v[4] = 'f';
+        v[5] = 't';
+        v[6] = 'y';
+        v[7] = 'p';
+        v[100] = '\n';
+        return v;
     }
 
     private static ReportUpload.Report report() {
@@ -138,8 +143,7 @@ public class ReportUploadTest {
         r.manufacturer = "Google";
         r.model = "Pixel 8";
         r.family = "phone";
-        r.zipName = "Luch-report-2026-01-31-2015.zip";
-        r.zip = zip();
+        r.reports = "[{\"kind\":\"crash\",\"what\":\"render\"}]";
         return r;
     }
 
@@ -165,22 +169,20 @@ public class ReportUploadTest {
     }
 
     @Test
-    public void theEventThenTheZipAsItsAttachment() throws Exception {
+    public void theReportGoesAsOneEventWithAllInIt() throws Exception {
         List<long[]> progress = new ArrayList<>();
         ReportUpload.Sent sent = new ReportUpload(ReportUpload.Dsn.parse(dsn()))
                 .send(report(), EVENT_ID, NOW, (done, total) -> progress.add(new long[]{done, total}));
         assertEquals("LUCH-01234567", sent.number);
-        assertNull(sent.notAttached);
-        assertEquals(2, seen.size());
+        assertEquals("no attachment envelope: GlitchTip would drop it and answer 200", 1, seen.size());
 
-        for (Seen s : seen) {
-            assertEquals("POST", s.method);
-            assertEquals("/api/42/envelope/", s.path);
-            assertEquals("application/x-sentry-envelope", s.type);
-            assertEquals("Sentry sentry_version=7, sentry_key=abc123, sentry_client=luch-android/0.4", s.auth);
-        }
+        Seen s = seen.get(0);
+        assertEquals("POST", s.method);
+        assertEquals("/api/42/envelope/", s.path);
+        assertEquals("application/x-sentry-envelope", s.type);
+        assertEquals("Sentry sentry_version=7, sentry_key=abc123, sentry_client=luch-android/0.4", s.auth);
 
-        Envelope first = new Envelope(seen.get(0).body);
+        Envelope first = new Envelope(s.body);
         assertEquals(EVENT_ID, first.header.getString("event_id"));
         assertEquals("2027-01-15T08:00:00.123Z", first.header.getString("sent_at"));
         assertEquals("event", first.item.getString("type"));
@@ -196,6 +198,7 @@ public class ReportUploadTest {
         assertEquals("Google Pixel 8", tags.getString("device"));
         assertEquals("sender", tags.getString("role"));
         assertEquals("HEVC", tags.getString("codec"));
+        assertFalse("no recording, no voice tag", tags.has("voice"));
         assertEquals("Android", e.getJSONObject("contexts").getJSONObject("os").getString("name"));
         assertEquals("14", e.getJSONObject("contexts").getJSONObject("os").getString("version"));
         assertEquals("Pixel 8", e.getJSONObject("contexts").getJSONObject("device").getString("model"));
@@ -204,16 +207,10 @@ public class ReportUploadTest {
         assertEquals(report().about, extra.getString("about.txt"));
         assertEquals(report().logs.get("luch.log"), extra.getString("luch.log"));
         assertEquals(report().logs.get("receiver-1.log"), extra.getString("receiver-1.log"));
+        assertEquals("the kept crash reports, once only in the zip", report().reports, extra.getString("reports.json"));
+        assertFalse(extra.has("attachments"));
 
-        Envelope second = new Envelope(seen.get(1).body);
-        assertEquals(EVENT_ID, second.header.getString("event_id"));
-        assertEquals("attachment", second.item.getString("type"));
-        assertEquals("Luch-report-2026-01-31-2015.zip", second.item.getString("filename"));
-        assertEquals("application/zip", second.item.getString("content_type"));
-        assertEquals("event.attachment", second.item.getString("attachment_type"));
-        assertArrayEquals(zip(), second.payload);
-
-        long total = seen.get(0).body.length + seen.get(1).body.length;
+        long total = s.body.length;
         long[] last = progress.get(progress.size() - 1);
         assertEquals(total, last[0]);
         assertEquals(total, last[1]);
@@ -221,14 +218,57 @@ public class ReportUploadTest {
     }
 
     @Test
-    public void aRefusedAttachmentDoesNotLoseTheReport() throws Exception {
-        answers.add(new Object[]{200, "{\"id\":\"" + EVENT_ID + "\"}"});
-        answers.add(new Object[]{400, "{\"detail\":\"Invalid envelope item type: attachment\"}"});
-        ReportUpload.Sent sent = new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(report(), EVENT_ID, NOW,
-                (d, t) -> { });
-        assertEquals("LUCH-01234567", sent.number);
-        assertNotNull(sent.notAttached);
-        assertTrue(sent.notAttached, sent.notAttached.contains("Invalid envelope item type"));
+    public void aRecordingOrAnyFileTravelsInsideTheEvent() throws Exception {
+        ReportUpload.Report r = report();
+        r.what = "";
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(150_000), "voice recording, 0:42"));
+        new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(r, EVENT_ID, NOW, (d, t) -> { });
+        assertEquals(1, seen.size());
+        JSONObject e = new JSONObject(new String(new Envelope(seen.get(0).body).payload, StandardCharsets.UTF_8));
+        assertEquals("Problem report: (voice recording, 0:42)", e.getJSONObject("message").getString("formatted"));
+        assertEquals("recorded", e.getJSONObject("tags").getString("voice"));
+        JSONObject extra = e.getJSONObject("extra");
+        JSONObject listed = extra.getJSONArray("attachments").getJSONObject(0);
+        assertEquals("voice.m4a", listed.getString("name"));
+        assertEquals("audio/mp4", listed.getString("mime"));
+        assertEquals(150_000, listed.getInt("bytes"));
+        assertEquals("voice recording, 0:42", listed.getString("title"));
+        assertEquals(ReportUpload.FILE_PREFIX + "voice.m4a", listed.getString("key"));
+        assertTrue(listed.getString("how"), listed.getString("how").contains("tools/report_files.py"));
+        assertArrayEquals(voice(150_000), LogShare.unbase64(extra.getString(ReportUpload.FILE_PREFIX + "voice.m4a")));
+    }
+
+    @Test
+    public void theFilesAreNeverCutForTheLogs() throws Exception {
+        ReportUpload.Report r = report();
+        StringBuilder log = new StringBuilder();
+        for (int i = 0; log.length() < 1_000_000; i++) log.append("line ").append(i).append(" — ok\n");
+        r.logs.clear();
+        for (int i = 0; i < 15; i++) r.logs.put("receiver-" + (i + 1) + ".log", log.toString());
+        r.about = log.toString();
+        byte[] v = voice(ReportUpload.FILES_MAX - 1000);
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", v, "voice recording, 1:00"));
+        r.attachments.add(new ReportUpload.Attachment("shot.png", "image/png", voice(1000), "screenshot"));
+        JSONObject e = ReportUpload.event(r, EVENT_ID, NOW);
+        assertTrue(e.toString().getBytes(StandardCharsets.UTF_8).length < ReportUpload.EVENT_MAX);
+        assertArrayEquals(v, LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "voice.m4a")));
+        assertArrayEquals(voice(1000),
+                LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "shot.png")));
+        assertTrue(e.getJSONObject("extra").getString("receiver-15.log").startsWith("(left out"));
+    }
+
+    @Test
+    public void filesTooBigAreRefusedHereNotDropped() {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(ReportUpload.FILES_MAX), "voice"));
+        r.attachments.add(new ReportUpload.Attachment("more.txt", "text/plain", new byte[1], "one byte too many"));
+        try {
+            new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(r, EVENT_ID, NOW, (d, t) -> { });
+            fail("sent without its voice");
+        } catch (ReportUpload.Failure f) {
+            assertEquals(ReportUpload.Why.TOO_BIG, f.why);
+            assertEquals("nothing went", 0, seen.size());
+        }
     }
 
     private ReportUpload.Failure refusal(int status, String body) {
@@ -236,7 +276,7 @@ public class ReportUploadTest {
         try {
             new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(report(), EVENT_ID, NOW, (d, t) -> { });
         } catch (ReportUpload.Failure f) {
-            assertEquals("the attachment is not tried after a refused event", 1, seen.size());
+            assertEquals(1, seen.size());
             seen.clear();
             return f;
         }

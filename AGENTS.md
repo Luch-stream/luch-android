@@ -51,10 +51,16 @@ sides together.
     that drops), `LogShare` (`{"t":"logs"}`, gzip in base64 parts). `ProblemReport` is the status screen's "Report a
     problem" (the log, `About`, kept reports; `Redact` hides addresses and names; `ReportProvider` shares the file).
     `ReceiverLogs`: the sender side of 6a, a phone showing its screen asks that receiver for its log over the same
-    session (a new plain connection would show Allow on the TV, so other receivers are only listed). `ReportUpload`:
-    "Send to the developers", the report as a GlitchTip (Sentry) event and its zip as an attachment, only in a build
-    with `-PluchReportDsn=https://<key>@<host>/<project>` (`BuildConfig.REPORT_DSN`; empty, as in F-Droid's build:
-    no button). The plain-Java ones have JVM tests. Never log keys, tokens or passphrases: the log is handed to senders.
+    session (a new plain connection would show Allow on the TV, so other receivers are only listed). Its form is `ReportActivity`: "what went wrong?"
+    and a big "Say it" first in the remote's focus (the system's speech-to-text activity, else its recognition
+    service; where neither works, a ≤60 s AAC recording sent with the report, the microphone asked for on the press,
+    the file deleted once sent or when the form closes; a silent one is told apart by `VoiceReport.judge`: an
+    Android TV feeds the remote's microphone only to its assistant). The report's id is made when the form opens.
+    `ReportUpload`: "Send to the developers", the report as one GlitchTip (Sentry) event with its files (any type,
+    `ReportUpload.Attachment`) as base64 in `extra`: GlitchTip reads Sentry `attachment` items and drops them, so
+    none are sent; `tools/report_files.py LUCH-…` takes the files out again. Only in a build with
+    `-PluchReportDsn=https://<key>@<host>/<project>` (`BuildConfig.REPORT_DSN`; empty, as in F-Droid's build: no
+    button, no recording). The plain-Java ones have JVM tests. Never log keys, tokens or passphrases: the log is handed to senders.
   - The phone as a sender: `Link` (its control connection: TLS with its own key `luch-sender`, paired once with the
     code the TV shows (`PairCode` takes it) and pinned in `luch_pins`; the plain port only for a TV that has no TLS
     and was never paired, its requests sent again until Allow on the TV). `Sender` shows the screen over it and seals

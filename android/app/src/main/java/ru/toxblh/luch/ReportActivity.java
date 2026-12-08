@@ -1,0 +1,604 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.media.MediaRecorder;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.util.ArrayList;
+
+/**
+ * "Report a problem": one question, "what went wrong?", and a big "Say it" first in the remote's focus. Everything
+ * else goes with the report by itself (ProblemReport: the log, the device, versions, the last sessions, crash
+ * reports). The voice goes in by the system's speech-to-text (its activity, else its recognition service, the text
+ * added to the field to fix by hand); where there is none, or it fails, a short recording (VoiceReport.MAX_SECONDS,
+ * AAC) sent inside the report for us to turn into text, never made without a press, the microphone asked for only
+ * then, and deleted here once sent or when the form closes. A recording that heard nothing says so: an Android TV
+ * hands the remote's microphone only to its assistant.
+ * <p>
+ * The report's id (its GlitchTip event id) is made when the form opens and the report stays open until Send, so
+ * more may join it first (a phone's page, a computer's log: ProblemReport.Form).
+ */
+public final class ReportActivity extends Activity {
+    private static final int REQUEST_SPEECH = 1, REQUEST_MIC = 2;
+
+    private ProblemReport.Form form;
+    private ReportUpload.Dsn dsn;
+    private final VoiceReport.Speech speech = new VoiceReport.Speech();
+    private boolean speechActivity, speechService, microphone;
+    private VoiceReport.Way way;
+
+    private EditText what;
+    private Button voice, send, dropVoice;
+    private TextView voiceNote;
+    private CheckBox hide;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long speechStart;
+    private SpeechRecognizer recognizer;
+    private Runnable afterMic;
+
+    private MediaRecorder recorder;
+    private File recording, kept;
+    private int keptSeconds;
+    private long recordStart;
+    private final int[] peaks = new int[VoiceReport.MAX_SECONDS * 1000 / VoiceReport.LEVEL_MS + 20];
+    private int readings;
+    private final Runnable tick = this::tick;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        boolean tv = Ui.isTv(this);
+        Ui.theme(this, tv);
+        setTheme(Ui.windowTheme());
+        super.onCreate(state);
+        form = new ProblemReport.Form(state != null && state.getString("id") != null ? state.getString("id")
+                : ReportUpload.newEventId());
+        dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
+        wipe(voiceDir());   // a recording left by a form that did not close as it should
+        PackageManager pm = getPackageManager();
+        speechActivity = !pm.queryIntentActivities(speechIntent(), 0).isEmpty();
+        speechService = SpeechRecognizer.isRecognitionAvailable(this);
+        microphone = pm.hasSystemFeature(PackageManager.FEATURE_MICROPHONE);
+        Log.i(LuchService.TAG, "report form: speech activity " + speechActivity + ", service " + speechService
+                + ", microphone " + microphone + ", server " + (dsn != null));
+
+        getWindow().getDecorView().setBackgroundColor(Ui.BG);
+        Ui.bars(this, Ui.BG);
+        setContentView(layout(tv));
+        refresh();
+        if (way != VoiceReport.Way.TYPE_ONLY) voice.requestFocus();
+        else send.requestFocus();   // the field would bring up the keyboard at once on a phone
+    }
+
+    private View layout(boolean tv) {
+        int side = Ui.dp(this, tv ? 64 : 20), top = Ui.dp(this, tv ? 36 : 24);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(side, top, side, top);
+
+        col.addView(Ui.text(this, getString(R.string.report_problem), tv ? 30 : 24, Ui.TEXT, true));
+        col.addView(Ui.text(this, getString(R.string.report_question), tv ? 24 : 20, Ui.TEXT, false), Ui.below(this, 12));
+
+        voice = Ui.button(this, getString(R.string.report_say), true, R.drawable.ic_mic, v -> onVoice());
+        voice.setTextSize(TypedValue.COMPLEX_UNIT_SP, tv ? 22 : 19);
+        voice.setMinHeight(Ui.dp(this, tv ? 72 : 60));
+        LinearLayout.LayoutParams vp = Ui.below(this, 16);
+        vp.width = tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT;
+        voice.setMinWidth(Ui.dp(this, 320));
+        col.addView(voice, vp);
+
+        voiceNote = Ui.text(this, "", tv ? 17 : 15, Ui.MUTED, false);
+        col.addView(voiceNote, Ui.below(this, 12));
+
+        dropVoice = Ui.button(this, getString(R.string.report_record_delete), false, v -> {
+            drop();
+            refresh();
+            voice.requestFocus();
+        });
+        LinearLayout.LayoutParams dp = Ui.below(this, 8);
+        dp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        col.addView(dropVoice, dp);
+
+        what = new EditText(this);
+        what.setHint(R.string.report_hint);
+        what.setMinLines(3);
+        what.setGravity(Gravity.TOP | Gravity.START);
+        what.setTextSize(TypedValue.COMPLEX_UNIT_SP, tv ? 20 : 18);
+        what.setTextColor(Ui.TEXT);
+        what.setHintTextColor(Ui.MUTED);
+        col.addView(what, Ui.below(this, 16));
+
+        hide = new CheckBox(this);
+        hide.setText(R.string.report_hide);
+        hide.setTextColor(Ui.TEXT);
+        hide.setTextSize(TypedValue.COMPLEX_UNIT_SP, tv ? 18 : 16);
+        hide.setChecked(true);
+        col.addView(hide, Ui.below(this, 8));
+
+        TextView attached = Ui.text(this, getString(R.string.report_attached, ReportUpload.number(form.id)),
+                tv ? 16 : 14, Ui.MUTED, false);
+        col.addView(attached, Ui.below(this, 8));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        send = Ui.button(this, getString(dsn != null ? R.string.report_send : R.string.report_make), true, v -> onSend());
+        send.setMinHeight(Ui.dp(this, tv ? 64 : 56));
+        row.addView(send, buttonParams(tv, false));
+        Button share = null;
+        if (dsn != null) {
+            share = Ui.button(this, getString(R.string.report_share), false, v -> {
+                stopVoice();
+                ProblemReport.share(this, collect());
+            });
+            share.setMinHeight(Ui.dp(this, tv ? 64 : 56));
+            row.addView(share, buttonParams(tv, true));
+        }
+        col.addView(row, Ui.below(this, 20));
+
+        // The remote's order: Say it, the field, the box, Send (and Share beside it), then back up.
+        int[] ids = new int[]{View.generateViewId(), View.generateViewId(), View.generateViewId(), View.generateViewId(),
+                View.generateViewId()};
+        voice.setId(ids[0]);
+        dropVoice.setId(ids[1]);
+        what.setId(ids[2]);
+        hide.setId(ids[3]);
+        send.setId(ids[4]);
+        voice.setNextFocusDownId(ids[2]);   // past "Delete the recording" when it is hidden; up from the field reaches it
+        what.setNextFocusUpId(ids[0]);
+        what.setNextFocusDownId(ids[3]);
+        hide.setNextFocusUpId(ids[2]);
+        hide.setNextFocusDownId(ids[4]);
+        send.setNextFocusUpId(ids[3]);
+        if (share != null) share.setNextFocusUpId(ids[3]);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(col);
+        return scroll;
+    }
+
+    private LinearLayout.LayoutParams buttonParams(boolean tv, boolean second) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (second) {
+            if (tv) p.leftMargin = Ui.dp(this, 20);
+            else p.topMargin = Ui.dp(this, 12);
+        }
+        return p;
+    }
+
+    /** The voice button and its note for the way offered now. */
+    private void refresh() {
+        way = VoiceReport.choose(speechActivity, speechService, microphone, dsn != null, speech.broken());
+        dropVoice.setVisibility(kept != null && recorder == null ? View.VISIBLE : View.GONE);
+        if (recorder != null) return;   // tick() words it while recording
+        switch (way) {
+            case SPEECH_ACTIVITY:
+            case SPEECH_SERVICE:
+                voice.setVisibility(View.VISIBLE);
+                voice.setText(recognizer != null ? R.string.report_listening : R.string.report_say);
+                break;
+            case RECORD:
+                voice.setVisibility(View.VISIBLE);
+                voice.setText(kept != null ? R.string.report_record_again : R.string.report_record);
+                if (kept == null) {
+                    note(getString(R.string.report_record_note, VoiceReport.clock(VoiceReport.MAX_SECONDS), host()));
+                }
+                break;
+            default:
+                voice.setVisibility(View.GONE);
+                note(getString(R.string.report_type_only));
+                break;
+        }
+    }
+
+    private void note(String text) {
+        voiceNote.setText(text);
+        voiceNote.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Where a recording goes, as the person can check it: the report server's host. */
+    private String host() {
+        try {
+            String h = dsn == null ? null : new URI(dsn.envelope).getHost();
+            return h == null ? "" : h;
+        } catch (java.net.URISyntaxException e) {
+            return "";
+        }
+    }
+
+    private void onVoice() {
+        switch (way) {
+            case SPEECH_ACTIVITY:
+                listenWithActivity();
+                break;
+            case SPEECH_SERVICE:
+                if (recognizer != null) recognizer.stopListening();
+                else withMic(this::listenWithService);
+                break;
+            case RECORD:
+                if (recorder != null) stopRecording();
+                else withMic(this::startRecording);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private Intent speechIntent() {
+        return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.report_question))
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+    }
+
+    private void listenWithActivity() {
+        speechStart = SystemClock.elapsedRealtime();
+        try {
+            startActivityForResult(speechIntent(), REQUEST_SPEECH);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Log.w(LuchService.TAG, "report: no speech activity after all: " + e);
+            heard(VoiceReport.Heard.FAILED, null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != REQUEST_SPEECH) return;
+        String text = first(data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS));
+        long took = SystemClock.elapsedRealtime() - speechStart;
+        heard(VoiceReport.activityResult(result, text != null, took), text);
+    }
+
+    private static String first(ArrayList<String> results) {
+        if (results == null || results.isEmpty() || results.get(0) == null) return null;
+        String t = results.get(0).trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    private void listenWithService() {
+        try {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer.setRecognitionListener(new RecognitionListener() {
+                @Override
+                public void onReadyForSpeech(Bundle params) {
+                }
+
+                @Override
+                public void onBeginningOfSpeech() {
+                }
+
+                @Override
+                public void onRmsChanged(float rmsdB) {
+                }
+
+                @Override
+                public void onBufferReceived(byte[] buffer) {
+                }
+
+                @Override
+                public void onEndOfSpeech() {
+                }
+
+                @Override
+                public void onError(int error) {
+                    Log.i(LuchService.TAG, "report: speech service error " + error);
+                    endService();
+                    heard(VoiceReport.serviceError(error), null);
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    String text = first(results == null ? null
+                            : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION));
+                    endService();
+                    heard(text != null ? VoiceReport.Heard.TEXT : VoiceReport.Heard.NOT_CAUGHT, text);
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                }
+
+                @Override
+                public void onEvent(int eventType, Bundle params) {
+                }
+            });
+            recognizer.startListening(speechIntent());
+            note("");
+            refresh();
+        } catch (RuntimeException e) {
+            Log.w(LuchService.TAG, "report: speech service did not start: " + e);
+            endService();
+            heard(VoiceReport.Heard.FAILED, null);
+        }
+    }
+
+    private void endService() {
+        if (recognizer == null) return;
+        try {
+            recognizer.destroy();
+        } catch (RuntimeException ignored) {
+            // already gone
+        }
+        recognizer = null;
+    }
+
+    /** What speech-to-text gave: the text added to the field, or why not and what next. */
+    private void heard(VoiceReport.Heard h, String text) {
+        Log.i(LuchService.TAG, "report: speech " + h);
+        speech.note(h);
+        boolean wasSpeech = way == VoiceReport.Way.SPEECH_ACTIVITY || way == VoiceReport.Way.SPEECH_SERVICE;
+        refresh();
+        switch (h) {
+            case TEXT:
+                String now = VoiceReport.append(what.getText().toString(), text);
+                what.setText(now);
+                what.setSelection(now.length());
+                form.input = "speech";
+                note(getString(R.string.report_heard));
+                send.requestFocus();
+                break;
+            case NOT_CAUGHT:
+                if (way == VoiceReport.Way.SPEECH_ACTIVITY || way == VoiceReport.Way.SPEECH_SERVICE) {
+                    note(getString(R.string.report_not_caught));
+                } else {
+                    note(getString(R.string.report_speech_failed) + "\n\n" + voiceNote.getText());
+                }
+                break;
+            case FAILED:
+                if (wasSpeech) note(getString(R.string.report_speech_failed) + "\n\n" + voiceNote.getText());
+                break;
+            default:
+                break;
+        }
+        if (way == VoiceReport.Way.TYPE_ONLY && h != VoiceReport.Heard.TEXT) what.requestFocus();
+    }
+
+    /** The microphone permission, asked for only now, the reason already on the screen; then {@code then}. */
+    private void withMic(Runnable then) {
+        if (Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            then.run();
+            return;
+        }
+        afterMic = then;
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != REQUEST_MIC) return;
+        Runnable then = afterMic;
+        afterMic = null;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED && then != null) {
+            then.run();
+        } else {
+            note(getString(R.string.report_mic_denied));
+            what.requestFocus();
+        }
+    }
+
+    private static File voiceDir(android.content.Context c) {
+        File d = new File(c.getCacheDir(), "voice");
+        d.mkdirs();
+        return d;
+    }
+
+    private File voiceDir() {
+        return voiceDir(this);
+    }
+
+    private static void wipe(File dir) {
+        File[] old = dir.listFiles();
+        for (int i = 0; old != null && i < old.length; i++) old[i].delete();
+    }
+
+    private void startRecording() {
+        File out = new File(voiceDir(), "voice-" + form.id + "-" + SystemClock.elapsedRealtime() + ".m4a");
+        MediaRecorder r = new MediaRecorder();
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC);
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            r.setAudioChannels(1);
+            r.setAudioSamplingRate(VoiceReport.SAMPLE_RATE);
+            r.setAudioEncodingBitRate(VoiceReport.BIT_RATE);
+            r.setMaxDuration(VoiceReport.MAX_SECONDS * 1000);
+            r.setOutputFile(out.getAbsolutePath());
+            r.setOnInfoListener((mr, info, extra) -> {
+                if (info == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) handler.post(this::stopRecording);
+            });
+            r.prepare();
+            r.start();
+            r.getMaxAmplitude();   // its first answer is always 0: from now on
+        } catch (IOException | RuntimeException e) {
+            Log.w(LuchService.TAG, "report: the microphone did not open: " + e);
+            r.release();
+            out.delete();
+            note(getString(R.string.report_mic_failed, String.valueOf(e.getMessage())));
+            what.requestFocus();
+            return;
+        }
+        recorder = r;
+        recording = out;
+        readings = 0;
+        recordStart = SystemClock.elapsedRealtime();
+        dropVoice.setVisibility(View.GONE);
+        note(getString(R.string.report_recording_note, host()));
+        handler.postDelayed(tick, VoiceReport.LEVEL_MS);
+        tick();
+    }
+
+    private void tick() {
+        if (recorder == null) return;
+        int seconds = (int) ((SystemClock.elapsedRealtime() - recordStart) / 1000);
+        voice.setText(getString(R.string.report_recording, VoiceReport.clock(seconds),
+                VoiceReport.clock(VoiceReport.MAX_SECONDS)));
+        handler.removeCallbacks(tick);
+        try {
+            int peak = recorder.getMaxAmplitude();
+            if (readings < peaks.length) peaks[readings++] = peak;
+        } catch (RuntimeException ignored) {
+            // stopped meanwhile
+        }
+        handler.postDelayed(tick, VoiceReport.LEVEL_MS);
+    }
+
+    /** The recording ended (pressed, or a minute up): kept if it heard a voice, else deleted with the reason why. */
+    private void stopRecording() {
+        MediaRecorder r = recorder;
+        if (r == null) return;
+        handler.removeCallbacks(tick);
+        recorder = null;
+        boolean ok = true;
+        try {
+            r.stop();
+        } catch (RuntimeException e) {
+            ok = false;   // stopped before anything was written
+        }
+        r.release();
+        int seconds = (int) Math.min(VoiceReport.MAX_SECONDS,
+                Math.round((SystemClock.elapsedRealtime() - recordStart) / 1000.0));
+        VoiceReport.Level level = VoiceReport.judge(peaks, readings);
+        long size = recording.length();
+        Log.i(LuchService.TAG, "report: recorded " + seconds + " s, " + size + " bytes, " + level + ", "
+                + readings + " readings");
+        if (ok && level == VoiceReport.Level.VOICE && size > 0 && size <= ReportUpload.FILES_MAX) {
+            drop();
+            kept = recording;
+            keptSeconds = Math.max(1, seconds);
+            form.input = "voice";
+            recording = null;
+            refresh();
+            note(getString(R.string.report_recorded, VoiceReport.clock(keptSeconds), host()));
+            send.requestFocus();
+            return;
+        }
+        recording.delete();
+        recording = null;
+        refresh();
+        if (!ok) note(getString(R.string.report_mic_failed, "stop"));
+        else if (level == VoiceReport.Level.NO_SIGNAL) note(getString(R.string.report_no_mic));
+        else note(getString(R.string.report_too_quiet));
+        what.requestFocus();
+    }
+
+    /** The kept recording deleted (the person's choice, a new one, the form closed or the report sent). */
+    private void drop() {
+        if (kept != null) kept.delete();
+        kept = null;
+    }
+
+    private void stopVoice() {
+        if (recorder != null) stopRecording();
+        if (recognizer != null) {
+            try {
+                recognizer.cancel();
+            } catch (RuntimeException ignored) {
+                // gone
+            }
+            endService();
+            refresh();
+        }
+    }
+
+    /** The form as it is now, the kept recording read in (at most FILES_MAX: a quick read). */
+    private ProblemReport.Form collect() {
+        form.what = what.getText().toString();
+        form.hide = hide.isChecked();
+        form.files.clear();
+        if (kept != null) {
+            try {
+                form.files.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", read(kept),
+                        "voice recording, " + VoiceReport.clock(keptSeconds)));
+            } catch (IOException e) {
+                Log.w(LuchService.TAG, "report: the recording could not be read: " + e);
+            }
+        }
+        if (form.input.equals("voice") && kept == null) form.input = "typed";
+        return form;
+    }
+
+    private void onSend() {
+        stopVoice();
+        ProblemReport.send(this, collect(), () -> {
+            drop();   // the report is in: no copy of the voice stays on the TV
+            form.files.clear();
+        });
+    }
+
+    private static byte[] read(File f) throws IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream((int) f.length());
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        }
+        return b.toByteArray();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("id", form.id);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Nothing listens or records behind the person's back: away from the form, it stops (a recording is kept).
+        if (recorder != null) stopRecording();
+        if (recognizer != null) stopVoice();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        handler.removeCallbacksAndMessages(null);
+        endService();
+        if (recorder != null) {
+            try {
+                recorder.stop();
+            } catch (RuntimeException ignored) {
+                // nothing written
+            }
+            recorder.release();
+            recorder = null;
+        }
+        if (isFinishing()) {
+            drop();
+            if (recording != null) recording.delete();
+            wipe(voiceDir());
+        }
+    }
+}
