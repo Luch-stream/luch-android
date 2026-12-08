@@ -96,12 +96,12 @@ final class TvLevels {
 
     /**
      * "🔊 35% · 🔋 80%", the same on every sender; empty when nothing is known. {@code lowGlyph}: the system has 🪫
-     * (U+1FAAB, Emoji 14); without it a low battery reads "🔋 15% !".
+     * (U+1FAAB, Emoji 14); without it a low battery reads "🔋 15% !". A full battery (100%) is not shown.
      */
     String text(boolean lowGlyph) {
         StringBuilder sb = new StringBuilder();
         if (volume != null) sb.append(muted ? "🔇 " : "🔊 ").append(volume).append('%');
-        if (battery != null) {
+        if (battery != null && battery < 100) {
             if (sb.length() > 0) sb.append(" · ");
             boolean low = !charging && battery <= 20;
             sb.append(charging ? "🔌 " : low && lowGlyph ? "🪫 " : "🔋 ").append(battery).append('%');
