@@ -98,6 +98,7 @@ public class MediaLinkTest {
         // Without one: a profile with a base layer of its own plays that (8 HDR10/HLG/SDR on HEVC, 9 on AVC, 10 on AV1).
         assertTrue(MediaLink.decodes("dvh1.08.04", AVC_HEVC));
         assertTrue(MediaLink.decodes("dvhe.08.09", AVC_HEVC));
+        assertTrue("profile 4 as media3 1.8 plays it: HEVC", MediaLink.decodes("dvhe.04.06", AVC_HEVC));
         assertTrue(MediaLink.decodes("dva1.09.04", AVC_HEVC));
         assertTrue(MediaLink.decodes("dav1.10.06", Arrays.asList("video/av01")));
         assertFalse(MediaLink.decodes("dav1.10.06", AVC_HEVC));

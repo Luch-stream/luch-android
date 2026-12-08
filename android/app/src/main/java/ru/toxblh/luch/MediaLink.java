@@ -184,10 +184,15 @@ final class MediaLink {
         CODECS.put("dav1", DOLBY_VISION);
     }
 
-    /** Dolby Vision profiles whose base layer plays without it: 8 (HDR10, HLG or SDR) on HEVC, 9 on AVC, 10 on AV1. */
+    /**
+     * Dolby Vision profiles played as their base layer without a Dolby Vision decoder, as Media3 (1.8) falls back: 4
+     * and 8 on HEVC, 9 on AVC, 10 on AV1. A 10.0 file has no such layer, which its codec name does not say: it plays
+     * with the wrong colour, as in Media3. A TV with a Dolby Vision decoder is taken to play every profile.
+     */
     private static final Map<String, String> DV_BASE = new HashMap<>();
 
     static {
+        DV_BASE.put("04", "video/hevc");
         DV_BASE.put("08", "video/hevc");
         DV_BASE.put("09", "video/avc");
         DV_BASE.put("10", "video/av01");
