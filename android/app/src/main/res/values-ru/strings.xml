@@ -196,6 +196,7 @@
     <string name="cast_notification">Показываю на «%s»</string>
     <string name="cast_connecting">Подключаюсь к «%s»…</string>
     <string name="cast_allow">Разрешите на «%s»</string>
+    <string name="cast_no_sound">Экран идёт без звука: этот телефон не отдаёт свой звук приложениям.</string>
     <string name="cast_code">Введите код с экрана «%s»</string>
     <string name="cast_photo_of">Фото %1$d из %2$d</string>
     <string name="cast_page_of">Страница %1$d из %2$d</string>

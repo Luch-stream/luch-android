@@ -80,6 +80,18 @@ final class AudioFeed {
                 && context.checkSelfPermission("android.permission.RECORD_AUDIO") == PackageManager.PERMISSION_GRANTED;
     }
 
+    /**
+     * The system refused the capture itself: AudioRecord.Builder.build throws UnsupportedOperationException when the
+     * phone gives no app its sound ("could not register audio policy", LUCH-3O). The screen goes on without sound;
+     * the person is told, and it is no fault of Luch's to report.
+     */
+    static boolean refusedByPhone(Exception e) {
+        return e instanceof UnsupportedOperationException;
+    }
+
+    /** Set by {@link #start} when {@link #refusedByPhone} the capture. */
+    boolean refused;
+
     void setPort(int port) {
         this.port = port;
     }
@@ -108,7 +120,8 @@ final class AudioFeed {
             }
         } catch (Exception e) {
             Log.w(TAG, "audio capture not available", e);
-            Reports.error(context, "audio capture not available", e, null);
+            refused = refusedByPhone(e);
+            if (!refused) Reports.error(context, "audio capture not available", e, null);
             release();
             return false;
         }
