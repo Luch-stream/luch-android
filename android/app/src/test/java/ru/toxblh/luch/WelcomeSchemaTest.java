@@ -57,6 +57,8 @@ public class WelcomeSchemaTest {
                 .put("audio", Caps.soundFormats(new TreeSet<>(Arrays.asList("audio/opus", "audio/ac3",
                         "audio/mp4a-latm")), false))
                 .put("audio_red", true)
+                // hw.play as PlayCaps writes it, for a TV whose VP9 stops at 1080p with a software fallback
+                .put("play", PlayCaps.of(PlayCapsTest.slg(), new PlayCaps.Learned("fp")).toJson())
                 .put("display", display)
                 .put("device", DeviceState.snapshot(null));
         w.input = new JSONArray().put("keyboard").put("mouse").put("gamepad");

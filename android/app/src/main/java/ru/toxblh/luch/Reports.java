@@ -179,6 +179,10 @@ final class Reports {
                     .put("device", Build.MANUFACTURER + " " + Build.MODEL)
                     .put("hardware", Build.HARDWARE)
                     .put("signature", signature);
+            // What this TV plays and what the last playback really did (PROTOCOL.md 6): a decoder failure is read
+            // against them.
+            JSONObject play = PlayProbe.reportContext(context);
+            if (play != null) r.put("play", play);
             // The time leads the name: file times are only to the second on older Android, the name keeps the order.
             write(new File(dir(context), String.format(java.util.Locale.ROOT, "%013d-%s.json",
                     System.currentTimeMillis(), id)), r);

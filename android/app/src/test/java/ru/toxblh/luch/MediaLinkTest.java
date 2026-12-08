@@ -89,6 +89,28 @@ public class MediaLinkTest {
     }
 
     @Test
+    public void dolbyVisionByTheCriteria() throws Exception {
+        // The criteria (hw.play) list no Dolby Vision; a TV with its decoder plays every profile, one without plays a
+        // profile with a base layer as that layer (HEVC here, by HEVC's own criteria), and the rest is beyond it.
+        PlayCaps noDv = PlayCaps.of(PlayCapsTest.slg(), new PlayCaps.Learned("fp"));
+        PlayCaps dv = PlayCaps.of(PlayCapsTest.slg(), new PlayCaps.Learned("fp"), true);
+        JSONArray p8 = new JSONArray().put(src("p8", "video/mp4", 3840, 2160, "dvh1.08.04"));
+        assertEquals("p8", MediaLink.choices(p8, noDv, 3840, 2160).get(0).optString("url"));
+        assertEquals("p8", MediaLink.choices(p8, dv, 3840, 2160).get(0).optString("url"));
+        JSONArray p5 = new JSONArray().put(src("p5", "video/mp4", 3840, 2160, "dvhe.05.06"));
+        assertTrue(MediaLink.choices(p5, noDv, 3840, 2160).isEmpty());
+        assertEquals("video/dolby-vision", MediaLink.refusal(p5, noDv, 3840, 2160).getString("codec"));
+        assertEquals("p5", MediaLink.choices(p5, dv, 3840, 2160).get(0).optString("url"));
+        // Profile 10's base layer is AV1, which this TV does not decode.
+        JSONArray p10 = new JSONArray().put(src("p10", "video/mp4", 1920, 1080, "dav1.10.06"));
+        assertTrue(MediaLink.choices(p10, noDv, 3840, 2160).isEmpty());
+        // A base layer beyond its decoder is beyond it: AVC stops at 30 fps at 2160p here.
+        JSONArray p9 = new JSONArray().put(new JSONObject(src("p9", "video/mp4", 3840, 2160, "dva1.09.04").toString())
+                .put("fps", 60));
+        assertTrue(MediaLink.choices(p9, noDv, 3840, 2160).isEmpty());
+    }
+
+    @Test
     public void dolbyVisionPlaysOnItsDecoderOrItsBaseLayer() throws Exception {
         List<String> withDv = Arrays.asList("video/avc", "video/hevc", "video/dolby-vision");
         // A TV with a Dolby Vision decoder takes every profile (the Horizon 20 Pro played dvh1.08.04 as Dolby Vision).
@@ -205,5 +227,48 @@ public class MediaLinkTest {
         t = MediaLink.played(t, 8_000, 20_000, false); // paused or waiting for data: not counted
         assertEquals(7_000, t);
         assertEquals(9_500, MediaLink.played(t, 20_000, 22_500, true));
+    }
+
+    @Test
+    public void theCriteriaPickASizeTheDecodersCanPlay() throws Exception {
+        // SLG-W09 (LUCH-2S): VP9 in hardware to 1080p, Android's software VP9 to 2048x2048.
+        PlayCaps tv = PlayCaps.of(PlayCapsTest.slg(), new PlayCaps.Learned("fp"));
+        JSONArray s = new JSONArray()
+                .put(src("vp9-4k", "video/webm", 3840, 2160, "vp9"))
+                .put(src("vp9-1080", "video/webm", 1920, 1080, "vp09.00.40.08"));
+        List<JSONObject> c = MediaLink.choices(s, tv, 3840, 2160);
+        assertEquals(1, c.size());
+        assertEquals("vp9-1080", c.get(0).optString("url"));
+        assertNull(MediaLink.refusal(s, tv, 3840, 2160));
+
+        JSONArray only4k = new JSONArray().put(src("vp9-4k", "video/webm", 3840, 2160, "vp9"));
+        assertTrue(MediaLink.choices(only4k, tv, 3840, 2160).isEmpty());
+        JSONObject why = MediaLink.refusal(only4k, tv, 3840, 2160);
+        assertEquals("this TV cannot decode VP9 2160p", why.getString("detail"));
+        assertEquals("video/x-vnd.on2.vp9", why.getString("codec"));
+        assertEquals(3840, why.getInt("w"));
+        assertEquals(2160, why.getInt("h"));
+
+        // A source that says neither codec nor size is the player's to find out.
+        JSONArray bare = new JSONArray().put(new JSONObject().put("url", "x").put("mime", "video/webm"));
+        assertEquals("x", MediaLink.choices(bare, tv, 3840, 2160).get(0).optString("url"));
+        // The source's own rate counts: VP9 1080p at 120 is beyond the hardware's 60.
+        JSONArray fast = new JSONArray().put(src("vp9-120", "video/webm", 1920, 1080, "vp9").put("fps", 120));
+        assertTrue(MediaLink.choices(fast, tv, 3840, 2160).isEmpty());
+    }
+
+    @Test
+    public void aSizeThatDroppedFramesHereComesAfterOnesThatDoNot() throws Exception {
+        List<PlayCaps.Decoder> d = java.util.Collections.singletonList(
+                new PlayCapsTest.Fake("hw.hevc", "video/hevc", true, 3840, 2160, 60));
+        PlayCaps.Learned l = new PlayCaps.Learned("fp");
+        l.learn("video/hevc", "hw.hevc", 3840, 2160, 30, PlayFacts.Outcome.DROPS);
+        PlayCaps tv = PlayCaps.of(d, l);
+        JSONArray s = new JSONArray()
+                .put(src("4k", "video/mp4", 3840, 2160, "hevc"))
+                .put(src("1080", "video/mp4", 1920, 1080, "hevc"));
+        List<JSONObject> c = MediaLink.choices(s, tv, 3840, 2160);
+        assertEquals("1080", c.get(0).optString("url"));
+        assertEquals("4k", c.get(1).optString("url"));   // still in the quality menu
     }
 }

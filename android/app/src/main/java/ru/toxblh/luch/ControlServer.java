@@ -1123,7 +1123,17 @@ final class ControlServer {
         } catch (MediaLink.BadLink e) {
             send(out, new JSONObject().put("t", "error").put("code", "bad_link").put("for", "media")
                     .put("detail", e.getMessage()));
-        } catch (MediaCast.NoSource | RuntimeException e) {
+        } catch (MediaCast.NoSource e) {
+            // The TV's decoders cannot play any of it: said so (PROTOCOL.md 4b, "why"), not reported as a failure.
+            JSONObject err = new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
+                    .put("detail", String.valueOf(e.getMessage()));
+            if (e.cannotDecode != null) {
+                JSONObject format = new JSONObject(e.cannotDecode.toString());
+                format.remove("detail");
+                err.put("why", "cannot_decode").put("format", format);
+            }
+            send(out, err);
+        } catch (RuntimeException e) {
             send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
                     .put("detail", String.valueOf(e.getMessage())));
         }

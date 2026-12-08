@@ -37,6 +37,13 @@ sides together.
     names and passphrases, the group's lifetime, who is asked; plain Java with a JVM test).
   - `DeviceState`: battery, cable, heat for `hw.device` and `stats`; its `Tell` says when `{"t":"device"}` goes to the
     connected senders (PROTOCOL.md 4e; the schema of that message is `protocol/schema/device.json`).
+  - What cast media plays here (PROTOCOL.md 5, `hw.play`): `PlayCaps` (per codec the largest size at each rate,
+    from performance points, measured rates or declared limits, hardware first and software as the fallback;
+    `Learned` takes back a size and rate that dropped frames, per firmware), `PlayFacts` (what a playback really did:
+    decoder, format, init time, frames dropped; when that lowers or raises the criteria), both plain Java with JVM
+    tests; `PlayProbe` reads MediaCodecList into them, keeps what was learned and counts formats beyond the decoders
+    (a metric, never a report); `CappedVideoRenderer` holds the player's tracks to the criteria. `MediaLink.choices`
+    picks a source by them; a format beyond the decoders is `"why":"cannot_decode"` to the sender (4b).
   - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome, which `Welcome` builds from
     plain values. What it sends must validate against `protocol/schema` (`WelcomeSchemaTest`, protocol/README.md):
     a new field goes into the schema with the code. `Av1`: AV1

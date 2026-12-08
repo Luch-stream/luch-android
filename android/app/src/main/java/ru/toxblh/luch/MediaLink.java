@@ -206,11 +206,19 @@ final class MediaLink {
         String key = dot > 0 ? c.substring(0, dot) : c;
         String mime = CODECS.get(key);
         if (mime == null || decoders.contains(mime)) return true; // an unknown name is left for the player to try
-        if (!DOLBY_VISION.equals(mime) || dot < 0) return false;
+        if (!DOLBY_VISION.equals(mime)) return false;
         // No Dolby Vision decoder: a profile with a base layer of its own plays as that ("dvh1.08.04": HEVC).
-        int end = c.indexOf('.', dot + 1);
-        String base = DV_BASE.get(c.substring(dot + 1, end > 0 ? end : c.length()));
+        String base = dolbyVisionBase(c);
         return base != null && decoders.contains(base);
+    }
+
+    /** The base layer of a Dolby Vision codec name ("dvh1.08.04": video/hevc); null when its profile has none. */
+    static String dolbyVisionBase(String codec) {
+        String c = codec.toLowerCase(Locale.ROOT).trim();
+        int dot = c.indexOf('.');
+        if (dot < 0) return null;
+        int end = c.indexOf('.', dot + 1);
+        return DV_BASE.get(c.substring(dot + 1, end > 0 ? end : c.length()));
     }
 
     /** The allowed headers of a {@code media} message, in the case Android passes on. */
@@ -259,5 +267,96 @@ final class MediaLink {
             return androidx.media3.common.MimeTypes.APPLICATION_TTML;
         }
         return androidx.media3.common.MimeTypes.TEXT_VTT;
+    }
+
+    /**
+     * Every source this receiver may play by its criteria ({@link PlayCaps}, PROTOCOL.md 5 {@code hw.play}): a type
+     * it plays, no bigger than the screen, a codec, size and rate ({@code fps}, when the source gives one) some
+     * decoder here plays. Those a hardware decoder plays first, then software, then those that dropped frames here
+     * before; within each the biggest first, one per height. A source whose codec or size is not given is the
+     * player's to find out and counts as playable. The first is the pick.
+     */
+    static List<JSONObject> choices(JSONArray src, PlayCaps caps, int maxW, int maxH) {
+        List<JSONObject> out = new ArrayList<>();
+        Map<JSONObject, Integer> rank = new HashMap<>();
+        for (int i = 0; src != null && i < src.length(); i++) {
+            JSONObject s = src.optJSONObject(i);
+            if (s == null || s.optString("url").isEmpty()) continue;
+            String mime = s.optString("mime");
+            if (!mime.isEmpty() && !playable(mime)) continue;
+            int w = s.optInt("w"), h = s.optInt("h");
+            if (maxW > 0 && maxH > 0 && w > 0 && h > 0
+                    && (Math.max(w, h) > Math.max(maxW, maxH) || Math.min(w, h) > Math.min(maxW, maxH))) {
+                continue;
+            }
+            PlayCaps.Level level = level(s, caps);
+            if (level == PlayCaps.Level.NO) continue;
+            rank.put(s, level.rank);
+            out.add(s);
+        }
+        Collections.sort(out, (x, y) -> {
+            int r = Integer.compare(rank.get(x), rank.get(y));
+            return r != 0 ? r : Long.compare(area(y), area(x));
+        });
+        java.util.Set<Integer> sizes = new java.util.HashSet<>();
+        List<JSONObject> one = new ArrayList<>();
+        for (JSONObject s : out) {
+            int h = Math.min(s.optInt("w"), s.optInt("h"));
+            if (h > 0 && !sizes.add(h)) continue;
+            one.add(s);
+        }
+        return one;
+    }
+
+    /** How a source fits the criteria; UNKNOWN when it names no codec the criteria cover. */
+    private static PlayCaps.Level level(JSONObject s, PlayCaps caps) {
+        String codec = s.optString("codec");
+        String mime = codecMime(codec);
+        if (mime == null) return PlayCaps.Level.UNKNOWN;
+        if (DOLBY_VISION.equals(mime)) {
+            // Its decoder plays every profile; without one, a profile with a base layer plays as that (decodes()).
+            if (caps.dolbyVision) return PlayCaps.Level.HARDWARE;
+            mime = dolbyVisionBase(codec);
+            if (mime == null) return PlayCaps.Level.NO;
+        }
+        return caps.fit(mime, s.optInt("w"), s.optInt("h"), s.optDouble("fps", 0)).level;
+    }
+
+    /** A page's codec name ("vp9", "avc1.640028", "video/hevc") as a MIME type; null when unknown or not given. */
+    static String codecMime(String codec) {
+        String c = codec == null ? "" : codec.toLowerCase(Locale.ROOT).trim();
+        if (c.isEmpty()) return null;
+        if (c.contains("/")) return c;
+        int dot = c.indexOf('.');
+        return CODECS.get(dot > 0 ? c.substring(0, dot) : c);
+    }
+
+    /**
+     * Why nothing in {@code src} could be played, when it is the TV's decoders: the biggest source they cannot
+     * decode, as {"detail":"this TV cannot decode VP9 2160p","codec":..,"w":..,"h":..}. Null when something plays
+     * or it is for another reason (no type it plays, all bigger than the screen).
+     */
+    static JSONObject refusal(JSONArray src, PlayCaps caps, int maxW, int maxH) {
+        if (!choices(src, caps, maxW, maxH).isEmpty()) return null;
+        JSONObject worst = null;
+        for (int i = 0; src != null && i < src.length(); i++) {
+            JSONObject s = src.optJSONObject(i);
+            if (s == null || s.optString("url").isEmpty()) continue;
+            if (level(s, caps) != PlayCaps.Level.NO) continue;
+            if (worst == null || area(s) > area(worst)) worst = s;
+        }
+        if (worst == null) return null;
+        try {
+            String mime = codecMime(worst.optString("codec"));
+            int w = worst.optInt("w"), h = worst.optInt("h");
+            double fps = worst.optDouble("fps", 0);
+            JSONObject o = new JSONObject().put("detail", PlayCaps.cannotDecodeDetail(mime, w, h, fps))
+                    .put("codec", mime);
+            if (w > 0) o.put("w", w).put("h", h);
+            if (fps > 0) o.put("fps", fps);
+            return o;
+        } catch (org.json.JSONException e) {
+            return null;
+        }
     }
 }

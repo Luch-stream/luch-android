@@ -578,15 +578,18 @@ do: the picture does not depend on the sender's screen. The receiver lists `"med
 
 ```
 sender   → {"t":"media","via":"direct"|"sender",
-            "src":[{"url":"...","mime":"video/mp4"|"application/vnd.apple.mpegurl"|...,"w":3840,"h":2160,"codec":"hevc"}],
+            "src":[{"url":"...","mime":"video/mp4"|"application/vnd.apple.mpegurl"|...,"w":3840,"h":2160,"codec":"hevc",
+                    "fps":30}],
             "headers":{"Referer":"...","User-Agent":"...","Cookie":"..."},
             "title":"...","poster":"<url>","start":12.5,"rate":1.0,"paused":false,
             "subs":[{"id":"s1","url":"...","mime":"text/vtt"|"application/x-subrip","lang":"en","label":"English"}]}
-receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link"|"screen_not_shown","for":"media","detail":"..."}
+receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link"|"screen_not_shown","for":"media","detail":"...",
+                                              "why":"cannot_decode","format":{"codec":"video/x-vnd.on2.vp9","w":3840,"h":2160}}
 receiver → {"t":"media_state","state":"loading"|"playing"|"paused"|"ended"|"error","pos":12.5,"dur":3600.0,
             "rate":1.0,"live":false,"w":3840,"h":2160,"by":"receiver"|"sender",
             "tracks":{"audio":[{"id":"a0","lang":"en","label":"..."}],"sub":[{"id":"s1","lang":"en","label":"English"}]},
-            "sel":{"audio":"a0","sub":null},"detail":"<on error>"}
+            "sel":{"audio":"a0","sub":null},"detail":"<on error>",
+            "why":"cannot_decode","format":{"codec":"video/x-vnd.on2.vp9","w":3840,"h":2160,"fps":30}}   on that error
 sender   → {"t":"media_cmd","do":"play"|"pause"|"toggle"|"seek"|"skip"|"rate"|"audio"|"sub"|"state",
             "pos":<s, seek>,"by":<s, skip, may be negative>,"rate":<rate>,"id":<track id, audio/sub; null = subtitles off>}
 either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back"|"ended"|"screen_not_shown" when it ends by itself
@@ -596,9 +599,19 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   `application/dash+xml` there (and Smooth Streaming `application/vnd.ms-sstr+xml`). A sender casts a DASH manifest
   only to a receiver that lists it; older receivers (MediaPlayer) do not. `src` lists the same content in one or
   more forms (the `<source>`s of a page, or the variants a
-  site offers); the receiver plays the best one it can: a MIME type it can play, a codec it can decode (`decoders`),
-  no bigger than its `max`, then the biggest. An HLS or DASH playlist is one `src`: the receiver picks its variant
-  itself, up to its own screen, which is what makes a 4K video play in 4K from a sender with a 1080p screen.
+  site offers); the receiver plays the best one it can: a MIME type it can play, no bigger than its screen, a codec,
+  size and rate (`fps`, optional) its decoders play by `hw.play` (section 5): those a hardware decoder plays first,
+  then those only a software one does, then those that dropped frames here before (`lowered`); within each the
+  biggest. A source that gives no codec or no size is the player's to find out. An HLS or DASH playlist is one
+  `src`: the receiver picks its variant itself by the same criteria, up to its own screen, which is what makes a 4K
+  video play in 4K from a sender with a 1080p screen, and a 1080p variant on a TV whose decoders stop there.
+- **What the TV cannot decode.** When every source is beyond its decoders (by the sizes the sender gave), the
+  receiver refuses with `media_failed` and `"why":"cannot_decode"`, the biggest such source in `format`, and a
+  `detail` for people: `this TV cannot decode VP9 2160p`. When the player finds it out itself (a file that did not
+  say, or a decoder that would not start for a format beyond what it declares), `media_state` goes to `error` with
+  the same `why`, `format` and `detail`. This is the TV's limit, not a failure: a sender shows the `detail` as it is
+  (and may offer a smaller source or mirroring), and does not file it as a crash. An older receiver sends neither
+  `why` nor `format`.
 - **Who fetches.** `via:"direct"`: the receiver fetches from the internet itself (the sender may be switched off
   meanwhile). It must refuse links to loopback, link-local and private addresses other than the sender's own (a
   sender must not make the TV reach into its network), with `bad_link`. `headers` (only `Referer`, `User-Agent`,
@@ -1231,6 +1244,33 @@ the card or used for discovery.
   `current`: 4K at scale 1 would make its text tiny. `type` is not read: a phone whose person lowered its
   resolution draws below its panel too, and its decoder's flags still have to vouch for the size.
 
+- `hw.play`: what cast media (4b) plays here, the criteria a sender picks a source by. Read once from the decoders,
+  hardware ones first, and taken back where a playback here dropped too many frames:
+
+  ```
+  "play":{"v":1,"video":{
+    "video/x-vnd.on2.vp9":{"decoder":"OMX.hisi.video.decoder.vp9","hw":true,"max":"1920x1080","max_fps":60,
+                           "fps":{"2160":0,"1440":0,"1080":60,"720":60,"480":60},"by":"declared",
+                           "profiles":["0"],"10bit":false,"hdr":[],
+                           "fallback":{"decoder":"c2.android.vp9.decoder","hw":false,"max":"1920x1080","max_fps":60,
+                                       "fps":{"2160":0,"1440":0,"1080":60,"720":60,"480":60}}},
+    "video/hevc":{...,"lowered":{"2160":60}}, ...}}
+  ```
+
+  Per MIME type of `video/avc`, `video/hevc`, `video/x-vnd.on2.vp9`, `video/av01`, `video/x-vnd.on2.vp8` that has a
+  decoder at all (one missing: no decoder for it). `fps`: per size by its short side (3840x2160, 2560x1440,
+  1920x1080, 1280x720, 854x480), the highest of 60, 50, 30, 25, 24 the decoder plays it at, 0 for none; `max` and
+  `max_fps` are the largest size it plays and its rate. `by` says where that rate came from: `points` (the
+  decoder's performance points, Android 10+), `measured` (its measured rates for the size), or `declared` (its
+  size and rate limits, which are often more than it can do). `decoder`, `hw`: the hardware decoder that does the
+  most (a software one when there is none); `fallback`: the best software decoder when the first is hardware (the
+  player tries it when the hardware one cannot). `profiles` (`baseline`, `main`, `high`, `high10` for H.264;
+  `main`, `main10` for HEVC and AV1; `0`..`3` for VP9), `10bit` and `hdr` (`hdr10`, `hdr10plus`: the HDR profiles
+  the decoder takes; the picture is HDR only where `display.hdr` lists it too) are the first decoder's. `lowered`:
+  sizes whose rate a playback here took back (it dropped a tenth of its frames), with the rate declared before;
+  a minute played smoothly at or above it gives it back. A rate not given is taken as 30. A sender with several
+  sources sends the ones that fit, or all of them with their `codec`, `w`, `h` and `fps` and lets the receiver pick.
+
 - `bench`: measured, and left out until done (receivers before 0.7 sent `null`: read it as left out). Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`), with
   `res` (the size measured at) and on Android `key` (the firmware and app version it holds for): decode
   latency at 1920x1080, 60 fps, low-latency configuration, queueInputBuffer → output. `prefer`: the MIME type to
@@ -1302,9 +1342,21 @@ receiver → {"t":"reports","items":[{
               "details":{"codec":"video/hevc","width":1920,"height":1080,"fps":60,"decoder":"..","audio":true,
                          "frames_in":N,"rendered":N,"lost":N},
               "app":"0.2", "android":"14", "sdk":34, "device":"<manufacturer> <model>", "hardware":"<board>",
-              "signature":"<what tells two failures apart>"}]}
+              "signature":"<what tells two failures apart>",
+              "play":{"criteria":"H.264 2160p30 hw; HEVC 2160p60 hw 10bit hdr10; VP9 1080p60 hw, 1080p60 sw; ...",
+                      "hw_play":{...hw.play...},
+                      "last":{"decoder":"..","hw":true,"codec":"video/hevc","size":"3840x2160","fps":30,
+                              "init_ms":45,"rendered":N,"dropped":N,"drop_pct":0.4,"played_s":N,
+                              "outcome":"none"|"drops"|"smooth"},
+                      "cannot_decode":{"VP9 2160p":2}}}]}
 sender   → {"t":"reports_taken","ids":["<uuid>",...]}
 ```
+
+`play` (optional, once the receiver has read its decoders): its criteria (`hw.play`, section 5, and as one line),
+the last cast media playback as it really went (`last`: the decoder the player took, the format, how long the
+decoder took to start, frames shown and dropped while playing, and whether that lowered or raised the criteria),
+and how often each format was beyond the decoders (`cannot_decode`). A format beyond the decoders (4b,
+`"why":"cannot_decode"`) is not a report: the receiver only counts it.
 
 A report holds no logs, no addresses (IPv4 and IPv6 in messages and stack traces become `<ip>`), no device name
 given by the person and no sender names. The sender decides what to do with it: luchd shows it to its user and offers

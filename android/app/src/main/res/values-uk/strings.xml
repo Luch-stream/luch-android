@@ -107,6 +107,7 @@
     <string name="now_playing_sound">Звук із комп’ютера</string>
     <string name="media_loading">Завантаження…</string>
     <string name="media_failed">Не вдалося відтворити це відео</string>
+    <string name="media_cannot_decode">Цей телевізор не може відтворити відео %1$s</string>
     <string name="media_paused">На паузі</string>
     <string name="media_previous">Попередній</string>
     <string name="media_play_pause">Відтворити або призупинити</string>

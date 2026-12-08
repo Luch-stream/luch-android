@@ -134,4 +134,43 @@ public class AutoReportsTest {
         JSONArray plain = AutoReports.exceptions("java.net.SocketTimeoutException: failed to connect\n\tat java.net.Socket.connect(Socket.java:646)\n");
         assertEquals("SocketTimeoutException", plain.getJSONObject(0).getString("type"));
     }
+
+    @Test
+    public void aMetricIsAnInfoEventGroupedByItsNameNotAnError() throws Exception {
+        JSONObject e = AutoReports.metricEvent("cannot_decode", "video/x-vnd.on2.vp9|2160p", "cannot decode: VP9 2160p",
+                new JSONObject().put("codec", "video/x-vnd.on2.vp9").put("size", "2160p"),
+                new JSONObject().put("play", new JSONObject().put("v", 1)),
+                "0123456789abcdef0123456789abcdef", NOW, "0.6.3", "ru.toxblh.luch", "github",
+                "HUAWEI", "SLG-W09", "KirinT92C", "12", 31);
+        assertEquals("info", e.getString("level"));
+        assertEquals("luch.metric", e.getString("logger"));
+        assertEquals("metric|cannot_decode|video/x-vnd.on2.vp9|2160p", e.getJSONArray("fingerprint").getString(0));
+        assertEquals("metric", e.getJSONObject("tags").getString("kind"));
+        assertEquals("2160p", e.getJSONObject("tags").getString("size"));
+        assertEquals("SLG-W09", e.getJSONObject("contexts").getJSONObject("device").getString("model"));
+        assertEquals("luch-android@0.6.3", e.getString("release"));
+        assertEquals("cannot decode: VP9 2160p", e.getJSONObject("message").getString("formatted"));
+        assertFalse(e.has("exception"));
+        assertEquals(1, e.getJSONObject("extra").getJSONObject("play").getInt("v"));
+    }
+
+    @Test
+    public void aReportCarriesWhatTheTvPlaysAndWhatTheLastPlaybackDid() throws Exception {
+        JSONObject play = new JSONObject().put("criteria", "VP9 1080p60 hw")
+                .put("last", new JSONObject().put("decoder", "c2.android.vp9.decoder").put("dropped", 180));
+        JSONObject e = AutoReports.event(report("error", "media: ERROR_CODE_DECODING_FAILED", "").put("play", play),
+                "0123456789abcdef0123456789abcdef", NOW, "0.6.3", "ru.toxblh.luch", "github");
+        assertEquals("VP9 1080p60 hw", e.getJSONObject("extra").getJSONObject("play").getString("criteria"));
+        assertEquals(180, e.getJSONObject("extra").getJSONObject("play").getJSONObject("last").getInt("dropped"));
+        assertFalse(AutoReports.event(report("error", "x", ""), "0123456789abcdef0123456789abcdef", NOW, "0.6.3",
+                "ru.toxblh.luch", "github").getJSONObject("extra").has("play"));
+    }
+
+    @Test
+    public void theSameMetricGoesAtMostOnceADay() {
+        long day = 24L * 3600 * 1000;
+        assertTrue(AutoReports.metricDue(0, NOW.getTime()));
+        assertFalse(AutoReports.metricDue(NOW.getTime() - day + 1000, NOW.getTime()));
+        assertTrue(AutoReports.metricDue(NOW.getTime() - day, NOW.getTime()));
+    }
 }

@@ -107,6 +107,7 @@
     <string name="now_playing_sound">Звук с компьютера</string>
     <string name="media_loading">Загрузка…</string>
     <string name="media_failed">Не удалось воспроизвести видео</string>
+    <string name="media_cannot_decode">Этот телевизор не может воспроизвести видео %1$s</string>
     <string name="media_paused">Пауза</string>
     <string name="media_previous">Назад</string>
     <string name="media_play_pause">Воспроизвести или пауза</string>
