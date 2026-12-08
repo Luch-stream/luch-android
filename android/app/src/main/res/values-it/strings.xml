@@ -204,7 +204,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_notification">In trasmissione su “%s”</string>
     <string name="cast_connecting">Connessione a “%s”…</string>
     <string name="cast_allow">Consentilo su “%s”</string>
-    <string name="cast_no_sound">Lo schermo va senza audio: questo telefono non cede il suo audio alle app.</string>
+    <string name="cast_no_sound">Lo schermo viene mostrato senza audio: questo dispositivo non cede il suo audio alle app.</string>
     <string name="cast_code">Digita il codice mostrato su “%s”</string>
     <string name="cast_photo_of">Foto %1$d di %2$d</string>
     <string name="cast_page_of">Pagina %1$d di %2$d</string>

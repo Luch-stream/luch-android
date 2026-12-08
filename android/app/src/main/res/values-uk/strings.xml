@@ -199,7 +199,7 @@
     <string name="cast_notification">Показ на «%s»</string>
     <string name="cast_connecting">Підключаюся до «%s»…</string>
     <string name="cast_allow">Дозвольте підключення на «%s»</string>
-    <string name="cast_no_sound">Екран іде без звуку: цей телефон не віддає свій звук застосункам.</string>
+    <string name="cast_no_sound">Екран показується без звуку: цей пристрій не віддає свій звук застосункам.</string>
     <string name="cast_code">Введіть код, показаний на «%s»</string>
     <string name="cast_photo_of">Фото %1$d з %2$d</string>
     <string name="cast_page_of">Сторінка %1$d з %2$d</string>

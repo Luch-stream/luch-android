@@ -81,12 +81,14 @@ final class AudioFeed {
     }
 
     /**
-     * The system refused the capture itself: AudioRecord.Builder.build throws UnsupportedOperationException when the
-     * phone gives no app its sound ("could not register audio policy", LUCH-3O). The screen goes on without sound;
-     * the person is told, and it is no fault of Luch's to report.
+     * The system refused the capture itself: AudioRecord.Builder.build throws UnsupportedOperationException ("could
+     * not register audio policy") when the device gives no app its sound (LUCH-3O, Xiaomi on Android 16). The screen
+     * goes on without sound; the person is told, and it is no fault of Luch's to report.
      */
     static boolean refusedByPhone(Exception e) {
-        return e instanceof UnsupportedOperationException;
+        // Only the audio policy: the same exception also wraps a format or buffer of ours the system does not take.
+        return e instanceof UnsupportedOperationException && e.getMessage() != null
+                && e.getMessage().toLowerCase(java.util.Locale.ROOT).contains("audio policy");
     }
 
     /** Set by {@link #start} when {@link #refusedByPhone} the capture. */

@@ -16,7 +16,13 @@ public class AudioRefusedTest {
     @Test
     public void theSystemRefusingTheCaptureIsThePhones() {
         assertTrue(AudioFeed.refusedByPhone(new UnsupportedOperationException("Error: could not register audio policy")));
-        assertTrue(AudioFeed.refusedByPhone(new UnsupportedOperationException("Cannot create AudioRecord")));
+    }
+
+    @Test
+    public void anUnsupportedOperationOfOurOwnIsStillReported() {
+        // The same exception also wraps a format or buffer of ours the system does not take.
+        assertFalse(AudioFeed.refusedByPhone(new UnsupportedOperationException("Cannot create AudioRecord")));
+        assertFalse(AudioFeed.refusedByPhone(new UnsupportedOperationException()));
     }
 
     @Test
