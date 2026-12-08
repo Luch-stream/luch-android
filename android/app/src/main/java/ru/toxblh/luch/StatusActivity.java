@@ -204,6 +204,7 @@ public class StatusActivity extends Activity {
         Ui.theme(this, false);
         inFront = true;
         Luch.addListener(listener);
+        TvLevels.onChange(id -> runOnUiThread(() -> showLevels(id)));
         // A phone whose receiver is off keeps no list of TVs: it looks for them while its home is in front.
         if (!tvMode && !Luch.enabled(this) && !browsing) {
             ReceiverBrowse.hold(this);
@@ -267,6 +268,7 @@ public class StatusActivity extends Activity {
         }
         updateAnswer = null;
         Luch.removeListener(listener);
+        TvLevels.onChange(null);
         root.removeCallbacks(calm);
         for (android.animation.Animator a : pulses) a.pause();
         super.onPause();
@@ -1964,6 +1966,9 @@ public class StatusActivity extends Activity {
         List<Luch.Receiver> list = new ArrayList<>(Luch.receivers());
         if (demo) list = java.util.Arrays.asList(DEMO_TVS);
         list = ReceiverChoice.order(list, getSharedPreferences("luch", MODE_PRIVATE).getString("share_last", null));
+        // Each TV's volume and battery under its name: what is known now, each probe's answer as it comes (4e).
+        levelViews.clear();
+        if (!demo) TvLevels.ask(this, list);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(this, Ui.CARD, 28, 0));
@@ -1987,6 +1992,18 @@ public class StatusActivity extends Activity {
         content.addView(galleryRow(), Ui.below(this, 16));
     }
 
+    /** The TVs page's line of each TV's volume and battery, by receiver id; filled anew with the page. */
+    private final java.util.Map<String, TextView> levelViews = new java.util.HashMap<>();
+
+    /** A TV's levels as known now, hidden while nothing is. */
+    private void showLevels(String receiverId) {
+        TextView v = levelViews.get(receiverId);
+        if (v == null) return;
+        String text = TvLevels.text(receiverId);
+        v.setText(text);
+        v.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
     /** One TV: its name and address, its photos (the gallery, on it), its screen button, and the way to it. */
     private View tvRow(Luch.Receiver r, CastService.Now n) {
         boolean showing = n != null && r.id.equals(n.receiverId);
@@ -2002,6 +2019,10 @@ public class StatusActivity extends Activity {
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(nm);
         col.addView(Ui.text(this, showing ? getString(R.string.tv_showing) : r.address, 14, showing ? Ui.AMBER : Ui.MUTED, false));
+        TextView levels = Ui.text(this, "", 14, Ui.MUTED, false);
+        levelViews.put(r.id, levels);
+        col.addView(levels);
+        showLevels(r.id);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         ImageButton photos = new ImageButton(this);
         photos.setImageResource(R.drawable.ic_gallery);

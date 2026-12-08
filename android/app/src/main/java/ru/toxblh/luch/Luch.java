@@ -186,15 +186,26 @@ final class Luch {
 
     /** Hardware video decoders worth offering, as MIME types. */
     static List<String> decoders() {
+        return DECODERS.get();
+    }
+
+    /** Read from the codec list once: it does not change while the app runs, and every welcome says it. */
+    private static final Once<List<String>> DECODERS = new Once<>(() -> {
         List<String> out = new ArrayList<>();
         for (String mime : new String[]{"video/avc", "video/hevc", "video/av01", "video/x-vnd.on2.vp9"}) {
             if (hardwareDecoder(mime) != null) out.add(mime);
         }
-        return out;
-    }
+        return java.util.Collections.unmodifiableList(out);
+    });
 
     /** Largest frame the AVC decoder takes, "WxH". */
     static String maxSize() {
+        return MAX_SIZE.get();
+    }
+
+    private static final Once<String> MAX_SIZE = new Once<>(Luch::readMaxSize);
+
+    private static String readMaxSize() {
         MediaCodecInfo info = hardwareDecoder("video/avc");
         if (info == null) return "1920x1080";
         MediaCodecInfo.VideoCapabilities v = info.getCapabilitiesForType("video/avc").getVideoCapabilities();

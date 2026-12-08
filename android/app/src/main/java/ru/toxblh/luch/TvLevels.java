@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import android.content.Context;
+import android.os.Build;
+
+import org.json.JSONObject;
+
+import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * A TV's volume, and its battery when it has one, as the phone shows them under its name (PROTOCOL.md 4e): from the
+ * welcome of a short probe when the TVs page opens, and from what a show hears after it. The reading and the text are
+ * the same on every sender (luch-parity's spec/levels.json); the instance part is plain Java with a JVM test.
+ */
+final class TvLevels {
+    /** How long a TV has to answer the probe, connecting and answering together; one that does not keeps what was known. */
+    static final int ASK_MS = 1500;
+    /** A TV asked this recently, answered or not, is not asked again (PROTOCOL.md 4e, "Whom it asks"). */
+    static final long AGAIN_MS = 5_000;
+    /** A failed query keeps values younger than this, and clears older ones. */
+    static final long STALE_MS = 120_000;
+
+    private Integer volume;
+    private boolean muted;
+    private Integer battery;
+    private boolean charging;
+
+    /**
+     * The welcome's {@code volume} and {@code hw.device}. Each value is kept until a good one replaces it: a welcome
+     * without a volume, or with {@code "volume":null}, keeps the one known.
+     */
+    void welcome(JSONObject w) {
+        JSONObject v = w.optJSONObject("volume");
+        if (v != null) volume(v);
+        JSONObject hw = w.optJSONObject("hw");
+        JSONObject device = hw == null ? null : hw.optJSONObject("device");
+        if (device != null) device(device);
+    }
+
+    /** A line the TV sent: {@code volume}, {@code device} or {@code stats}; any other changes nothing. */
+    void heard(JSONObject m) {
+        switch (m.optString("t")) {
+            case "volume":
+                volume(m);
+                break;
+            case "device":
+            case "stats":
+                device(m);
+                break;
+            default:
+                break;
+        }
+    }
+
+    /** A Cast receiver's status: {@code volume.level} 0..1 and {@code volume.muted}, each kept when missing or bad. */
+    void cast(JSONObject status) {
+        JSONObject v = status.optJSONObject("volume");
+        if (v == null) return;
+        Double level = number(v.opt("level"));
+        if (level != null) volume = percent(level * 100);
+        Boolean m = bool(v.opt("muted"));
+        if (m != null) muted = m;
+    }
+
+    /** A DLNA renderer's GetVolume and GetMute answers, as their text; one missing or unreadable keeps its value. */
+    void dlna(String currentVolume, String currentMute) {
+        Double level = null;
+        try {
+            if (currentVolume != null) level = Double.valueOf(currentVolume.trim());
+        } catch (NumberFormatException ignored) {
+        }
+        if (level != null && !level.isNaN() && !level.isInfinite()) volume = percent(level);
+        String m = currentMute == null ? "" : currentMute.trim();
+        if ("1".equals(m) || "true".equalsIgnoreCase(m)) muted = true;
+        else if ("0".equals(m) || "false".equalsIgnoreCase(m)) muted = false;
+    }
+
+    /** A query of this TV failed {@code heardAgoMs} after its values were last heard: old ones are cleared. */
+    void probeFailed(long heardAgoMs) {
+        if (heardAgoMs < STALE_MS) return;
+        volume = null;
+        muted = false;
+        battery = null;
+        charging = false;
+    }
+
+    /** "🔊 35% · 🔋 80%" as this system shows it: 🪫 only from Android 13, which has it. */
+    String text() {
+        return text(Build.VERSION.SDK_INT >= 33);
+    }
+
+    /**
+     * "🔊 35% · 🔋 80%", the same on every sender; empty when nothing is known. {@code lowGlyph}: the system has 🪫
+     * (U+1FAAB, Emoji 14); without it a low battery reads "🔋 15% !". A full battery (100%) is not shown.
+     */
+    String text(boolean lowGlyph) {
+        StringBuilder sb = new StringBuilder();
+        if (volume != null) sb.append(muted ? "🔇 " : "🔊 ").append(volume).append('%');
+        if (battery != null && battery < 100) {
+            if (sb.length() > 0) sb.append(" · ");
+            boolean low = !charging && battery <= 20;
+            sb.append(charging ? "🔌 " : low && lowGlyph ? "🪫 " : "🔋 ").append(battery).append('%');
+            if (low && !lowGlyph) sb.append(" !");
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Whether a TV is asked now (PROTOCOL.md 4e, luch-parity's levels.json "ask"): it speaks the probe ({@code tls}:
+     * its last welcome carried tls_port or its TXT tls), this phone is not connected or sending to it, and it was not
+     * asked in the last 5 s ({@code askedAgoMs} null: never).
+     */
+    static boolean shouldAsk(boolean tls, boolean connected, Long askedAgoMs) {
+        return tls && !connected && (askedAgoMs == null || askedAgoMs >= AGAIN_MS);
+    }
+
+    private void volume(JSONObject v) {
+        Double level = number(v.opt("level"));
+        if (level != null) volume = percent(level);
+        Boolean m = bool(v.opt("muted"));
+        if (m != null) muted = m;
+    }
+
+    private void device(JSONObject d) {
+        Double b = number(d.opt("battery"));
+        if (b != null) battery = percent(b);
+        Boolean c = bool(d.opt("charging"));
+        if (c != null) charging = c;
+    }
+
+    private static Double number(Object o) {
+        if (!(o instanceof Number)) return null;
+        double d = ((Number) o).doubleValue();
+        return Double.isNaN(d) || Double.isInfinite(d) ? null : d;
+    }
+
+    private static Boolean bool(Object o) {
+        return o instanceof Boolean ? (Boolean) o : null;
+    }
+
+    /** A whole percent, halves up, held to 0..100. */
+    private static int percent(double d) {
+        return (int) Math.max(0, Math.min(100, Math.floor(d + 0.5)));
+    }
+
+    // ---- what the phone knows of each TV --------------------------------------------------------------------------
+
+    /** One TV as the phone knows it; read and changed only while holding {@link #KNOWN}. */
+    private static final class Tv {
+        final TvLevels levels = new TvLevels();
+        /** When its values were last heard, and when it was last asked (ms on {@link #clock()}); null: never. */
+        Long heardAt, askedAt;
+        /** Its last welcome carried tls_port: it speaks the probe. */
+        boolean tls;
+    }
+
+    /** Every TV's state; the probes' threads, the shows' readers and the screen all go through this lock. */
+    private static final Map<String, Tv> KNOWN = new HashMap<>();
+    private static final ExecutorService ASKS = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "luch-levels");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /** Told when a TV's levels changed, on the thread that heard it. */
+    interface Changed {
+        void changed(String receiverId);
+    }
+
+    private static volatile Changed changed;
+
+    static void onChange(Changed c) {
+        changed = c;
+    }
+
+    private static long clock() {
+        return System.nanoTime() / 1_000_000;
+    }
+
+    /** Held: {@link #KNOWN}. */
+    private static Tv tv(String receiverId) {
+        Tv t = KNOWN.get(receiverId);
+        if (t == null) KNOWN.put(receiverId, t = new Tv());   // computeIfAbsent is Android 7+
+        return t;
+    }
+
+    /** The text for a TV, empty when nothing is known of it. */
+    static String text(String receiverId) {
+        synchronized (KNOWN) {
+            Tv t = KNOWN.get(receiverId);
+            return t == null ? "" : t.levels.text();
+        }
+    }
+
+    /** A show to this TV heard a line: its volume, battery and stats keep the TVs page current. */
+    static void heard(String receiverId, JSONObject m) {
+        String type = m.optString("t");
+        if (!"volume".equals(type) && !"device".equals(type) && !"stats".equals(type)) return;
+        boolean differs;
+        synchronized (KNOWN) {
+            Tv t = tv(receiverId);
+            String before = t.levels.text();
+            t.levels.heard(m);
+            t.heardAt = clock();
+            differs = !before.equals(t.levels.text());
+        }
+        if (differs) tell(receiverId);
+    }
+
+    /** For tests: nothing known. */
+    static void forget() {
+        synchronized (KNOWN) {
+            KNOWN.clear();
+        }
+    }
+
+    /**
+     * Asks each TV for its welcome with a probe (PROTOCOL.md 1b, 4e), all at once, and never waits: each answer is told
+     * as it comes. Only those {@link #shouldAsk} lets through: not the one this phone shows on (its show keeps it
+     * current), not one older than 0.5 (it would take the probe for a sender and run its bench), not one asked in
+     * the last 5 s. A failed probe keeps young values and clears old ones.
+     */
+    static void ask(Context context, List<Luch.Receiver> tvs) {
+        String busy = busyWith();
+        List<Luch.Receiver> go = new java.util.ArrayList<>();
+        long now = clock();
+        synchronized (KNOWN) {
+            for (Luch.Receiver r : tvs) {
+                Tv t = tv(r.id);
+                Long ago = t.askedAt == null ? null : now - t.askedAt;
+                if (!shouldAsk(r.tlsPort > 0 || t.tls, r.id.equals(busy), ago)) continue;
+                t.askedAt = now;
+                go.add(r);
+            }
+        }
+        for (Luch.Receiver r : go) {
+            ASKS.execute(() -> {
+                JSONObject w = Link.probe(context, r, ASK_MS);
+                boolean ok = w != null && "welcome".equals(w.optString("t"));
+                boolean differs;
+                synchronized (KNOWN) {
+                    Tv t = tv(r.id);
+                    String before = t.levels.text();
+                    if (ok) {
+                        t.levels.welcome(w);
+                        t.heardAt = clock();
+                        t.tls = w.optInt("tls_port") > 0;
+                    } else {
+                        t.levels.probeFailed(t.heardAt == null ? Long.MAX_VALUE : clock() - t.heardAt);
+                    }
+                    differs = !before.equals(t.levels.text());
+                }
+                if (differs) tell(r.id);
+            });
+        }
+    }
+
+    /** The TV this phone shows its screen or a show on now, or null. */
+    private static String busyWith() {
+        Sender.Session s = Sender.current;
+        if (s != null && !s.ended) return s.to.id;
+        CastService.Now n = CastService.now();
+        return n == null ? null : n.receiverId;
+    }
+
+    private static void tell(String receiverId) {
+        Changed c = changed;
+        if (c != null) c.changed(receiverId);
+    }
+}

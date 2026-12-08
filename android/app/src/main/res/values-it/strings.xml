@@ -76,7 +76,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="codec_auto">Auto</string>
     <string name="sound_label">Invia l\'audio di questo dispositivo</string>
     <string name="sound_format">Formato audio</string>
-    <string name="watch_device_label">Controlla temperatura e batteria della TV</string>
+    <string name="watch_device_label">Controlla la temperatura della TV</string>
     <string name="state_sending">In trasmissione</string>
     <string name="action_stop_send">Interrompi la trasmissione</string>
     <string name="stat_sent">Inviati</string>

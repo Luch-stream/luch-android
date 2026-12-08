@@ -102,6 +102,7 @@ final class ControlServer {
         }
         running = true;
         watchVolume();
+        DeviceState.listen(ControlServer::broadcastDevice);
         Thread accept = new Thread(() -> acceptLoop(socket, false), "luch-accept");
         accept.setDaemon(true);
         accept.start();
@@ -265,7 +266,8 @@ final class ControlServer {
                         // either way, and used up by a real hello only (1e).
                         boolean probe = msg.optBoolean("probe");
                         String token = Card.Pairing.check(msg.optString("token", null), probe);
-                        if (probe) {
+                        Arrival how = arrival(msg, secure, ble != null, token != null);
+                        if (how == Arrival.PROBE) {
                             JSONObject w = welcome(secure).put("probe", true);
                             if (token != null) w.put("token", token);
                             send(out, w);
@@ -296,10 +298,10 @@ final class ControlServer {
                             Luch.connected(peer);
                             say(context.getString(R.string.toast_connected, peer.name));
                         };
-                        if (ble != null) {
+                        if (how == Arrival.BLE) {
                             // Only here to ask for "direct": not listed as connected, no bench, no reports.
                             allowed.set(true);
-                        } else if (secure) {
+                        } else if (how == Arrival.LET_IN && secure) {
                             letIn.run();
                             // Crash reports only to a paired sender: they say what this TV is and runs.
                             if (wants(msg, "reports")) {
@@ -308,7 +310,7 @@ final class ControlServer {
                                     send(out, new JSONObject().put("t", "reports").put("items", reports));
                                 }
                             }
-                        } else if (token != null) {
+                        } else if (how == Arrival.LET_IN) {
                             // The code from this TV's screen or speaker: someone in the room, as good as an Allow.
                             letIn.run();
                         } else {
@@ -339,7 +341,7 @@ final class ControlServer {
                     }
                     case "error":
                         // The sender's answer to something of ours; answering it would only bounce errors back.
-                        Log.i(LuchService.TAG, "sender says: " + msg);
+                        if (!unheardPush(msg)) Log.i(LuchService.TAG, "sender says: " + msg);
                         break;
                     case "input": {
                         // The grant for this sender's session (4i); another sender's has no say over it.
@@ -592,6 +594,37 @@ final class ControlServer {
             }
             if (peerId != null && allowed.get() && ble == null && !onlyReport) Luch.disconnected(peerId);
         }
+    }
+
+    /** What a hello does on this connection. */
+    enum Arrival {
+        /** Discovery or a sender's menu asking who is here (PROTOCOL.md 1b, 4e): the welcome, and nothing else. */
+        PROBE,
+        /** Over Bluetooth, only to ask for "direct" (4m): not listed, no bench, no reports. */
+        BLE,
+        /** Paired over TLS, or with the code from this TV's screen or speaker: listed, the toast, the bench. */
+        LET_IN,
+        /** An older sender on the plain port: the person decides on the TV. */
+        ASK,
+    }
+
+    /**
+     * How a hello comes in. A probe is answered whoever else is connected or showing: it shows no toast, joins no
+     * list, runs no bench and leaves another sender's session as it is (PROTOCOL.md 1b).
+     */
+    static Arrival arrival(JSONObject hello, boolean secure, boolean overBle, boolean token) {
+        if (hello.optBoolean("probe")) return Arrival.PROBE;
+        if (overBle) return Arrival.BLE;
+        return secure || token ? Arrival.LET_IN : Arrival.ASK;
+    }
+
+    /**
+     * A sender's {"t":"error"} about a line it does not know that this TV pushes by itself: an older sender answers
+     * every {@code device} (PROTOCOL.md 4e, on each percent of the battery) with "unknown", and a log line for each
+     * would fill the log. Nothing is lost: the line was only news.
+     */
+    static boolean unheardPush(JSONObject error) {
+        return "device".equals(error.optString("for"));
     }
 
     // ---- who may come in (PROTOCOL.md, section 3a) ----
@@ -964,6 +997,11 @@ final class ControlServer {
     }
 
     private Runnable volumeTell;
+
+    /** The battery's percent or cable changed: every connected sender shows it next to the TV (4e). */
+    static void broadcastDevice(JSONObject device) {
+        for (MirrorSession.Control c : SENDERS) c.send(device);
+    }
 
     /** A finished bench goes to every connected sender. */
     static void broadcastBench(JSONObject result) {

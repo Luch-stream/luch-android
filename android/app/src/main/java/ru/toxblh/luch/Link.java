@@ -426,16 +426,32 @@ final class Link implements Closeable {
 
     /** The receiver's TLS port from its welcome to a probe (PROTOCOL.md 1b): 0 for an older one, or none answering. */
     private static int probeTls(Context context, Luch.Receiver to) {
+        JSONObject w = probe(context, to, 3000);
+        return w != null && "welcome".equals(w.optString("t")) ? w.optInt("tls_port") : 0;
+    }
+
+    /**
+     * The receiver's answer to a probe hello on its plain port (PROTOCOL.md 1b): it shows nothing and keeps nothing.
+     * Null when it did not answer within {@code ms} in all, connecting and answering together (PROTOCOL.md 4e).
+     */
+    static JSONObject probe(Context context, Luch.Receiver to, int ms) {
+        long until = System.currentTimeMillis() + ms;
         try (Socket s = new Socket()) {
             InetSocketAddress at = new InetSocketAddress(to.address, to.port);
             LanRoute.bind(context, s, at.getAddress());
-            s.connect(at, 3000);
+            s.connect(at, ms);
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) return null;
             Link l = new Link(s, null, null);
             l.send(helloFrom(context).put("v", Luch.VERSION).put("probe", true));
-            JSONObject w = l.next(3000);
-            return "welcome".equals(w.optString("t")) ? w.optInt("tls_port") : 0;
-        } catch (IOException | JSONException e) {
-            return 0;
+            JSONObject w = l.next(left);
+            try {
+                l.send(new JSONObject().put("t", "bye"));
+            } catch (IOException ignored) {
+            }
+            return w;
+        } catch (IOException | JSONException | RuntimeException e) {
+            return null;
         }
     }
 }

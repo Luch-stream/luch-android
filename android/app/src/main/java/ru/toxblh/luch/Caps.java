@@ -68,6 +68,19 @@ final class Caps {
 
     /** Hardware video decoders: largest frame, what rates the big sizes run at, 10-bit and HDR profiles. */
     private static JSONObject video() throws JSONException {
+        return new JSONObject(VIDEO.get());   // a copy: the welcome's owner may change its own
+    }
+
+    /** The codec list read once (as text, so nobody changes the kept one): it does not change while the app runs. */
+    private static final Once<String> VIDEO = new Once<>(() -> {
+        try {
+            return readVideo().toString();
+        } catch (JSONException e) {
+            return "{}";
+        }
+    });
+
+    private static JSONObject readVideo() throws JSONException {
         JSONObject out = new JSONObject();
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder()) continue;
@@ -162,13 +175,17 @@ final class Caps {
 
     /** Audio formats there is any decoder for (opus, aac, ac3, eac3, ...). */
     private static Set<String> decoderTypes() {
+        return AUDIO_TYPES.get();
+    }
+
+    private static final Once<Set<String>> AUDIO_TYPES = new Once<>(() -> {
         Set<String> types = new TreeSet<>();
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder()) continue;
             for (String t : info.getSupportedTypes()) if (t.startsWith("audio/")) types.add(t);
         }
-        return types;
-    }
+        return java.util.Collections.unmodifiableSet(types);
+    });
 
     /**
      * hw.audio (PROTOCOL.md 5): the formats this receiver plays, best first. A session's sound first: Opus when there
@@ -229,10 +246,15 @@ final class Caps {
         d.getRealSize(size); // Already includes rotation, including on Android 5.
         // What the screen really shows: a TV may draw its menus at 1920x1080 and scale them up to a 3840x2160 panel,
         // where a video plane (our SurfaceView) still gets every pixel.
-        Display.Mode m = Build.VERSION.SDK_INT >= 23 ? d.getMode() : null;
-        return stands(out, size.x, size.y, d.getRefreshRate(), d.getRotation(),
-                m == null ? 0 : m.getPhysicalWidth(), m == null ? 0 : m.getPhysicalHeight(),
-                m == null ? 0f : m.getRefreshRate());
+        float[] mode = Build.VERSION.SDK_INT >= 23 ? mode(d) : new float[3];
+        return stands(out, size.x, size.y, d.getRefreshRate(), d.getRotation(), (int) mode[0], (int) mode[1], mode[2]);
+    }
+
+    /** The mode the screen really runs at: width, height, rate (Android 6+; Display.Mode is not there before). */
+    @android.annotation.TargetApi(23)
+    private static float[] mode(Display d) {
+        Display.Mode m = d.getMode();
+        return m == null ? new float[3] : new float[] {m.getPhysicalWidth(), m.getPhysicalHeight(), m.getRefreshRate()};
     }
 
     /** `stands` from plain numbers: `turns` quarter turns; a mode of 0x0 (Android 5, none known) gives no `output`. */

@@ -42,6 +42,15 @@ final class DeviceState {
     private static boolean sentInteractive = true;
     private static String sentThermal = "";
 
+    /** What senders were last told of the battery in {"t":"device"} (PROTOCOL.md 4e), and who tells them. */
+    private static final Tell TOLD = new Tell();
+    private static volatile Listener listener;
+
+    /** Hears each {"t":"device"} worth sending to the connected senders. */
+    interface Listener {
+        void changed(JSONObject message);
+    }
+
     private static BroadcastReceiver receiver;
     private static BatteryManager batteryManager;
     /** PowerManager.OnThermalStatusChangedListener on API 29+, kept as Object so older devices never resolve it. */
@@ -87,6 +96,11 @@ final class DeviceState {
             }
             if (Build.VERSION.SDK_INT >= 29) attachThermal(pm);
         }
+    }
+
+    /** Who hears the battery's changes from now on (the control server, which passes them to its senders). */
+    static void listen(Listener l) {
+        listener = l;
     }
 
     static void detach(Context context) {
@@ -154,10 +168,39 @@ final class DeviceState {
             } catch (RuntimeException ignored) {
             }
         }
+        JSONObject tell;
         synchronized (LOCK) {
             battery = batteryPercent(present, level, scale);
             chargeMah = present && microAmpHours > 0 ? microAmpHours / 1000 : -1;
             charging = plugged;
+            tell = TOLD.next(battery, charging);
+        }
+        Listener l = listener;
+        if (tell != null && l != null) l.changed(tell);
+    }
+
+    /**
+     * The battery a sender shows next to the TV (PROTOCOL.md 4e): {"t":"device","battery":N,"charging":B} when the
+     * percent or the cable changed since the last one, null for the battery broadcast's other news (voltage,
+     * temperature). Every percent counts here, unlike the hysteresis of {@code stats}: it is a number on a screen, not
+     * a reason to act. Plain logic for a JVM test.
+     */
+    static final class Tell {
+        private int battery = Integer.MIN_VALUE;
+        private boolean charging;
+
+        JSONObject next(int battery, boolean charging) {
+            if (battery == this.battery && charging == this.charging) return null;
+            this.battery = battery;
+            this.charging = charging;
+            JSONObject m = new JSONObject();
+            try {
+                m.put("t", "device");
+                if (battery >= 0) m.put("battery", battery);
+                m.put("charging", charging);
+            } catch (JSONException ignored) {
+            }
+            return m;
         }
     }
 
