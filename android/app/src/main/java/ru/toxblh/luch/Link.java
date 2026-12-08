@@ -410,16 +410,19 @@ final class Link implements Closeable {
 
     /**
      * The receiver's answer to a probe hello on its plain port (PROTOCOL.md 1b): it shows nothing and keeps nothing.
-     * Null when it did not answer within {@code ms}, to connect and to answer each.
+     * Null when it did not answer within {@code ms} in all, connecting and answering together (PROTOCOL.md 4e).
      */
     static JSONObject probe(Context context, Luch.Receiver to, int ms) {
+        long until = System.currentTimeMillis() + ms;
         try (Socket s = new Socket()) {
             InetSocketAddress at = new InetSocketAddress(to.address, to.port);
             LanRoute.bind(context, s, at.getAddress());
             s.connect(at, ms);
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) return null;
             Link l = new Link(s, null, null);
             l.send(helloFrom(context).put("v", Luch.VERSION).put("probe", true));
-            JSONObject w = l.next(ms);
+            JSONObject w = l.next(left);
             try {
                 l.send(new JSONObject().put("t", "bye"));
             } catch (IOException ignored) {
