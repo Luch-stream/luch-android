@@ -31,24 +31,31 @@ final class Luch {
         final String id;
         final String name;
         final String address;
+        /** Its ask port from the TXT "ask" (PROTOCOL.md 4n): where this TV may ask for its screen; 0 for none. */
+        final int askPort;
 
         Peer(String id, String name, String address) {
+            this(id, name, address, 0);
+        }
+
+        Peer(String id, String name, String address, int askPort) {
             this.id = id;
             this.name = name;
             this.address = address;
+            this.askPort = askPort;
         }
 
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof Peer)) return false;
             Peer p = (Peer) o;
-            return java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
+            return askPort == p.askPort && java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
                     && java.util.Objects.equals(address, p.address);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(id, name, address);
+            return java.util.Objects.hash(id, name, address, askPort);
         }
     }
 

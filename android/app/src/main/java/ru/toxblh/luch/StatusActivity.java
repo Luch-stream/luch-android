@@ -2,6 +2,7 @@
 package ru.toxblh.luch;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
@@ -78,6 +79,7 @@ public class StatusActivity extends Activity {
     private final Luch.Listener listener = () -> runOnUiThread(this::render);
     /** The pairing card's button to focus after this redraw, or null. */
     private Button pairFocus;
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
 
     /** On a TV the text is a fifth larger: it is read from the sofa. */
     @Override
@@ -244,6 +246,8 @@ public class StatusActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (gallery != null) gallery.destroy();
+        if (askDialog != null) askDialog.dismiss();
+        stopAsking();
         super.onDestroy();
     }
 
@@ -320,6 +324,7 @@ public class StatusActivity extends Activity {
         MirrorSession session = MirrorSession.current;
         MirrorSession.Live live = demo || session == null ? null : session.live();
         boolean enabled = demo || Luch.enabled(this);
+        askAnswered();
 
         for (android.animation.Animator a : pulses) a.cancel();
         pulses.clear();
@@ -1164,8 +1169,11 @@ public class StatusActivity extends Activity {
             none.setPadding(dp(24), dp(20), dp(24), dp(20));
             card.addView(none);
         }
+        // Senders that take a request for their screen (PROTOCOL.md 4n): a paired one is asked from its row.
+        List<String> paired = ScreenAsk.ids(ControlServer.gate(this).paired());
         for (int i = 0; i < peers.size(); i++) {
             Luch.Peer p = peers.get(i);
+            ScreenAsk.Can can = ScreenAsk.can(p, paired);
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(20), dp(14), dp(20), dp(14));
@@ -1177,11 +1185,19 @@ public class StatusActivity extends Activity {
             col.addView(Ui.text(this, p.address, 15, Ui.MUTED, false));
             row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             View dot = new View(this);
-            dot.setBackground(Ui.round(this, Ui.MUTED, 4, 0));
+            dot.setBackground(Ui.round(this, can == ScreenAsk.Can.ASK ? Ui.AMBER : Ui.MUTED, 4, 0));
             LinearLayout.LayoutParams dp8 = new LinearLayout.LayoutParams(dp(8), dp(8));
             dp8.rightMargin = dp(8);
             row.addView(dot, dp8);
-            row.addView(Ui.text(this, getString(R.string.waiting), 16, Ui.MUTED, false));
+            int state = can == ScreenAsk.Can.ASK ? R.string.ask_screen_action
+                    : can == ScreenAsk.Can.PAIR_FIRST ? R.string.ask_pair_first : R.string.waiting;
+            row.addView(Ui.text(this, getString(state), 16, can == ScreenAsk.Can.ASK ? Ui.TEXT : Ui.MUTED, false));
+            if (can != ScreenAsk.Can.NO) {
+                row.setFocusable(true);
+                row.setClickable(true);
+                row.setBackground(Ui.focusable(this, Color.TRANSPARENT, 0));
+                row.setOnClickListener(v -> askScreen(p, can));
+            }
             card.addView(row);
             if (i < peers.size() - 1) {
                 View line = new View(this);
@@ -1195,6 +1211,65 @@ public class StatusActivity extends Activity {
         TextView hint = Ui.text(this, getString(tv ? R.string.hint_choose_tv : R.string.hint_choose, name), 15, Ui.MUTED, false);
         hint.setPadding(dp(8), dp(14), dp(8), 0);
         content.addView(hint);
+    }
+
+    /** The request for a screen under way, its dialog, and the wait for the mirror after a yes. */
+    private ScreenAsk.Run asking;
+    private AlertDialog askDialog;
+    private String askingName;
+    private final Runnable notStarted = () -> {
+        if (askDialog != null && askDialog.isShowing() && askingName != null) {
+            askDialog.setMessage(getString(R.string.ask_not_started, askingName));
+        }
+    };
+
+    /**
+     * Asks sender {@code p} for its screen (PROTOCOL.md 4n): a dialog with what it answers, Cancel withdrawing the
+     * request. A yes waits for its mirror, which opens on its own; a sender this TV is not paired with is explained.
+     */
+    private void askScreen(Luch.Peer p, ScreenAsk.Can can) {
+        if (asking != null) asking.cancel();
+        main.removeCallbacks(notStarted);
+        if (askDialog != null) askDialog.dismiss();
+        askingName = p.name;
+        askDialog = new AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(getString(R.string.ask_title, p.name))
+                .setMessage(getString(can == ScreenAsk.Can.ASK ? R.string.ask_connecting : R.string.ask_not_paired, p.name))
+                .setNegativeButton(android.R.string.cancel, (d, w) -> stopAsking())
+                .setOnCancelListener(d -> stopAsking())
+                .show();
+        if (can != ScreenAsk.Can.ASK) return;
+        ScreenAsk.Run run = ScreenAsk.start(this, p, st -> main.post(() -> {
+            if (asking == null || askDialog == null || !askDialog.isShowing()) return;
+            askDialog.setMessage(askWords(st, p.name));
+            if (st.kind == ScreenAsk.Kind.YES) main.postDelayed(notStarted, ScreenAsk.START_MS);
+        }));
+        asking = run;
+    }
+
+    private String askWords(ScreenAsk.State st, String name) {
+        int id = ScreenAsk.words(st);
+        if (id == R.string.ask_unavailable && !st.detail.isEmpty()) return st.detail;
+        if (id == R.string.ask_busy_retry || id == R.string.ask_denied_retry) {
+            int[] w = ScreenAsk.wait(st.retryS);
+            return getString(id, name, getString(w[0], w[1]));
+        }
+        return getString(id, name);
+    }
+
+    private void stopAsking() {
+        if (asking != null) asking.cancel();
+        asking = null;
+        main.removeCallbacks(notStarted);
+        askDialog = null;
+    }
+
+    /** The mirror a yes promised has come: its screen opens by itself, the dialog goes. */
+    private void askAnswered() {
+        if (askDialog != null && MirrorSession.current != null && !MirrorSession.current.ended()) {
+            askDialog.dismiss();
+            stopAsking();
+        }
     }
 
     /**
