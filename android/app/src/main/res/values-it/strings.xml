@@ -356,4 +356,29 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="screen_wait_open_app">%s apre YouTube: apri Luch</string>
     <string name="screen_wait_start">%s mostra il suo schermo: apri Luch</string>
     <string name="screen_wait_audio">%s riproduce audio: apri Luch</string>
+
+    <!-- A tile that shows this screen on a TV; a TV asking a computer for its screen (PROTOCOL.md 4n). -->
+    <string name="show_tile_label">Schermo sulla TV</string>
+    <string name="show_tile_pick">Scegli una TV</string>
+    <string name="show_tile_busy">In ricezione</string>
+    <string name="show_tile_showing">Su %1$s</string>
+    <string name="ask_screen_action">Mostra il suo schermo</string>
+    <string name="ask_pair_first">prima abbina</string>
+    <string name="ask_title">Schermo di %1$s</string>
+    <string name="ask_connecting">Richiesta a %1$s…</string>
+    <string name="ask_waiting">In attesa della risposta su %1$s.</string>
+    <string name="ask_starting">%1$s ha accettato e sta iniziando a mostrare lo schermo…</string>
+    <string name="ask_not_started">%1$s ha accettato, ma lo schermo non è arrivato. Riprova o avvialo da %1$s.</string>
+    <string name="ask_denied">%1$s ha rifiutato.</string>
+    <string name="ask_denied_retry">%1$s ha rifiutato troppe volte di recente. Riprova tra %2$s.</string>
+    <string name="ask_never">Su %1$s è impostato di non mostrare mai lo schermo su questa TV.</string>
+    <string name="ask_not_paired">Questa TV non è ancora abbinata a %1$s. Mostra qualcosa su questa TV da %1$s una volta, poi chiedi di nuovo.</string>
+    <string name="ask_busy">%1$s sta rispondendo a un\'altra richiesta.</string>
+    <string name="ask_busy_retry">%1$s sta rispondendo a un\'altra richiesta. Riprova tra %2$s.</string>
+    <string name="ask_timeout">Nessuno ha risposto su %1$s.</string>
+    <string name="ask_dismissed">La domanda su %1$s è stata chiusa senza risposta.</string>
+    <string name="ask_unavailable">%1$s ora non può mostrare lo schermo.</string>
+    <string name="ask_failed">Impossibile raggiungere %1$s.</string>
+    <string name="ask_seconds">%1$d s</string>
+    <string name="ask_minutes">%1$d min</string>
 </resources>

@@ -355,4 +355,29 @@
     <string name="screen_wait_open_app">%s открывает YouTube: откройте Луч</string>
     <string name="screen_wait_start">%s показывает экран: откройте Луч</string>
     <string name="screen_wait_audio">%s играет звук: откройте Луч</string>
+
+    <!-- A tile that shows this screen on a TV; a TV asking a computer for its screen (PROTOCOL.md 4n). -->
+    <string name="show_tile_label">Экран на ТВ</string>
+    <string name="show_tile_pick">Выберите телевизор</string>
+    <string name="show_tile_busy">Идёт приём</string>
+    <string name="show_tile_showing">На %1$s</string>
+    <string name="ask_screen_action">Показать его экран</string>
+    <string name="ask_pair_first">сначала сопрягите</string>
+    <string name="ask_title">Экран: %1$s</string>
+    <string name="ask_connecting">Спрашиваем %1$s…</string>
+    <string name="ask_waiting">Ждём ответа на %1$s.</string>
+    <string name="ask_starting">%1$s согласился и начинает показ…</string>
+    <string name="ask_not_started">%1$s согласился, но экран не пришёл. Попробуйте ещё раз или начните показ на %1$s.</string>
+    <string name="ask_denied">%1$s отказал.</string>
+    <string name="ask_denied_retry">%1$s слишком часто отказывал. Попробуйте через %2$s.</string>
+    <string name="ask_never">На %1$s выбрано никогда не показывать экран этому телевизору.</string>
+    <string name="ask_not_paired">Этот телевизор ещё не сопряжён с %1$s. Покажите на нём что-нибудь с %1$s один раз и спросите снова.</string>
+    <string name="ask_busy">%1$s отвечает на другой запрос.</string>
+    <string name="ask_busy_retry">%1$s отвечает на другой запрос. Попробуйте через %2$s.</string>
+    <string name="ask_timeout">На %1$s никто не ответил.</string>
+    <string name="ask_dismissed">Вопрос на %1$s закрыли без ответа.</string>
+    <string name="ask_unavailable">%1$s сейчас не может показать экран.</string>
+    <string name="ask_failed">Не удалось связаться с %1$s.</string>
+    <string name="ask_seconds">%1$d с</string>
+    <string name="ask_minutes">%1$d мин</string>
 </resources>

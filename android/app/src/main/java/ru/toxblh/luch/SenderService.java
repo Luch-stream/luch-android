@@ -91,6 +91,7 @@ public class SenderService extends Service {
         }
         Sender.begin(this, to, intent.getStringExtra("codec"), p, intent.getBooleanExtra("audio", false));
         Luch.notifyListeners();
+        if (Build.VERSION.SDK_INT >= 24) ShowTile.poke(this);
     }
 
     /** The receiver from the intent: the list's entry when it is still there, else the one the intent carries. */

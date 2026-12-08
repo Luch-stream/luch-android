@@ -356,4 +356,29 @@
     <string name="screen_wait_open_app">%s is opening YouTube: open Luch</string>
     <string name="screen_wait_start">%s is showing its screen: open Luch</string>
     <string name="screen_wait_audio">%s is playing sound: open Luch</string>
+
+    <!-- A tile that shows this screen on a TV; a TV asking a computer for its screen (PROTOCOL.md 4n). -->
+    <string name="show_tile_label">Show screen on TV</string>
+    <string name="show_tile_pick">Pick a TV</string>
+    <string name="show_tile_busy">Receiving here</string>
+    <string name="show_tile_showing">On %1$s</string>
+    <string name="ask_screen_action">Show its screen</string>
+    <string name="ask_pair_first">pair first</string>
+    <string name="ask_title">Screen of %1$s</string>
+    <string name="ask_connecting">Asking %1$s…</string>
+    <string name="ask_waiting">Waiting for the answer on %1$s.</string>
+    <string name="ask_starting">%1$s said yes and is starting to show its screen…</string>
+    <string name="ask_not_started">%1$s said yes, but its screen did not come. Try again, or start it on %1$s.</string>
+    <string name="ask_denied">%1$s said no.</string>
+    <string name="ask_denied_retry">%1$s said no too often lately. Try again in %2$s.</string>
+    <string name="ask_never">%1$s is set never to show its screen on this TV.</string>
+    <string name="ask_not_paired">This TV is not paired with %1$s yet. Show something on this TV from %1$s once, then ask again.</string>
+    <string name="ask_busy">%1$s is answering another request.</string>
+    <string name="ask_busy_retry">%1$s is answering another request. Try again in %2$s.</string>
+    <string name="ask_timeout">Nobody answered on %1$s.</string>
+    <string name="ask_dismissed">The question was closed on %1$s.</string>
+    <string name="ask_unavailable">%1$s cannot show its screen now.</string>
+    <string name="ask_failed">Could not reach %1$s.</string>
+    <string name="ask_seconds">%1$d s</string>
+    <string name="ask_minutes">%1$d min</string>
 </resources>

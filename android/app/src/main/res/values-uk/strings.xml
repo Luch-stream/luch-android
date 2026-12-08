@@ -357,4 +357,29 @@
     <string name="screen_wait_open_app">%s відкриває YouTube: відкрийте Luch</string>
     <string name="screen_wait_start">%s показує екран: відкрийте Luch</string>
     <string name="screen_wait_audio">%s грає звук: відкрийте Luch</string>
+
+    <!-- A tile that shows this screen on a TV; a TV asking a computer for its screen (PROTOCOL.md 4n). -->
+    <string name="show_tile_label">Екран на ТБ</string>
+    <string name="show_tile_pick">Виберіть телевізор</string>
+    <string name="show_tile_busy">Іде прийом</string>
+    <string name="show_tile_showing">На %1$s</string>
+    <string name="ask_screen_action">Показати його екран</string>
+    <string name="ask_pair_first">спершу спарте</string>
+    <string name="ask_title">Екран: %1$s</string>
+    <string name="ask_connecting">Питаємо %1$s…</string>
+    <string name="ask_waiting">Чекаємо на відповідь на %1$s.</string>
+    <string name="ask_starting">%1$s погодився і починає показ…</string>
+    <string name="ask_not_started">%1$s погодився, але екран не прийшов. Спробуйте ще раз або почніть показ на %1$s.</string>
+    <string name="ask_denied">%1$s відмовив.</string>
+    <string name="ask_denied_retry">%1$s надто часто відмовляв. Спробуйте за %2$s.</string>
+    <string name="ask_never">На %1$s вибрано ніколи не показувати екран цьому телевізору.</string>
+    <string name="ask_not_paired">Цей телевізор ще не спарений з %1$s. Покажіть на ньому щось з %1$s один раз і спитайте знову.</string>
+    <string name="ask_busy">%1$s відповідає на інший запит.</string>
+    <string name="ask_busy_retry">%1$s відповідає на інший запит. Спробуйте за %2$s.</string>
+    <string name="ask_timeout">На %1$s ніхто не відповів.</string>
+    <string name="ask_dismissed">Питання на %1$s закрили без відповіді.</string>
+    <string name="ask_unavailable">%1$s зараз не може показати екран.</string>
+    <string name="ask_failed">Не вдалося зв\'язатися з %1$s.</string>
+    <string name="ask_seconds">%1$d с</string>
+    <string name="ask_minutes">%1$d хв</string>
 </resources>

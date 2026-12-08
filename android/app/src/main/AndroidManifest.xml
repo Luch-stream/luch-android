@@ -320,6 +320,22 @@
             </intent-filter>
         </service>
 
+        <!-- "Show screen on TV" in the quick settings shade (Android 7+), as Screen Mirroring in an iPhone's Control
+             Center: the TV picker, then the capture; on with the TV's name while this screen is shown, a tap stops it. -->
+        <service
+            android:name=".ShowTile"
+            android:exported="true"
+            android:icon="@drawable/ic_luch"
+            android:label="@string/show_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <!-- A launcher asks whether a picture is being received, to offer a way back to it. -->
         <receiver
             android:name=".StateQueryReceiver"
