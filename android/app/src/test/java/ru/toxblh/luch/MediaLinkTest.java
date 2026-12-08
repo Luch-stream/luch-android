@@ -89,6 +89,28 @@ public class MediaLinkTest {
     }
 
     @Test
+    public void dolbyVisionPlaysOnItsDecoderOrItsBaseLayer() throws Exception {
+        List<String> withDv = Arrays.asList("video/avc", "video/hevc", "video/dolby-vision");
+        // A TV with a Dolby Vision decoder takes every profile (the Horizon 20 Pro played dvh1.08.04 as Dolby Vision).
+        assertTrue(MediaLink.decodes("dvh1.08.04", withDv));
+        assertTrue(MediaLink.decodes("dvhe.05.06", withDv));
+        assertTrue(MediaLink.decodes("video/dolby-vision", withDv));
+        // Without one: a profile with a base layer of its own plays that (8 HDR10/HLG/SDR on HEVC, 9 on AVC, 10 on AV1).
+        assertTrue(MediaLink.decodes("dvh1.08.04", AVC_HEVC));
+        assertTrue(MediaLink.decodes("dvhe.08.09", AVC_HEVC));
+        assertTrue(MediaLink.decodes("dva1.09.04", AVC_HEVC));
+        assertTrue(MediaLink.decodes("dav1.10.06", Arrays.asList("video/av01")));
+        assertFalse(MediaLink.decodes("dav1.10.06", AVC_HEVC));
+        // Profile 5 (IPTPQc2) and 7 (an enhancement layer) are Dolby Vision only.
+        assertFalse(MediaLink.decodes("dvhe.05.06", AVC_HEVC));
+        assertFalse(MediaLink.decodes("dvhe.07.06", AVC_HEVC));
+        assertFalse(MediaLink.decodes("dvh1", AVC_HEVC));
+        JSONArray s = new JSONArray().put(src("dv", "video/mp4", 1920, 1080, "dvh1.08.04"));
+        assertEquals("dv", MediaLink.pick(s, withDv, 3840, 2160).optString("url"));
+        assertEquals("dv", MediaLink.pick(s, AVC_HEVC, 3840, 2160).optString("url"));
+    }
+
+    @Test
     public void skipsCodecsAndTypesItCannotPlay() throws Exception {
         JSONArray s = new JSONArray()
                 .put(src("av1", "video/mp4", 3840, 2160, "av01.0.12M.10"))

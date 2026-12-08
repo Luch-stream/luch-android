@@ -193,6 +193,16 @@ final class Luch {
         return out;
     }
 
+    /**
+     * What a file or a stream may be in for the media player (PROTOCOL.md 4b): {@link #decoders} and Dolby Vision
+     * where a hardware decoder plays it. Not for mirroring, whose decoders stay the welcome's list.
+     */
+    static List<String> mediaDecoders() {
+        List<String> out = decoders();
+        if (hardwareDecoder(MediaLink.DOLBY_VISION) != null) out.add(MediaLink.DOLBY_VISION);
+        return out;
+    }
+
     /** Largest frame the AVC decoder takes, "WxH". */
     static String maxSize() {
         MediaCodecInfo info = hardwareDecoder("video/avc");
