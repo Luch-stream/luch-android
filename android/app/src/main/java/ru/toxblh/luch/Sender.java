@@ -365,10 +365,22 @@ final class Sender {
                 java.util.Collections.<String>emptyList()).color.json();
     }
 
-    /** A start's video, the first or a later one: the codec and size an encoder took, the rate, the colour. */
-    static JSONObject videoSpec(Plan p, JSONObject welcome) throws org.json.JSONException {
-        return new JSONObject().put("codec", p.mime).put("width", p.w).put("height", p.h).put("fps", FPS)
-                .put("color", color(welcome, p.mime));
+    /**
+     * A mirror start, the first or a later one (a new size, a step down the ladder), before its sound: the codec and
+     * size an encoder took, the rate, the colour.
+     */
+    static JSONObject mirrorStart(Plan p, JSONObject welcome) throws org.json.JSONException {
+        return new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
+                .put("codec", p.mime).put("width", p.w).put("height", p.h).put("fps", FPS)
+                .put("color", color(welcome, p.mime)));
+    }
+
+    /**
+     * A frame's timestamp, never at or before the last one sent: an encoder taking over with no new start goes on
+     * in the same stream, and its timestamps come from the same screen clock, but nothing may go backwards.
+     */
+    static long laterPts(long last, long pts) {
+        return pts > last ? pts : last + 1;
     }
 
     private static byte[] concat(byte[] a, byte[] b) {
@@ -498,6 +510,8 @@ final class Sender {
         private long pingSentAt;
         private int pingN;
         private int seq;
+        /** The last frame's timestamp sent (laterPts), -1 before the first. */
+        private long lastPts = -1;
         private byte[] config;
         private volatile int readyPort;
         private final boolean wantAudio;
@@ -625,7 +639,7 @@ final class Sender {
             Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoder.getName() + ") " + size[0] + "x"
                     + size[1]);
             DisplayMetrics dm = metrics();
-            JSONObject start = new JSONObject().put("t", "start").put("mode", "mirror").put("video", videoSpec(took, welcome));
+            JSONObject start = mirrorStart(took, welcome);
             // The sound in a format the receiver plays: none when it plays nothing this phone sends.
             sound = wantAudio ? chooseSound(welcome, soundPref(context), encoderFor(MirrorSession.OPUS) != null) : null;
             if (sound != null) start.put("audio", audioSpec(sound));
@@ -862,7 +876,7 @@ final class Sender {
         private void tell(Plan p, String why) throws Exception {
             Log.i(TAG, EncoderLadder.againLine(p, why));
             readyPort = 0;
-            JSONObject again = new JSONObject().put("t", "start").put("mode", "mirror").put("video", videoSpec(p, welcome));
+            JSONObject again = mirrorStart(p, welcome);
             if (feed != null && sound != null) again.put("audio", audioSpec(sound));
             if (watchDevice(context)) again.put("watch_device", true);
             send(again);
@@ -1085,7 +1099,8 @@ final class Sender {
 
         private void sendFrame(byte[] packet, InetAddress peer, int port, byte[] data, boolean key, long pts, int host)
                 throws IOException {
-            frame(packet, crypt, seq++, key, pts, host, data, n -> udp.send(new DatagramPacket(packet, n, peer, port)));
+            lastPts = laterPts(lastPts, pts);
+            frame(packet, crypt, seq++, key, lastPts, host, data, n -> udp.send(new DatagramPacket(packet, n, peer, port)));
         }
     }
 }

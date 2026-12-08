@@ -14,15 +14,30 @@ public class StartAgainTest {
     }
 
     @Test
-    public void aLaterStartSaysTheColourAsTheFirstDoes() throws Exception {
-        // A step down the ladder to another codec says the picture's colour too, as the first start does.
-        Sender.Plan p = new Sender.Plan("video/avc", 1920, 1080, true, true, false);
+    public void aLaterStartIsTheFirstStartsShapeAndValidates() throws Exception {
+        // The first start and every later one (a new size, a step down the ladder) are Sender.mirrorStart: a later
+        // one in another codec says the picture's colour as the first does, and both validate.
         JSONObject welcome = new JSONObject().put("t", "welcome");
-        JSONObject video = Sender.videoSpec(p, welcome);
-        assertEquals("video/avc", video.getString("codec"));
-        assertEquals(1920, video.getInt("width"));
-        assertEquals(1080, video.getInt("height"));
-        assertEquals(Sender.color(welcome, "video/avc").toString(), video.getJSONObject("color").toString());
+        for (Sender.Plan p : new Sender.Plan[]{new Sender.Plan("video/hevc", 1920, 1080, true, true, false),
+                new Sender.Plan("video/avc", 1280, 720, false, false, true)}) {
+            JSONObject start = Sender.mirrorStart(p, welcome);
+            assertEquals(java.util.Collections.emptyList(), ProtocolSchema.errors("start", start.toString()));
+            JSONObject video = start.getJSONObject("video");
+            assertEquals(p.mime, video.getString("codec"));
+            assertEquals(p.w, video.getInt("width"));
+            assertEquals(p.h, video.getInt("height"));
+            assertEquals(Sender.color(welcome, p.mime).toString(), video.getJSONObject("color").toString());
+        }
+    }
+
+    @Test
+    public void framesKeepGoingForwardAcrossAnEncoderGivingWay() {
+        // The same codec and size go on with the next encoder and no new start: its timestamps come from the same
+        // screen clock, and a first one no later than the last sent still goes out after it.
+        assertEquals(2_000_000L, Sender.laterPts(1_000_000L, 2_000_000L));
+        assertEquals(1_000_001L, Sender.laterPts(1_000_000L, 1_000_000L));
+        assertEquals(1_000_001L, Sender.laterPts(1_000_000L, 400_000L));
+        assertEquals(0L, Sender.laterPts(-1, 0));
     }
 
     @Test
