@@ -552,12 +552,22 @@ sender   → a new {"t":"media",...} (the other episode, from 0:00, with its own
   such episode (the first, the last one): the receiver offers only what is there. `outro_at` (s) is where the end
   credits begin, when the site knows it. `by` names who found it (a player or a site, for reports only).
   `"nav":null` in `media_nav` takes the offer away. A `media` without `nav` has none; a new `media` replaces it.
+- **Cleaning `nav`.** Every side (the extension, luchd, Mac, Windows, the TV) cleans a `nav` it takes in or sends by
+  one rule, so all show the same. Kept are only `show`, `title` and `by` (strings), `season`, `episode` and
+  `outro_at` (numbers), and `prev` and `next`: each an object of only `season`, `episode` (numbers) and `title`
+  (string), or `null` when it is not an object. Every other field, at any depth, is dropped, and so is a field
+  whose value fails its rule. A number is a JSON number (a numeric string is not), finite, 0 to 2^53 − 1. In a
+  text each C0 (U+0000–001F) and C1 (U+007F–009F) control, U+2028, U+2029, U+200B–200D, U+2060–2065, U+FEFF,
+  U+FFF9–FFFB and each bidi control (U+202A–202E, U+2066–2069, U+200E, U+200F, U+061C) becomes a space; then runs
+  of white space (Unicode White_Space) become one space and the ends are trimmed; then the text is cut to 200
+  Unicode code points (never inside a surrogate pair); a text left empty is dropped. `by` is lowercased and kept
+  only if it then matches `^[a-z0-9_.-]{1,40}$`.
 - **On the TV.** Under the controls a second row: "◀ Previous episode" and "Next episode ▶" with their titles, only
   those that exist; up and down move between the rows, OK picks; the remote's previous and next keys do the same.
   Near the end (at `outro_at`, else 30 s before the end of a video longer than two minutes; an `outro_at` before
   half the video or past its end is ignored) a card says "Next episode in N…" for 10 s, with Cancel (Back or OK on
   it), the count held while paused; then, or at the end, the receiver asks for the next one. Without `nav.next` the
-  end is as before. Titles are shown on one line: control and bidi characters become spaces.
+  end is as before. Titles are shown on one line.
 - **`media_go`** goes only when `nav` has that side. The receiver says "Switching…" and keeps what plays until a
   new `media` comes. It gives up after 40 s, or at once on `nav_failed`, says that the episode could not be switched,
   and goes on (or ends, after the end). A sender that cannot switch (the page closed, the browser gone) answers

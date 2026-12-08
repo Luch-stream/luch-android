@@ -34,23 +34,92 @@ final class EpisodeNav {
         }
     }
 
+    /** The longest text kept from the sender (PROTOCOL.md 4b, cleaning), in code points: the same on every side. */
+    static final int TEXT_MAX = 200;
+    /** The largest number kept, 2^53 - 1: past it a JSON number is not exact everywhere. */
+    static final double NUMBER_MAX = 9_007_199_254_740_991d;
+    /** {@code by} after lowercasing; anything else is dropped. */
+    private static final java.util.regex.Pattern BY = java.util.regex.Pattern.compile("^[a-z0-9_.-]{1,40}$");
+
     final String show;
     final Episode now, prev, next;
     /** Where the end credits begin, ms; -1 when not said. */
     final long outroAtMs;
+    /** Who found it, for reports; null when not said or not an id. */
+    final String by;
 
+    /** From a {@link #clean} nav. */
     private EpisodeNav(JSONObject j) {
-        show = text(j, "show");
+        show = j.optString("show", "");
         now = episode(j);
         prev = side(j, "prev");
         next = side(j, "next");
         double outro = number(j, "outro_at");
         outroAtMs = Double.isNaN(outro) ? -1 : (long) (outro * 1000);
+        by = j.has("by") ? j.optString("by") : null;
     }
 
-    /** {@code nav} as it came: null when absent, null or not an object; wrong field types read as absent. */
+    /** {@code nav} as it came: null when absent, null or not an object; else as {@link #clean} leaves it. */
     static EpisodeNav parse(Object nav) {
-        return nav instanceof JSONObject ? new EpisodeNav((JSONObject) nav) : null;
+        JSONObject c = clean(nav);
+        return c == null ? null : new EpisodeNav(c);
+    }
+
+    /**
+     * The nav cleaning rule (PROTOCOL.md 4b), the same on every side: null when {@code nav} is not an object, else a
+     * new object of only show, title, by (strings), season, episode, outro_at (numbers), prev and next (each an object
+     * of season, episode and title, or null when it is not an object). Numbers: JSON numbers, finite, 0 to 2^53 - 1.
+     * Text: {@link #oneLine}, cut to {@link #TEXT_MAX} code points; {@code by} lowercased and an id. Anything else,
+     * and a field whose value fails its rule, is dropped.
+     */
+    static JSONObject clean(Object nav) {
+        if (!(nav instanceof JSONObject)) return null;
+        JSONObject j = (JSONObject) nav, c = new JSONObject();
+        try {
+            copyText(j, c, "show");
+            copyEpisode(j, c);
+            copyNumber(j, c, "outro_at");
+            Object by = j.opt("by");
+            if (by instanceof String) {
+                String b = ((String) by).toLowerCase(Locale.ROOT);
+                if (BY.matcher(b).matches()) c.put("by", b);
+            }
+            for (String side : new String[] {"prev", "next"}) {
+                if (!j.has(side)) continue;
+                Object o = j.opt(side);
+                if (o instanceof JSONObject) {
+                    JSONObject e = new JSONObject();
+                    copyEpisode((JSONObject) o, e);
+                    c.put(side, e);
+                } else {
+                    c.put(side, JSONObject.NULL);
+                }
+            }
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);   // only for a non-finite number, which never gets here
+        }
+        return c;
+    }
+
+    private static void copyEpisode(JSONObject from, JSONObject to) throws org.json.JSONException {
+        copyNumber(from, to, "season");
+        copyNumber(from, to, "episode");
+        copyText(from, to, "title");
+    }
+
+    private static void copyNumber(JSONObject from, JSONObject to, String key) throws org.json.JSONException {
+        Object o = from.opt(key);
+        if (!(o instanceof Number)) return;
+        double d = ((Number) o).doubleValue();
+        if (!Double.isNaN(d) && d >= 0 && d <= NUMBER_MAX) to.put(key, o);
+    }
+
+    private static void copyText(JSONObject from, JSONObject to, String key) throws org.json.JSONException {
+        Object o = from.opt(key);
+        if (!(o instanceof String)) return;
+        String t = oneLine((String) o);
+        if (t.codePointCount(0, t.length()) > TEXT_MAX) t = t.substring(0, t.offsetByCodePoints(0, TEXT_MAX)).trim();
+        if (!t.isEmpty()) to.put(key, t);
     }
 
     private static Episode side(JSONObject j, String key) {
@@ -59,24 +128,20 @@ final class EpisodeNav {
     }
 
     private static Episode episode(JSONObject j) {
-        return new Episode(number(j, "season"), number(j, "episode"), text(j, "title"));
+        return new Episode(number(j, "season"), number(j, "episode"), j.optString("title", ""));
     }
 
+    /** A number of a clean nav, NaN when absent. */
     private static double number(JSONObject j, String key) {
         Object o = j.opt(key);
-        if (!(o instanceof Number)) return Double.NaN;
-        double d = ((Number) o).doubleValue();
-        return Double.isInfinite(d) || d < 0 ? Double.NaN : d;
-    }
-
-    private static String text(JSONObject j, String key) {
-        Object o = j.opt(key);
-        return o instanceof String ? oneLine((String) o) : "";
+        return o instanceof Number ? ((Number) o).doubleValue() : Double.NaN;
     }
 
     /**
-     * The sender's text on one line: control characters (line breaks, tabs, C0 and C1) and bidi controls become a
-     * space, so a title cannot break the button or turn the text around; runs of spaces become one; trimmed.
+     * The sender's text on one line: control characters (C0, C1), line and paragraph separators, zero-width and
+     * invisible characters (U+200B-200D, U+2060-2065, U+FEFF, U+FFF9-FFFB) and bidi controls (U+200E/F,
+     * U+202A-202E, U+2066-2069, U+061C) become a space, so a title cannot break the button or turn the text around;
+     * runs of white space become one space; trimmed.
      */
     static String oneLine(String s) {
         StringBuilder b = new StringBuilder(s.length());
@@ -96,8 +161,10 @@ final class EpisodeNav {
     }
 
     private static boolean control(char c) {
-        return c <= 0x1F || (c >= 0x7F && c <= 0x9F) || c == '\u200E' || c == '\u200F'
-                || (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069') || c == '\u061C';
+        return c <= 0x1F || (c >= 0x7F && c <= 0x9F) || c == '\u2028' || c == '\u2029'
+                || (c >= '\u200B' && c <= '\u200F') || (c >= '\u202A' && c <= '\u202E')
+                || (c >= '\u2060' && c <= '\u2069') || c == '\uFEFF' || (c >= '\uFFF9' && c <= '\uFFFB')
+                || c == '\u061C';
     }
 
     /** Whether there is a {@code "prev"} or {@code "next"} episode to go to. */

@@ -7,8 +7,14 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.TreeSet;
 
 public class EpisodeNavTest {
     private static final String FULL = "{\"show\":\"Show\",\"season\":1,\"episode\":5,\"title\":\"Five\","
@@ -17,6 +23,98 @@ public class EpisodeNavTest {
 
     private static EpisodeNav nav(String json) throws Exception {
         return EpisodeNav.parse(new JSONObject("{\"nav\":" + json + "}").opt("nav"));
+    }
+
+    private static Set<String> keys(JSONObject o) {
+        Set<String> k = new TreeSet<>();
+        for (Iterator<String> i = o.keys(); i.hasNext(); ) k.add(i.next());
+        return k;
+    }
+
+    private static Set<String> set(String... s) {
+        return new TreeSet<>(Arrays.asList(s));
+    }
+
+    @Test
+    public void cleanKeepsOnlyTheFieldsOfTheRule() throws Exception {
+        JSONObject c = EpisodeNav.clean(new JSONObject("{\"show\":\"S\",\"title\":\"T\",\"season\":1,\"episode\":2,"
+                + "\"outro_at\":1200,\"by\":\"kodik\",\"url\":\"http://x\",\"extra\":[1,{\"a\":2}],"
+                + "\"prev\":{\"season\":1,\"episode\":1,\"title\":\"P\",\"url\":\"u\",\"prev\":{\"title\":\"deep\"}},"
+                + "\"next\":{\"episode\":3,\"list\":[1]}}"));
+        assertEquals(set("show", "title", "season", "episode", "outro_at", "by", "prev", "next"), keys(c));
+        assertEquals(set("season", "episode", "title"), keys(c.getJSONObject("prev")));
+        assertEquals(set("episode"), keys(c.getJSONObject("next")));
+        assertNull("not an object: no nav", EpisodeNav.clean(new JSONArray("[1]")));
+        assertNull(EpisodeNav.clean(JSONObject.NULL));
+    }
+
+    @Test
+    public void cleanSidesThatAreNotObjectsAreNull() throws Exception {
+        JSONObject c = EpisodeNav.clean(new JSONObject("{\"prev\":\"yes\",\"next\":[1]}"));
+        assertTrue(c.isNull("prev"));
+        assertTrue(c.isNull("next"));
+        assertTrue(c.has("prev"));
+        assertFalse("absent stays absent", EpisodeNav.clean(new JSONObject("{}")).has("next"));
+    }
+
+    @Test
+    public void cleanNumbers() throws Exception {
+        JSONObject c = EpisodeNav.clean(new JSONObject("{\"season\":\"1\",\"episode\":9007199254740991,"
+                + "\"outro_at\":9007199254740992,\"next\":{\"season\":-1,\"episode\":12.5}}"));
+        assertFalse("a numeric string is dropped", c.has("season"));
+        assertEquals(9007199254740991L, c.getLong("episode"));
+        assertFalse("past 2^53-1", c.has("outro_at"));
+        assertFalse("negative", c.getJSONObject("next").has("season"));
+        assertEquals(12.5, c.getJSONObject("next").getDouble("episode"), 0);
+        assertFalse("1e400", EpisodeNav.clean(new JSONObject("{\"episode\":1e400}")).has("episode"));
+        assertFalse(EpisodeNav.clean(new JSONObject("{\"episode\":true}")).has("episode"));
+        assertEquals(-1, nav("{\"next\":{},\"outro_at\":9007199254740992}").outroAtMs);
+    }
+
+    @Test
+    public void cleanBy() throws Exception {
+        assertEquals("kodik", EpisodeNav.clean(new JSONObject("{\"by\":\"Kodik\"}")).getString("by"));
+        assertEquals("my-site.tv_2", EpisodeNav.clean(new JSONObject("{\"by\":\"my-site.tv_2\"}")).getString("by"));
+        assertFalse(EpisodeNav.clean(new JSONObject("{\"by\":\"bad by!\"}")).has("by"));
+        assertFalse(EpisodeNav.clean(new JSONObject("{\"by\":\"\"}")).has("by"));
+        assertFalse(EpisodeNav.clean(new JSONObject("{\"by\":7}")).has("by"));
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 41; i++) b.append('a');
+        assertFalse("41 characters", EpisodeNav.clean(new JSONObject("{\"by\":\"" + b + "\"}")).has("by"));
+        assertEquals(40, EpisodeNav.clean(new JSONObject("{\"by\":\"" + b.substring(1) + "\"}")).getString("by")
+                .length());
+        assertEquals("kodik", nav("{\"by\":\"KODIK\"}").by);
+        assertNull(nav("{\"by\":\"no way\"}").by);
+    }
+
+    @Test
+    public void cleanTextInvisibleAndSeparatorCharactersBecomeSpaces() throws Exception {
+        JSONObject o = new JSONObject();
+        o.put("show", "a b c​d‌e‍f⁠g⁤h⁥i﻿j￹k￺l￻m");
+        o.put("title", " ​﻿  ");
+        JSONObject c = EpisodeNav.clean(o);
+        assertEquals("a b c d e f g h i j k l m", c.getString("show"));
+        assertFalse("empty after cleaning: dropped", c.has("title"));
+    }
+
+    @Test
+    public void cleanTextIsCutTo200CodePoints() throws Exception {
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < 199; i++) t.append('x');
+        t.append("😀😀");   // two emoji: the 200th and 201st code points
+        JSONObject o = new JSONObject();
+        o.put("title", t.toString());
+        o.put("next", new JSONObject().put("title", t.toString()));
+        JSONObject c = EpisodeNav.clean(o);
+        String cut = c.getString("title");
+        assertEquals(EpisodeNav.TEXT_MAX, cut.codePointCount(0, cut.length()));
+        assertTrue("the pair kept whole", cut.endsWith("x😀"));
+        assertEquals(cut, c.getJSONObject("next").getString("title"));
+        StringBuilder u = new StringBuilder();
+        for (int i = 0; i < 199; i++) u.append('y');
+        u.append("😀");
+        assertEquals("200 code points (201 chars) stay", u.toString(),
+                EpisodeNav.clean(new JSONObject().put("show", u.toString())).getString("show"));
     }
 
     @Test
