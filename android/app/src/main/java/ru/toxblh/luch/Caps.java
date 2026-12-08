@@ -68,6 +68,19 @@ final class Caps {
 
     /** Hardware video decoders: largest frame, what rates the big sizes run at, 10-bit and HDR profiles. */
     private static JSONObject video() throws JSONException {
+        return new JSONObject(VIDEO.get());   // a copy: the welcome's owner may change its own
+    }
+
+    /** The codec list read once (as text, so nobody changes the kept one): it does not change while the app runs. */
+    private static final Once<String> VIDEO = new Once<>(() -> {
+        try {
+            return readVideo().toString();
+        } catch (JSONException e) {
+            return "{}";
+        }
+    });
+
+    private static JSONObject readVideo() throws JSONException {
         JSONObject out = new JSONObject();
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder()) continue;
@@ -148,13 +161,17 @@ final class Caps {
 
     /** Audio formats there is any decoder for (opus, aac, ac3, eac3, ...). */
     private static Set<String> decoderTypes() {
+        return AUDIO_TYPES.get();
+    }
+
+    private static final Once<Set<String>> AUDIO_TYPES = new Once<>(() -> {
         Set<String> types = new TreeSet<>();
         for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
             if (info.isEncoder()) continue;
             for (String t : info.getSupportedTypes()) if (t.startsWith("audio/")) types.add(t);
         }
-        return types;
-    }
+        return java.util.Collections.unmodifiableSet(types);
+    });
 
     /**
      * hw.audio (PROTOCOL.md 5): the formats this receiver plays, best first. A session's sound first: Opus when there
