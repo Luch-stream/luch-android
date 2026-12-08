@@ -46,12 +46,6 @@ public class OpenAppActivity extends Activity {
             c.failed();
             return;
         }
-        ScreenOpener.resumed(this);   // up, and the app started: app_opened
-    }
-
-    @Override
-    protected void onDestroy() {
-        ScreenOpener.stopped(this);
-        super.onDestroy();
+        c.started();   // app_opened; never counted as a screen in front (it ends at once)
     }
 }

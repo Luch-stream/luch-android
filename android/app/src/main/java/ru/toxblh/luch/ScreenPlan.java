@@ -82,7 +82,7 @@ final class ScreenPlan {
     final Rules rules;
     private final long start;
     private long lastLaunch, nextToast, waitUntil;
-    private boolean offerAsked, offered, launchedAgain;
+    private boolean offerAsked, offered, launchedAgain, claimed;
     private Phase phase = Phase.OPENING;
 
     ScreenPlan(Rules rules, long now) {
@@ -110,6 +110,17 @@ final class ScreenPlan {
     /** Neither up yet nor given up: the show is not on anyone's screen. */
     synchronized boolean unseen() {
         return phase == Phase.OPENING || phase == Phase.WAITING;
+    }
+
+    /**
+     * A screen started for this plan came up and takes it (open_app: starts the app): true once, while the plan still
+     * waits for its screen. The plan starts the screen again each second and Android may let several through at once;
+     * only the first opens the app.
+     */
+    synchronized boolean claim() {
+        if (claimed || !unseen()) return false;
+        claimed = true;
+        return true;
     }
 
     /** Told the sender and waiting for the person to open Luch. */

@@ -212,6 +212,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_failed">Impossibile mostrarlo: %s</string>
     <string name="cast_screen_not_shown">La TV non ha aperto il lettore. Apri Luch sulla TV: il contenuto si aprirà da solo (attende un minuto). Per farlo aprire senza questo passaggio: sulla TV, Luch → Impostazioni → «%s».</string>
     <string name="cast_screen_never">Nessuno ha aperto Luch su “%s”: la riproduzione è terminata</string>
+    <string name="cast_replaced">“%s” ora mostra altro: un altro mittente ha preso il suo posto</string>
     <string name="sender_capture_refused">Android non ha permesso a Luch di catturare lo schermo: riprova</string>
     <string name="cast_vpn">È attiva una VPN che manda il traffico locale del telefono nel suo tunnel, quindi la TV non si raggiunge. Nell\'app della VPN escludi Luch (WireGuard: Applicazioni escluse) o lascia passare la rete locale, poi riprova.</string>
     <string name="cast_no_link">Niente da mostrare: nessun file e nessun link</string>

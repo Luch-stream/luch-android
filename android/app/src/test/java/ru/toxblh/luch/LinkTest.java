@@ -436,4 +436,33 @@ public class LinkTest {
         assertEquals(1, ui.notShown.get());
         l.close();
     }
+
+    /** Another show took the waiting one's place on the TV: the request ends with that reason, said in words. */
+    @Test
+    public void aWaitingShowReplacedOnTheTvEndsWithReplaced() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Link l = connect((in, out) -> {
+            read(in);
+            out.send(welcome(1));
+            read(in);
+            out.send(new JSONObject().put("t", "error").put("code", "screen_not_shown").put("for", "media"));
+            out.send(new JSONObject().put("t", "stop").put("by", "receiver").put("reason", "replaced"));
+            read(in);
+        }, PHONE_FP, TV_FP, failed);
+        MemoryPins pins = new MemoryPins();
+        pins.put("tv-1", Pairing.hex(TV_FP));
+        FakeUi ui = new FakeUi(null);
+        l.hello(hello(), "tv-1", pins, ui);
+        try {
+            l.request(new JSONObject().put("t", "media"), "media_ready", ui);
+            fail();
+        } catch (Link.Failure f) {
+            assertEquals("replaced", f.code);
+            assertEquals(R.string.cast_replaced, CastService.failureText(f.code));
+        }
+        assertEquals(R.string.cast_screen_never, CastService.failureText("screen_not_shown"));
+        assertEquals(R.string.cast_busy, CastService.failureText("busy"));
+        assertEquals("anything else: the generic text with the code", 0, CastService.failureText("media_failed"));
+        l.close();
+    }
 }

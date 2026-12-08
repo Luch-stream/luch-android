@@ -207,6 +207,7 @@
     <string name="cast_failed">Не вдалося показати: %s</string>
     <string name="cast_screen_not_shown">ТВ не відкрив плеєр. Відкрийте Luch на ТВ — показ відкриється сам (чекає хвилину). Щоб відкривалося без цього: на ТВ Luch → Налаштування → «%s».</string>
     <string name="cast_screen_never">Ніхто не відкрив Luch на «%s»: показ завершено</string>
+    <string name="cast_replaced">«%s» показує інше: місце зайняв інший відправник</string>
     <string name="sender_capture_refused">Android не дозволив Лучу знімати екран: спробуйте ще раз</string>
     <string name="cast_vpn">Увімкнено VPN, і він спрямовує локальний трафік телефона в тунель, тому до ТБ не достукатися. У застосунку VPN виключіть Luch (WireGuard: «Виключені застосунки») або пропустіть локальну мережу повз тунель і спробуйте знову.</string>
     <string name="cast_no_link">Нема чого показати: немає ні файлу, ні посилання</string>

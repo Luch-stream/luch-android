@@ -233,4 +233,38 @@ public class ScreenPlanTest {
                 ScreenPlan.ready("open_app", "youtube").toString());
         assertNull("doc_ready comes from the screen once the file is in", ScreenPlan.ready("doc", null));
     }
+
+    /** open_app: of the starts the plan lets through (one each second), only the first opens the app. */
+    @Test
+    public void aPlanIsClaimedOnce() {
+        ScreenPlan p = new ScreenPlan(ScreenPlan.CAST, 0);
+        p.start();
+        run(p, 0, 3000, false);
+        assertTrue("the first start that comes up", p.claim());
+        assertFalse("a repeat of it", p.claim());
+        assertEquals(Arrays.asList(READY), p.step(3250, true));
+        assertFalse("up: nothing to claim", p.claim());
+    }
+
+    @Test
+    public void aWaitingPlanIsClaimedOnceWhenThePersonOpensLuch() {
+        ScreenPlan p = new ScreenPlan(ScreenPlan.CAST, 0);
+        p.start();
+        run(p, 0, 10_000, false);
+        assertTrue(p.waiting());
+        assertTrue(p.claim());
+        assertFalse(p.claim());
+    }
+
+    @Test
+    public void anEndedOrCancelledPlanIsNotClaimed() {
+        ScreenPlan ended = new ScreenPlan(ScreenPlan.CAST, 0);
+        ended.start();
+        run(ended, 0, ScreenPlan.CAST.giveUpMs + ScreenPlan.WAIT_MS, false);
+        assertFalse(ended.unseen());
+        assertFalse(ended.claim());
+        ScreenPlan cancelled = new ScreenPlan(ScreenPlan.CAST, 0);
+        cancelled.cancel();
+        assertFalse(cancelled.claim());
+    }
 }

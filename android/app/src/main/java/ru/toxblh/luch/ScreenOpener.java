@@ -59,7 +59,7 @@ final class ScreenOpener {
     private static final Set<Class<?>> FRONT = new HashSet<>();
     private static final Map<Class<?>, Long> RESUMED_AT = new HashMap<>();
 
-    /** From each show screen's onResume (OpenAppActivity: its onCreate). */
+    /** From each show screen's onResume (not OpenAppActivity: it says {@link Cast#started} instead). */
     static void resumed(Activity a) {
         synchronized (FRONT) {
             FRONT.add(a.getClass());
@@ -67,10 +67,8 @@ final class ScreenOpener {
         }
         MAIN.post(ScreenOpener::hidePlate);
         // Its ready at once, before anything the screen itself says (photo_index, media_state).
-        Cast c = current;
+        Cast c = SLOTS.get(false);
         if (c != null && c.screen == a.getClass()) c.check();
-        Cast o = opening;
-        if (o != null && o.screen == a.getClass()) o.check();
     }
 
     /** From each show screen's onStop. */
@@ -109,13 +107,8 @@ final class ScreenOpener {
         boolean still();
     }
 
-    /** One cast at a time, as the screen shows one thing at a time. */
-    private static volatile Cast current;
-    /**
-     * An open_app being opened: a slot of its own, as it is no show (ControlServer does not end what is shown for it):
-     * it must not cancel a show's plan, which would leave that show neither ready nor stopped.
-     */
-    private static volatile Cast opening;
+    /** The show being opened, one at a time as the screen shows one thing, and an open_app apart (ScreenSlots). */
+    private static final ScreenSlots<Cast> SLOTS = new ScreenSlots<>();
     private static long lastId;
 
     static final class Cast implements Runnable {
@@ -136,6 +129,11 @@ final class ScreenOpener {
         final long id;
         /** In the open_app slot rather than the show's. */
         final boolean isApp;
+        /**
+         * open_app: its screen came up and started the app. OpenAppActivity is never counted in front (it ends at
+         * once): a second open_app is not taken for up by it, nor the next show's plate left out.
+         */
+        private volatile boolean started;
 
         Cast(Context context, String what, Class<? extends Activity> screen, Intent intent,
                 MirrorSession.Control control, String who, String app, Alive alive, Runnable drop) {
@@ -157,15 +155,11 @@ final class ScreenOpener {
         }
 
         private Cast slot() {
-            return isApp ? opening : current;
+            return SLOTS.get(isApp);
         }
 
         private void leave() {
-            if (isApp) {
-                if (opening == this) opening = null;
-            } else if (current == this) {
-                current = null;
-            }
+            SLOTS.leave(isApp, this);
         }
 
         /** The tick, on the main thread, until the screen is up or the show over. */
@@ -177,11 +171,12 @@ final class ScreenOpener {
         /** One step on the main thread; false once there is nothing more to do. */
         boolean check() {
             if (slot() != this || !alive.still()) {
+                if (plan.plateWanted()) hidePlate();   // cancelled while opening: nothing comes
                 plan.cancel();
                 leave();
                 return false;
             }
-            boolean shown = up(screen, since), plated = plan.plateWanted();
+            boolean shown = isApp ? started : up(screen, since), plated = plan.plateWanted();
             for (ScreenPlan.Act a : plan.step(SystemClock.uptimeMillis(), shown)) act(a);
             // Said not shown or ended: the person is asked instead, the home screen is theirs again.
             if (plated && !plan.plateWanted() && !shown) hidePlate();
@@ -190,8 +185,15 @@ final class ScreenOpener {
             return false;
         }
 
-        /** open_app: the app would not start from Luch's screen (OpenAppActivity). */
+        /** open_app, on the main thread: Luch's screen started the app; app_opened. */
+        void started() {
+            started = true;
+            check();
+        }
+
+        /** open_app, on the main thread: the app would not start from Luch's screen (OpenAppActivity). */
         void failed() {
+            hidePlate();
             plan.cancel();
             leave();
             try {
@@ -269,23 +271,21 @@ final class ScreenOpener {
      * Android may let several through at once): the app is started once.
      */
     static Cast claimApp(long id) {
-        Cast c = opening;
-        if (c == null || c.id != id || !c.plan.unseen() || !c.alive.still()) return null;
+        Cast c = SLOTS.get(true);
+        if (c == null || c.id != id || !c.alive.still() || !c.plan.claim()) return null;
         return c;
     }
 
     private static void begin(Cast cast) {
-        Cast old = cast.isApp ? opening : current;
+        Cast old = SLOTS.put(cast.isApp, cast);
         if (old != null) old.plan.cancel();
-        if (cast.isApp) opening = cast;
-        else current = cast;
         launch(cast.context, cast.intent, plateText(cast.context, cast.what, cast.who), true);
         MAIN.postDelayed(cast, TICK_MS);
     }
 
     /** Whether {@code control}'s show was not shown and waits for the person: nobody sees it, nobody is asked about it. */
     static boolean waiting(MirrorSession.Control control) {
-        Cast c = current;
+        Cast c = SLOTS.get(false);
         if (c != null && c.control == control && c.plan.waiting() && c.alive.still()) return true;
         MirrorSession m = MirrorSession.current;
         return m != null && m.control == control && m.screenWaiting();
@@ -293,7 +293,7 @@ final class ScreenOpener {
 
     /** From StatusActivity.onResume: Luch is in front, so the waiting show's screen may start; it does. */
     static void openPending(Activity from) {
-        Cast c = current;
+        Cast c = SLOTS.get(false);
         if (c != null && c.plan.unseen() && c.alive.still()) {
             from.startActivity(c.intent);
             return;
@@ -303,7 +303,7 @@ final class ScreenOpener {
             from.startActivity(m.screenIntent());
             return;
         }
-        Cast o = opening;
+        Cast o = SLOTS.get(true);
         if (o != null && o.plan.unseen() && o.alive.still()) from.startActivity(o.intent);
     }
 
@@ -432,8 +432,9 @@ final class ScreenOpener {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                             : WindowManager.LayoutParams.TYPE_PHONE,
-                    // Never focused nor touched: keys and touches go to the window beneath, hidden under the black for
-                    // the few seconds it is up, then to the screen it opens.
+                    // Never focused: keys go to the window beneath (a TV is driven by keys). Not touchable either, but
+                    // Android 12+ drops touches that would pass through another app's opaque overlay: for its few
+                    // seconds the plate swallows them.
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.OPAQUE);
