@@ -203,8 +203,13 @@ final class Luch {
      * where a hardware decoder plays it. Not for mirroring, whose decoders stay the welcome's list.
      */
     static List<String> mediaDecoders() {
-        List<String> out = decoders();
-        if (hardwareDecoder(MediaLink.DOLBY_VISION) != null) out.add(MediaLink.DOLBY_VISION);
+        return withDolbyVision(decoders(), hardwareDecoder(MediaLink.DOLBY_VISION) != null);
+    }
+
+    /** {@code decoders} with Dolby Vision when {@code dv}: a new list, as decoders() is read once and shared. */
+    static List<String> withDolbyVision(List<String> decoders, boolean dv) {
+        List<String> out = new ArrayList<>(decoders);
+        if (dv) out.add(MediaLink.DOLBY_VISION);
         return out;
     }
 
