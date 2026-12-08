@@ -82,6 +82,21 @@ public class EpisodeNavTest {
     }
 
     @Test
+    public void controlAndBidiCharactersBecomeOneSpace() throws Exception {
+        EpisodeNav n = nav("{\"show\":\" A\\nB\\r\\nC \","
+                + "\"next\":{\"episode\":2,\"title\":\"One\\ttwo\\u0000three\\u001f\\u007ffour\\u0085five\\u009f\"},"
+                + "\"prev\":{\"title\":\"\\u200eL\\u200fR\\u202aa\\u202bb\\u202cc\\u202dd\\u202ee"
+                + "\\u2066f\\u2067g\\u2068h\\u2069i\\u061cj   k\\u202e\"}}");
+        assertEquals("A B C", n.show);
+        assertEquals("E2 · One two three four five", EpisodeNav.label(n.next));
+        assertEquals("L R a b c d e f g h i j k", EpisodeNav.label(n.prev));
+        assertEquals("only controls: nothing", "",
+                EpisodeNav.label(nav("{\"next\":{\"title\":\"\\n\\u202e\\t\"}}").next));
+        assertEquals("Next episode · Two lines ▶",
+                EpisodeNav.button("Next episode", nav("{\"next\":{\"title\":\"Two\\nlines\"}}").next, true));
+    }
+
+    @Test
     public void longTitlesAreCut() throws Exception {
         StringBuilder t = new StringBuilder();
         for (int i = 0; i < 100; i++) t.append('x');

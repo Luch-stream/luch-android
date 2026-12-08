@@ -71,7 +71,33 @@ final class EpisodeNav {
 
     private static String text(JSONObject j, String key) {
         Object o = j.opt(key);
-        return o instanceof String ? ((String) o).trim() : "";
+        return o instanceof String ? oneLine((String) o) : "";
+    }
+
+    /**
+     * The sender's text on one line: control characters (line breaks, tabs, C0 and C1) and bidi controls become a
+     * space, so a title cannot break the button or turn the text around; runs of spaces become one; trimmed.
+     */
+    static String oneLine(String s) {
+        StringBuilder b = new StringBuilder(s.length());
+        boolean space = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean blank = Character.isWhitespace(c) || Character.isSpaceChar(c) || control(c);
+            if (blank) {
+                space = b.length() > 0;
+            } else {
+                if (space) b.append(' ');
+                space = false;
+                b.append(c);
+            }
+        }
+        return b.toString();
+    }
+
+    private static boolean control(char c) {
+        return c <= 0x1F || (c >= 0x7F && c <= 0x9F) || c == '\u200E' || c == '\u200F'
+                || (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069') || c == '\u061C';
     }
 
     /** Whether there is a {@code "prev"} or {@code "next"} episode to go to. */

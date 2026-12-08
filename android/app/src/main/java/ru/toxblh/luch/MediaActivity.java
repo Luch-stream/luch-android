@@ -1082,6 +1082,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         episodeCard.setPadding(pad, pad, pad, pad);
         episodeCard.setBackground(Ui.round(this, 0xE0292A2F, 16, 0));
         episodeText = Ui.text(this, "", 18, Ui.TEXT, true);
+        episodeText.setSingleLine(true);   // one line whatever the sender's title: cut with "…"
+        episodeText.setEllipsize(android.text.TextUtils.TruncateAt.END);
         episodeCard.addView(episodeText);
         episodeCancel = Ui.text(this, getString(R.string.episode_cancel), 17, Ui.ON_AMBER, true);
         int padH = Ui.dp(this, 20), padV = Ui.dp(this, 8);
@@ -1158,7 +1160,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             goEpisode("next");
         } else if (left > 0) {
             String next = EpisodeNav.label(nav().next);
-            String text = getString(R.string.episode_next_in, left) + (next.isEmpty() ? "" : "\n" + next);
+            String text = getString(R.string.episode_next_in, left) + (next.isEmpty() ? "" : " · " + next);
             episodeText.setText(text);
             episodeCancel.setVisibility(View.VISIBLE);
             episodeCard.setVisibility(View.VISIBLE);

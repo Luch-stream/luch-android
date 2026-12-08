@@ -4,6 +4,7 @@ package ru.toxblh.luch;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.StateListDrawable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -45,6 +46,8 @@ final class PlayerBar extends LinearLayout {
         for (int i = 0; i < choices.size(); i++) {
             Choice ch = choices.get(i);
             TextView t = Ui.text(c, ch.value == null ? ch.name : ch.name + "  ·  " + ch.value, 17, Ui.TEXT, true);
+            t.setSingleLine(true);   // a long name is cut with "…", never a second line
+            t.setEllipsize(TextUtils.TruncateAt.END);
             t.setGravity(Gravity.CENTER);
             int padH = Ui.dp(c, 20), padV = Ui.dp(c, 10);
             t.setPadding(padH, padV, padH, padV);
