@@ -68,6 +68,8 @@ final class Sender {
      */
     private static final long STALL_MS = 5000, PROBE_MS = 2000;
     private static final int NUDGES = 3;
+    /** How long a nudge leaves the display without its surface: none at all and it draws nothing. */
+    static final long NUDGE_GAP_MS = 100;
 
     /** A system property, through getprop, which every app may run: "" when unset. */
     static String getprop(String name) {
@@ -794,7 +796,9 @@ final class Sender {
             b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
             encoder.setParameters(b);
             if (display != null && encoderInput != null) {
+                // given back at once it is no change and draws nothing (StillScreenNudgeTest): a moment without first
                 display.setSurface(null);
+                SystemClock.sleep(NUDGE_GAP_MS);
                 display.setSurface(encoderInput);
             }
         }
