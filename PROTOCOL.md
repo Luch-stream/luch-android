@@ -1052,7 +1052,7 @@ the card or used for discovery.
   `current`: 4K at scale 1 would make its text tiny. `type` is not read: a phone whose person lowered its
   resolution draws below its panel too, and its decoder's flags still have to vouch for the size.
 
-- `bench`: measured, or `null` until done. Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`), with
+- `bench`: measured, and left out until done (receivers before 0.7 sent `null`: read it as left out). Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`), with
   `res` (the size measured at) and on Android `key` (the firmware and app version it holds for): decode
   latency at 1920x1080, 60 fps, low-latency configuration, queueInputBuffer → output. `prefer`: the MIME type to
   encode for: the fastest measured decoder, with codecs within 0.5 ms of the fastest treated as tied, and AV1

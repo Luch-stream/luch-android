@@ -90,7 +90,10 @@ public class WelcomeSchemaTest {
     public void aPhoneOnItsSideWithAnHdrTypeNotNamedYet() throws Exception {
         JSONObject display = Caps.display(Arrays.asList("1344x2992@120", "1344x2992@60"), "2404x1080@120",
                 Caps.output(1344, 2992, 120f, 2404, 1080), 90, 2.4375f, 120, "phone", new int[]{2, 3, 4, 5}, false);
-        valid("welcome", device(36, "phone", display, null, null).json());
+        JSONObject w = device(36, "phone", display, null, null).json();
+        valid("welcome", w);
+        // No bench yet: left out, not null (PROTOCOL.md 5).
+        assertFalse(w.has("bench"));
     }
 
     /** A TV where apps may not set the volume: the welcome leaves volume out (PROTOCOL.md 4e), never null. */

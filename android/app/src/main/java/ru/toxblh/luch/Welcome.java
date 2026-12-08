@@ -66,13 +66,13 @@ final class Welcome {
                 .put("limits", limits)
                 // Playing in step with other devices (PROTOCOL.md, section 4k).
                 .put("sync", sync)
-                // What the hardware says it can do, and what it measured (null until the bench has run).
+                // What the hardware says it can do, and what it measured (left out until the bench has run).
                 .put("hw", hw)
                 // What could control the sender from here (4i).
                 .put("input", input)
                 // Input sealed under the media key when the sender's grant asks for it (4i, version 1).
                 .put("input_sealed", true)
                 .put("touch_points", touchPoints)
-                .put("bench", bench == null ? JSONObject.NULL : bench);
+                .putOpt("bench", bench);
     }
 }
