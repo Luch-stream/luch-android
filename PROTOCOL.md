@@ -531,6 +531,39 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   section 4. Subtitles from
   `subs` are fetched under the same rules as the media; WebVTT, SubRip and ASS/SSA (text only) are understood.
 
+### Episodes: previous and next
+
+A sender that knows where the video sits in a series (a page's player with a list of episodes: browser extension)
+says so, and the receiver offers the previous and the next episode. The sender switches; the receiver only asks.
+
+```
+sender   → "nav" in "media", or later, whenever it changes (the list came after the cast began):
+           {"t":"media_nav","nav":{"show":"...","season":1,"episode":5,"title":"...",
+                                   "prev":{"season":1,"episode":4,"title":"..."}|null,
+                                   "next":{"season":2,"episode":1,"title":"..."}|null,
+                                   "outro_at":1280.0,"by":"kodik"}}
+receiver → {"t":"media_go","to":"next"|"prev"}
+sender   → a new {"t":"media",...} (the other episode, from 0:00, with its own "nav")
+           or {"t":"error","code":"nav_failed","for":"media_go","detail":"..."}
+```
+
+- **`nav`.** Every field may be left out. `season` and `episode` are numbers (an episode may be 12.5, a recap);
+  `title` is the episode's own name; `show` the series'. `prev` and `next` are `null` or absent when there is no
+  such episode (the first, the last one): the receiver offers only what is there. `outro_at` (s) is where the end
+  credits begin, when the site knows it. `by` names who found it (a player or a site, for reports only).
+  `"nav":null` in `media_nav` takes the offer away. A `media` without `nav` has none; a new `media` replaces it.
+- **On the TV.** Under the controls a second row: "◀ Previous episode" and "Next episode ▶" with their titles, only
+  those that exist; up and down move between the rows, OK picks; the remote's previous and next keys do the same.
+  Near the end (at `outro_at`, else 30 s before the end of a video longer than two minutes) a card says "Next
+  episode in N…" for 10 s, with Cancel (Back or OK on it); then, or at the end, the receiver asks for the next one.
+  Without `nav.next` the end is as before.
+- **`media_go`** goes only when `nav` has that side. The receiver says "Switching…" and keeps what plays until a
+  new `media` comes. It gives up after 40 s, or at once on `nav_failed`, says that the episode could not be switched,
+  and goes on (or ends, after the end). A sender that cannot switch (the page closed, the browser gone) answers
+  `nav_failed`; a sender in the middle (luchd for the browser) answers so itself when nothing came within 30 s.
+- An older receiver answers `media_nav` with `{"t":"error","code":"unknown","for":"media_nav"}` and ignores `nav`
+  in `media`: the sender sends no more `media_nav` to it.
+
 ## 4c. Sleep
 
 ```
