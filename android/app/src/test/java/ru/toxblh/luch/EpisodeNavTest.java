@@ -131,6 +131,33 @@ public class EpisodeNavTest {
     }
 
     @Test
+    public void pauseHoldsTheCountdown() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        long dur = 1_400_000;
+        assertEquals(10, e.card(n, 1_370_000, dur, false, 0, true));
+        assertEquals(7, e.card(n, 1_373_000, dur, false, 3000, true));
+        // Paused: the position stands, the count holds however long it is.
+        assertEquals(7, e.card(n, 1_373_000, dur, false, 3500, false));
+        assertEquals(7, e.card(n, 1_373_000, dur, false, 60_000, false));
+        assertTrue(e.cardUp());
+        // Played again: it goes on from where it held.
+        assertEquals(7, e.card(n, 1_373_000, dur, false, 60_500, true));
+        assertEquals(6, e.card(n, 1_374_000, dur, false, 61_000, true));
+        assertEquals("go", 0, e.card(n, 1_380_000, dur, false, 67_000, true));
+    }
+
+    @Test
+    public void pausedWhenTheCardComesItWaits() throws Exception {
+        EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
+        EpisodeNav.Ending e = new EpisodeNav.Ending();
+        assertEquals(10, e.card(n, 1_375_000, 1_400_000, false, 0, false));
+        assertEquals(10, e.card(n, 1_375_000, 1_400_000, false, 30_000, false));
+        assertEquals(10, e.card(n, 1_375_000, 1_400_000, false, 30_400, true));
+        assertEquals(9, e.card(n, 1_376_000, 1_400_000, false, 31_000, true));
+    }
+
+    @Test
     public void seekingBackBeforeTheCardTakesItAway() throws Exception {
         EpisodeNav n = nav("{\"next\":{\"episode\":2}}");
         EpisodeNav.Ending e = new EpisodeNav.Ending();

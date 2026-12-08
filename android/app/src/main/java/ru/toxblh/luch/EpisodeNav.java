@@ -125,8 +125,9 @@ final class EpisodeNav {
      */
     static final class Ending {
         private boolean cancelled, ended;
-        /** When the card came up, or -1. */
-        private long cardSince = -1;
+        /** Whether the card is up; how long it has counted (played, not paused), ms; the last tick's time. */
+        private boolean cardUp;
+        private long shownMs, lastTick;
         /** When media_go went, or -1. */
         private long askedAt = -1;
 
@@ -135,24 +136,38 @@ final class EpisodeNav {
          * back before the card's place takes it away; cancelled, or after a switch was asked for, it does not come.
          */
         int card(EpisodeNav nav, long pos, long durMs, boolean live, long now) {
+            return card(nav, pos, durMs, live, now, true);
+        }
+
+        /**
+         * As {@link #card(EpisodeNav, long, long, boolean, long)}, and paused ({@code playing} false) the count holds:
+         * only the time it plays counts, so it goes on from where it held when played again.
+         */
+        int card(EpisodeNav nav, long pos, long durMs, boolean live, long now, boolean playing) {
             long at = nav == null || cancelled || askedAt >= 0 ? -1 : nav.cardAt(durMs, live);
             if (at < 0 || pos < at) {
-                cardSince = -1;
+                cardUp = false;
                 return -1;
             }
-            if (cardSince < 0) cardSince = now;
-            long left = CARD_MS - (now - cardSince);
+            if (!cardUp) {
+                cardUp = true;
+                shownMs = 0;
+            } else if (playing) {
+                shownMs += Math.max(0, now - lastTick);
+            }
+            lastTick = now;
+            long left = CARD_MS - shownMs;
             return left <= 0 ? 0 : (int) ((left + 999) / 1000);
         }
 
         boolean cardUp() {
-            return cardSince >= 0;
+            return cardUp;
         }
 
         /** Cancel on the card (OK or Back): no card and no switch at the end for this video. */
         void cancel() {
             cancelled = true;
-            cardSince = -1;
+            cardUp = false;
         }
 
         /** The video ended: true to ask for the next episode (or keep waiting for it), false to end as before. */
@@ -168,7 +183,7 @@ final class EpisodeNav {
         /** media_go went at {@code now}. */
         void asked(long now) {
             askedAt = now;
-            cardSince = -1;
+            cardUp = false;
         }
 
         boolean waiting() {
@@ -193,7 +208,7 @@ final class EpisodeNav {
         private void stop() {
             askedAt = -1;
             cancelled = true;
-            cardSince = -1;
+            cardUp = false;
         }
     }
 }
