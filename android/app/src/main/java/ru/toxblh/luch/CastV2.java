@@ -98,8 +98,10 @@ final class CastV2 implements Closeable {
                     i = (int) varint(b, i)[1];
                 } else if (wire == 2) {
                     long[] len = varint(b, i);
-                    int start = (int) len[1], end = start + (int) len[0];
-                    if (len[0] < 0 || end > b.length) throw new IOException("bad CastMessage");
+                    int start = (int) len[1];
+                    // a length past the message (or past an int) is a broken or hostile device, not a crash
+                    if (len[0] < 0 || len[0] > b.length - start) throw new IOException("bad CastMessage");
+                    int end = start + (int) len[0];
                     if (field < s.length) s[field] = new String(b, start, end - start, StandardCharsets.UTF_8);
                     i = end;
                 } else if (wire == 5) {
@@ -196,9 +198,11 @@ final class CastV2 implements Closeable {
                     if (waiting != null) waiting.add(m);
                     else inbox.add(m);
                 }
-            } catch (IOException e) {
-                gone = e;
-                inbox.add(e);
+            } catch (IOException | RuntimeException e) {
+                // a message this reader cannot take ends the link, never the app
+                IOException io = e instanceof IOException ? (IOException) e : new IOException("bad Cast message", e);
+                gone = io;
+                inbox.add(io);
                 for (BlockingQueue<Message> q : pending.values()) q.add(GONE);
             }
         }, "luch-cast-read");
@@ -210,6 +214,7 @@ final class CastV2 implements Closeable {
     static CastV2 open(String host, int port, int timeoutMs) throws IOException {
         Socket tcp = new Socket();
         try {
+            OtherTvs.bind(tcp, host);
             tcp.connect(new InetSocketAddress(host, port), timeoutMs);
             tcp.setTcpNoDelay(true);
             SSLContext tls = SSLContext.getInstance("TLS");
@@ -410,7 +415,13 @@ final class CastV2 implements Closeable {
         /** What the last MEDIA_STATUS said, kept between polls. */
         private String state;
         private double pos = -1, dur;
+        /** When {@link #pos} was told: a Cast device tells it on changes only, so it is carried on while playing. */
+        private long posAt;
         private boolean played;
+        /** Whether a picture is up: its media ends or is interrupted at once on many devices, and stays shown. */
+        private boolean picture;
+        /** While a LOAD of ours is on its way: the old media's IDLE (INTERRUPTED) it brings is ours, not news. */
+        private boolean loading;
 
         Player(OtherTv tv) {
             this.tv = tv;
@@ -448,16 +459,28 @@ final class CastV2 implements Closeable {
 
         @Override
         public void show(OtherLink.Item item) throws IOException {
-            JSONObject a = ch.ask(transport, NS_MEDIA, load(item, session), 30_000);
+            synchronized (this) {
+                loading = true;
+            }
+            JSONObject a;
+            try {
+                a = ch.ask(transport, NS_MEDIA, load(item, session), 30_000);
+            } finally {
+                synchronized (this) {
+                    loading = false;
+                }
+            }
             String type = a.optString("type");
             if (!"MEDIA_STATUS".equals(type)) {
-                throw new IOException("the Cast device could not play it: " + a.optString("reason", type));
+                throw new Link.Failure("failed", "the Cast device could not play it: " + a.optString("reason", type));
             }
             synchronized (this) {
                 state = null;
                 pos = -1;
                 dur = 0;
                 played = false;
+                picture = item.photo;
+                mediaSession = -1;   // the answer names the new media's session
                 status(a);
             }
         }
@@ -494,7 +517,9 @@ final class CastV2 implements Closeable {
                                 if (v.has("level")) s.level = v.optDouble("level");
                                 if (v.has("muted")) s.muted = v.optBoolean("muted");
                             }
-                            if (app(b, DEFAULT_MEDIA_RECEIVER) == null) state = "replaced";
+                            // our player gone, or launched anew by another sender (a session of its own)
+                            String[] a = app(b, DEFAULT_MEDIA_RECEIVER);
+                            if (a == null || !a[0].equals(session)) state = "replaced";
                             break;
                         }
                         case "CLOSE":
@@ -506,6 +531,10 @@ final class CastV2 implements Closeable {
                 }
                 s.state = state;
                 s.pos = pos;
+                if (pos >= 0 && "playing".equals(state)) {
+                    s.pos = pos + (now() - posAt) / 1000.0;
+                    if (dur > 0) s.pos = Math.min(s.pos, dur);
+                }
                 s.dur = dur;
                 if (s.state != null && s.state.startsWith("error:")) {
                     s.detail = s.state.substring(6);
@@ -518,10 +547,26 @@ final class CastV2 implements Closeable {
         /** Reads a MEDIA_STATUS into the state: Cast's player states as Luch's. Held: this. */
         private void status(JSONObject b) {
             JSONArray list = b.optJSONArray("status");
-            JSONObject st = list == null ? null : list.optJSONObject(0);
-            if (st == null) return;
+            JSONObject st = null;
+            for (int i = 0; list != null && i < list.length(); i++) {
+                JSONObject x = list.optJSONObject(i);
+                // a status of an older media (the one our last LOAD replaced) is not about what shows now
+                if (x != null && (mediaSession < 0 || !x.has("mediaSessionId") || x.optInt("mediaSessionId") == mediaSession)) {
+                    st = x;
+                    break;
+                }
+            }
+            if (st == null) {
+                // no media at all any more (stopped from the TV's remote or another sender) once ours played
+                if (list != null && list.length() == 0 && played && !loading) state = "idle";
+                return;
+            }
+            if (loading && "IDLE".equals(st.optString("playerState"))) return;
             if (st.has("mediaSessionId")) mediaSession = st.optInt("mediaSessionId");
-            if (st.has("currentTime")) pos = st.optDouble("currentTime", pos);
+            if (st.has("currentTime")) {
+                pos = st.optDouble("currentTime", pos);
+                posAt = now();
+            }
             JSONObject media = st.optJSONObject("media");
             if (media != null && media.optDouble("duration", 0) > 0) dur = media.optDouble("duration");
             switch (st.optString("playerState")) {
@@ -538,6 +583,8 @@ final class CastV2 implements Closeable {
                     state = "loading";
                     break;
                 case "IDLE":
+                    // a picture is "finished" or "interrupted" once shown on many devices, yet stays up
+                    if (picture && !"ERROR".equals(st.optString("idleReason"))) break;
                     switch (st.optString("idleReason")) {
                         case "FINISHED": state = "ended"; break;
                         case "ERROR": state = "error:the Cast device could not play it"; break;

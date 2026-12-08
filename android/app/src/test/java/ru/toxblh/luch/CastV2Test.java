@@ -12,6 +12,24 @@ import java.io.ByteArrayOutputStream;
 
 /** The wire of CASTV2 and the messages, as luchd's castv2 tests have them. */
 public class CastV2Test {
+    /** A length past the message, or past an int, is a broken message (IOException), never a crash of the app. */
+    @Test
+    public void hostileLengthsAreRefused() {
+        byte[][] bad = {
+                {0x12, (byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff, 0x0f, 'a'},          // 2^32-1
+                {0x12, (byte) 0x80, (byte) 0x80, (byte) 0x80, (byte) 0x80, 0x08, 'a'},          // 2^31
+                {0x12, 0x05, 'a'},                                                                 // past the end
+        };
+        for (byte[] b : bad) {
+            try {
+                CastV2.Message.decode(b);
+                throw new AssertionError("taken: " + java.util.Arrays.toString(b));
+            } catch (java.io.IOException expected) {
+                // refused
+            }
+        }
+    }
+
     @Test
     public void aMessageIsTheProtobufLuchdWrites() throws Exception {
         CastV2.Message m = new CastV2.Message("sender-luch", "receiver-0", CastV2.NS_CONNECTION, "{\"type\":\"CONNECT\"}");

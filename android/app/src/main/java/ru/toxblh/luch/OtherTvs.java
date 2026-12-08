@@ -25,14 +25,19 @@ final class OtherTvs {
     private OtherTvs() {
     }
 
-    /** One TV as the lists show it: its row (id, name and address of its best way) and its ways, best first. */
+    /**
+     * One TV as the lists show it: its row (name and address of its best way, the id of the way found first, which
+     * stays as better ways turn up: the way picked by hand, the last TV and the levels are kept by it) and its ways,
+     * best first.
+     */
     static final class Row {
         final Luch.Receiver receiver;
         final List<OtherTv> ways;
 
-        Row(List<OtherTv> ways) {
+        Row(List<OtherTv> ways, OtherTv first) {
             this.ways = Collections.unmodifiableList(ways);
-            this.receiver = ways.get(0).receiver();
+            OtherTv best = ways.get(0);
+            this.receiver = new Luch.Receiver(first.id, best.name, best.model, best.address, best.port, "", 0);
         }
 
         /** The way picked by hand ("Other ways…") if the TV still has it, else the best. */
@@ -78,8 +83,9 @@ final class OtherTvs {
         }
         List<Row> out = new ArrayList<>();
         for (List<OtherTv> ways : byAddress.values()) {
+            OtherTv first = ways.get(0);
             Collections.sort(ways, (a, b) -> ORDER.indexOf(a.way) - ORDER.indexOf(b.way));
-            out.add(new Row(ways));
+            out.add(new Row(ways, first));
         }
         return out;
     }
@@ -88,25 +94,83 @@ final class OtherTvs {
         return a != null && a.matches("\\d{1,3}(\\.\\d{1,3}){3}");
     }
 
+    // ---- the way to them ----
+
+    /** Puts connections to TVs on the Wi‑Fi past a VPN, as Link's are (LanRoute); plain Java has none. */
+    interface Lan {
+        void bind(java.net.Socket s, java.net.InetAddress to);
+
+        java.net.URLConnection open(java.net.URL url) throws java.io.IOException;
+    }
+
+    /** A Lan that also puts datagram sockets on the Wi‑Fi (the route a share link's address is read from). */
+    interface DatagramLan extends Lan {
+        void bind(java.net.DatagramSocket s, java.net.InetAddress to);
+    }
+
+    /** Set by the app (OtherDiscovery.lan); null in plain Java, where sockets go as the system routes them. */
+    static volatile Lan lan;
+
+    static void bind(java.net.Socket s, String host) {
+        Lan l = lan;
+        if (l == null) return;
+        try {
+            l.bind(s, java.net.InetAddress.getByName(host));
+        } catch (java.io.IOException | RuntimeException ignored) {
+            // routed as the system routes it
+        }
+    }
+
+    static java.net.HttpURLConnection open(String url) throws java.io.IOException {
+        java.net.URL u = new java.net.URL(url);
+        Lan l = lan;
+        return (java.net.HttpURLConnection) (l == null ? u.openConnection() : l.open(u));
+    }
+
     // ---- what the phone found, while it looks ----
 
     /** Keyed by where it was found (an mDNS service name, an SSDP USN), as a find and its loss name it. */
     private static final Map<String, OtherTv> FOUND = new LinkedHashMap<>();
+    /** When each key was first found (ms, nanoTime). */
+    private static final Map<String, Long> SINCE = new java.util.HashMap<>();
+    /**
+     * A find is listed only this long after it came: the TV's Luch receiver (which hides it) or its better ways turn up
+     * meanwhile, so a share with one TV around does not go at once by a way found a moment before Luch.
+     */
+    static final long SETTLE_MS = 1500;
+    private static java.util.concurrent.ScheduledExecutorService later;
     /** Told when the list changed (the app: Luch's listeners, which every list of TVs follows). */
     static volatile Runnable changed;
 
     static void found(String key, OtherTv t) {
-        boolean differs;
+        boolean differs, fresh;
         synchronized (FOUND) {
             differs = !t.equals(FOUND.put(key, t));
+            fresh = !SINCE.containsKey(key);
+            if (fresh) SINCE.put(key, now());
+            if (fresh) {
+                if (later == null) {
+                    later = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                        Thread th = new Thread(r, "luch-other-tvs");
+                        th.setDaemon(true);
+                        return th;
+                    });
+                }
+                later.schedule(OtherTvs::tell, SETTLE_MS + 50, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
         }
-        if (differs) tell();
+        if (differs && !fresh) tell();
+    }
+
+    private static long now() {
+        return System.nanoTime() / 1_000_000;
     }
 
     static void gone(String key) {
         boolean differs;
         synchronized (FOUND) {
             differs = FOUND.remove(key) != null;
+            SINCE.remove(key);
         }
         if (differs) tell();
     }
@@ -116,8 +180,10 @@ final class OtherTvs {
         boolean differs = false;
         synchronized (FOUND) {
             for (java.util.Iterator<String> i = FOUND.keySet().iterator(); i.hasNext(); ) {
-                if (i.next().startsWith(prefix)) {
+                String k = i.next();
+                if (k.startsWith(prefix)) {
                     i.remove();
+                    SINCE.remove(k);
                     differs = true;
                 }
             }
@@ -125,10 +191,17 @@ final class OtherTvs {
         if (differs) tell();
     }
 
+    /** What was found, settled ({@link #SETTLE_MS}). */
     static List<OtherTv> found() {
+        long now = now();
+        List<OtherTv> out = new ArrayList<>();
         synchronized (FOUND) {
-            return new ArrayList<>(FOUND.values());
+            for (Map.Entry<String, OtherTv> e : FOUND.entrySet()) {
+                Long since = SINCE.get(e.getKey());
+                if (since == null || now - since >= SETTLE_MS) out.add(e.getValue());
+            }
         }
+        return out;
     }
 
     /** The rows now, beside the Luch receivers the phone knows. */

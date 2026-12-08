@@ -42,6 +42,12 @@ final class OtherTv {
     static OtherTv cast(Map<String, String> txt, String instance, String address, int port) {
         String id = txt.get("id");
         if (id == null || id.isEmpty()) return null;
+        // "ca" bit 0: the device has a screen (speakers and speaker groups have not), as luchd reads it
+        try {
+            if (txt.get("ca") != null && (Long.parseLong(txt.get("ca").trim()) & 1) == 0) return null;
+        } catch (NumberFormatException unreadable) {
+            // taken as a screen, as when it is missing
+        }
         String name = txt.get("fn");
         return new OtherTv(CAST, "cast:" + id, name == null || name.isEmpty() ? instance : name, orEmpty(txt.get("md")),
                 address, port, null, null, null, null, 0);

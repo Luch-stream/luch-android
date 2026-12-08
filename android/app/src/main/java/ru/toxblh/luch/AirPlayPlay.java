@@ -53,6 +53,7 @@ final class AirPlayPlay implements OtherLink.Player {
     @Override
     public synchronized JSONObject connect() throws IOException {
         socket = new Socket();
+        OtherTvs.bind(socket, tv.address);
         socket.connect(new InetSocketAddress(tv.address, tv.port), 5000);
         socket.setSoTimeout(TIMEOUT_MS);
         socket.setTcpNoDelay(true);
@@ -76,7 +77,15 @@ final class AirPlayPlay implements OtherLink.Player {
         out.write(h.toString().getBytes(StandardCharsets.ISO_8859_1));
         if (body != null) out.write(body);
         out.flush();
-        return read();
+        try {
+            return read();
+        } catch (IOException e) {
+            // an answer not read (late, cut) would be taken as the next request's: the connection is done
+            out = null;
+            Socket s = socket;
+            if (s != null) s.close();
+            throw e;
+        }
     }
 
     private Answer read() throws IOException {

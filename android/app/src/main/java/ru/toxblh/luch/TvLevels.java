@@ -279,7 +279,7 @@ final class TvLevels {
      * A TV without Luch asked as luchd asks it (PROTOCOL.md 4e, "Other TVs"): a Cast TV its RECEIVER_STATUS, a DLNA
      * renderer GetVolume and GetMute; within the same 1.5 s, and a failure handled as a probe's.
      */
-    private static void askOther(String id, OtherTv way) {
+    static void askOther(String id, OtherTv way) {   // package: luch-parity asks through it
         JSONObject cast = null;
         String[] dlna = null;
         try {

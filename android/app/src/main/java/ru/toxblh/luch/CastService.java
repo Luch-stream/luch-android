@@ -542,6 +542,7 @@ public class CastService extends Service {
                     fail(service.getString(R.string.cast_other_gone, to.name), false);
                     return;
                 }
+                if (isOther) OtherDiscovery.lan(service);
                 link = isOther ? OtherLink.open(other) : Link.open(service, to);
                 if (ended) return;
                 String mode = plan.mode();

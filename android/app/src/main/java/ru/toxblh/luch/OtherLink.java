@@ -90,7 +90,14 @@ final class OtherLink implements TvLink {
     private volatile long alive = now();
     private String lastState = "";
     private double lastPos = -2;
+    /** When lastPos was told (ms on {@link #now}): while playing, the TV is that much further on. */
+    private long lastPosAt;
     private long lastToldAt;
+    /**
+     * Counts shows sent to the TV: odd while one is on its way. A poll that overlapped a show may describe the thing
+     * before it (the old link, its STOPPED during the switch): its state is not news and is dropped.
+     */
+    private volatile int shows;
 
     OtherLink(OtherTv tv, Player player) throws IOException {
         this.tv = tv;
@@ -113,6 +120,8 @@ final class OtherLink implements TvLink {
     static InetAddress route(InetAddress peer) throws IOException {
         if (peer.isLoopbackAddress()) return peer;
         try (DatagramSocket s = new DatagramSocket()) {
+            OtherTvs.Lan l = OtherTvs.lan;
+            if (l instanceof OtherTvs.DatagramLan) ((OtherTvs.DatagramLan) l).bind(s, peer);   // the Wi‑Fi's own address
             s.connect(new InetSocketAddress(peer, 9));
             InetAddress a = s.getLocalAddress();
             if (a == null || a.isAnyLocalAddress()) throw new SocketException("no route to " + peer.getHostAddress());
@@ -149,14 +158,32 @@ final class OtherLink implements TvLink {
         try {
             switch (m.optString("t")) {
                 case "media":
-                case "photo":
-                    // the gallery's next thing on this show: said ready as a receiver says it
-                    showMessage(m);
-                    inbox.add(new JSONObject().put("t", "photo".equals(m.optString("t")) ? "photo_ready" : "media_ready"));
+                case "photo": {
+                    // the gallery's next thing on this show: said ready, or refused, as a receiver says it
+                    String what = m.optString("t");
+                    try {
+                        showMessage(m);
+                    } catch (IOException refused) {
+                        if (closed) throw refused;
+                        String code = refused instanceof Link.Failure ? ((Link.Failure) refused).code : "failed";
+                        inbox.add(new JSONObject().put("t", "error").put("code", code).put("for", what)
+                                .put("detail", String.valueOf(refused.getMessage())));
+                        break;
+                    }
+                    inbox.add(new JSONObject().put("t", "photo".equals(what) ? "photo_ready" : "media_ready"));
                     break;
-                case "photo_index":
-                    showPhoto(m.optInt("index"));
+                }
+                case "photo_index": {
+                    int was = photoIndex;
+                    try {
+                        showPhoto(m.optInt("index"));
+                    } catch (IOException refused) {
+                        if (closed) throw refused;
+                        // the picture before stays up: the phone is told which, as a receiver tells its index
+                        inbox.add(new JSONObject().put("t", "photo_index").put("index", was));
+                    }
                     break;
+                }
                 case "media_cmd":
                     mediaCommand(m);
                     break;
@@ -242,9 +269,14 @@ final class OtherLink implements TvLink {
                 lastState = "";
                 lastPos = -2;
             }
-            player.show(new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
-                    msg.optBoolean("paused")));
-            if (msg.optBoolean("paused")) player.command("pause", 0);
+            shows++;
+            try {
+                player.show(new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
+                        msg.optBoolean("paused")));
+                if (msg.optBoolean("paused")) player.command("pause", 0);
+            } finally {
+                shows++;
+            }
             tellState(seenAfterShow(msg.optBoolean("paused")), true);
         } else {
             throw new Link.Failure("unsupported", "a TV without Luch shows no " + t);
@@ -263,7 +295,12 @@ final class OtherLink implements TvLink {
         JSONArray items = photos;
         if (items == null || i < 0 || i >= items.length()) return;
         JSONObject it = items.getJSONObject(i);
-        player.show(new Item(it.optString("url"), it.optString("mime"), it.optString("name"), true, false));
+        shows++;
+        try {
+            player.show(new Item(it.optString("url"), it.optString("mime"), it.optString("name"), true, false));
+        } finally {
+            shows++;
+        }
         photoIndex = i;
         inbox.add(new JSONObject().put("t", "photo_index").put("index", i));
     }
@@ -283,9 +320,12 @@ final class OtherLink implements TvLink {
             case "seek":
                 player.command("seek", Math.max(0, m.optDouble("pos", 0)));
                 break;
-            case "skip":
-                player.command("seek", Math.max(0, Math.max(0, lastPos) + m.optDouble("by", 0)));
+            case "skip": {
+                double at = position();
+                // where it is unknown (a TV that tells nothing), a skip from 0:00 would be a jump: none
+                if (at >= 0) player.command("seek", Math.max(0, at + m.optDouble("by", 0)));
                 break;
+            }
             default:
                 // rates, tracks: none of these ways takes them from here
                 break;
@@ -305,6 +345,7 @@ final class OtherLink implements TvLink {
         int failures = 0;
         while (!closed && !stopped) {
             Seen s;
+            int before = shows;
             try {
                 s = player.poll(POLL_MS);
                 failures = 0;
@@ -327,6 +368,7 @@ final class OtherLink implements TvLink {
                     inbox.add(v);
                 }
                 if (s.state == null) continue;
+                if ((before & 1) == 1 || shows != before) continue;   // it overlapped a show: about what was before
                 switch (s.state) {
                     case "replaced":
                         end("replaced_by_other");
@@ -354,14 +396,22 @@ final class OtherLink implements TvLink {
         }
     }
 
+    /** Where the video is now as last told, carried on while it plays; -1 when the TV never said. */
+    private synchronized double position() {
+        if (lastPos < 0) return -1;
+        return "playing".equals(lastState) ? lastPos + (now() - lastPosAt) / 1000.0 : lastPos;
+    }
+
     /** A media_state on a change of state or a jump, and every 5 s while it plays (the gallery's clock follows it). */
-    private void tellState(Seen s, boolean force) throws JSONException {
+    private synchronized void tellState(Seen s, boolean force) throws JSONException {
         String state = s.state;
         long now = now();
-        boolean jump = s.pos >= 0 && lastPos >= 0 && Math.abs(s.pos - lastPos) > 2.5;
+        double expected = position();
+        boolean jump = s.pos >= 0 && expected >= 0 && Math.abs(s.pos - expected) > 2.5;
         if (!force && state.equals(lastState) && !jump && now - lastToldAt < 5000) return;
         lastState = state;
         lastPos = s.pos;
+        lastPosAt = now;
         lastToldAt = now;
         JSONObject m = new JSONObject().put("t", "media_state").put("state", state).put("rate", 1);
         if (s.pos >= 0) m.put("pos", s.pos);

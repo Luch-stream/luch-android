@@ -49,7 +49,30 @@ final class OtherDiscovery {
     }
 
     /** One look shared by the screens that show TVs: the first starts it, the last to let go stops it. */
+    /** Connections to TVs without Luch put on the Wi‑Fi past a VPN, as Luch's are (LanRoute). */
+    static void lan(Context context) {
+        Context app = context.getApplicationContext();
+        OtherTvs.lan = new OtherTvs.DatagramLan() {
+            @Override
+            public void bind(java.net.Socket s, InetAddress to) {
+                LanRoute.bind(app, s, to);
+            }
+
+            @Override
+            public void bind(DatagramSocket s, InetAddress to) {
+                LanRoute.bind(app, s, to);
+            }
+
+            @Override
+            public java.net.URLConnection open(java.net.URL url) throws IOException {
+                android.net.Network n = LanRoute.lanFor(app, InetAddress.getByName(url.getHost()));
+                return n == null ? url.openConnection() : n.openConnection(url);
+            }
+        };
+    }
+
     static synchronized void hold(Context context) {
+        lan(context);
         if (holders++ > 0) return;
         OtherTvs.changed = Luch::notifyListeners;
         shared = new OtherDiscovery(context.getApplicationContext());
@@ -88,7 +111,9 @@ final class OtherDiscovery {
         }
         DatagramSocket s = ssdp;
         if (s != null) s.close();
-        OtherTvs.goneAll("");
+        synchronized (this) {   // a description still on its way adds nothing after this
+            OtherTvs.goneAll("");
+        }
     }
 
     // ---- mDNS ----
@@ -138,6 +163,16 @@ final class OtherDiscovery {
         nsd.resolveService(toResolve.poll(), new NsdManager.ResolveListener() {
             @Override
             public void onResolveFailed(NsdServiceInfo s, int error) {
+                // Before Android 14 one resolve runs at a time for the whole app: Luch's look and the other TVs'
+                // one (OtherDiscovery, ReceiverBrowse) take turns, so a busy answer is a try again, not a loss.
+                if (error == NsdManager.FAILURE_ALREADY_ACTIVE) {
+                    main.postDelayed(() -> {
+                        resolving = false;
+                        toResolve.addFirst(s);
+                        resolveNext();
+                    }, 250);
+                    return;
+                }
                 main.post(() -> {
                     resolving = false;
                     resolveNext();
@@ -183,8 +218,21 @@ final class OtherDiscovery {
             long next = 0;
             int sent = 0;
             byte[] buf = new byte[4096];
+            // a renderer answers every search while it is on; one silent for two searches went (no byebye is heard:
+            // the phone does not join the group, it only asks)
+            Map<String, Long> heard = new HashMap<>();
             while (!stopped) {
                 long now = System.currentTimeMillis();
+                if (now >= next && sent >= 2) {
+                    for (java.util.Iterator<Map.Entry<String, Long>> i = heard.entrySet().iterator(); i.hasNext(); ) {
+                        Map.Entry<String, Long> e = i.next();
+                        if (now - e.getValue() > 2 * SEARCH_EVERY_MS + 5000) {
+                            i.remove();
+                            described.remove(e.getKey());
+                            OtherTvs.gone("ssdp:" + e.getKey().split("::")[0]);
+                        }
+                    }
+                }
                 if (now >= next) {
                     s.send(new DatagramPacket(ask, ask.length, group, Dlna.SSDP_PORT));
                     // twice at first: one packet of UDP multicast is often lost on Wi-Fi
@@ -199,7 +247,9 @@ final class OtherDiscovery {
                 Map<String, String> h = Dlna.parse(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
                 String location = h == null ? null : h.get("location");
                 String usn = h == null ? null : h.get("usn");
-                if (location == null || usn == null || !described.add(usn)) continue;
+                if (location == null || usn == null) continue;
+                heard.put(usn, now);
+                if (!described.add(usn)) continue;
                 String key = "ssdp:" + usn.split("::")[0];
                 Thread d = new Thread(() -> describe(key, location, described, usn), "luch-ssdp-describe");
                 d.setDaemon(true);
@@ -213,7 +263,9 @@ final class OtherDiscovery {
     private void describe(String key, String location, Set<String> described, String usn) {
         try {
             OtherTv t = Dlna.describe(location, 3000);
-            if (t != null && !stopped) OtherTvs.found(key, t);
+            synchronized (this) {
+                if (t != null && !stopped) OtherTvs.found(key, t);
+            }
         } catch (IOException e) {
             described.remove(usn);   // asked again on the next answer
         }

@@ -115,7 +115,10 @@ final class BPlist {
     private static Map<String, Object> binary(byte[] b) {
         int t = b.length - 32;
         int offSize = b[t + 6], refSize = b[t + 7];
-        int n = (int) get(b, t + 8, 8), top = (int) get(b, t + 16, 8), table = (int) get(b, t + 24, 8);
+        long objects = get(b, t + 8, 8);
+        // each object takes a byte at least: a count past the data is a broken (or hostile) list, not an allocation
+        if (objects < 0 || objects > b.length || offSize < 1 || refSize < 1) return new LinkedHashMap<>();
+        int n = (int) objects, top = (int) get(b, t + 16, 8), table = (int) get(b, t + 24, 8);
         long[] offsets = new long[n];
         for (int i = 0; i < n; i++) offsets[i] = get(b, table + i * offSize, offSize);
         Map<String, Object> out = new LinkedHashMap<>();

@@ -97,7 +97,10 @@ public class OtherTvsTest {
         OtherTvs.Row living = rows.get(0);
         assertEquals(Arrays.asList("cast", "dlna", "airplay"), Arrays.asList(living.ways.get(0).way, living.ways.get(1).way,
                 living.ways.get(2).way));
-        assertEquals("cast:c1", living.receiver.id);
+        // named after its best way, known by the way found first (which stays as better ways turn up)
+        assertEquals("airplay:aa:bb:cc:00:11:22", living.receiver.id);
+        assertEquals("Living room TV", living.receiver.name);
+        assertEquals(8009, living.receiver.port);
         assertEquals("cast", living.way(null).way);
         assertEquals("dlna", living.way("dlna").way);
         assertEquals("cast", living.way("miracast").way);
@@ -108,6 +111,27 @@ public class OtherTvsTest {
         List<OtherTvs.Row> withLuch = OtherTvs.rows(Arrays.asList(cast, dlna, bedroom), Collections.singletonList(luch));
         assertEquals(1, withLuch.size());
         assertEquals("dlna:abc-2", withLuch.get(0).receiver.id);
+    }
+
+    /** A Cast device without a screen ("ca" bit 0 off: a speaker, a speaker group) is no TV, as luchd reads it. */
+    @Test
+    public void castSpeakersAndGroupsAreNotListed() {
+        assertNull(OtherTv.cast(txt("id", "g1", "fn", "Kitchen speakers", "ca", "2052"), "x", "192.168.1.41", 32187));
+        assertNotNull(OtherTv.cast(txt("id", "c1", "fn", "Living room TV", "ca", "201221"), "x", "192.168.1.40", 8009));
+        assertNotNull(OtherTv.cast(txt("id", "c2", "fn", "Old TV"), "x", "192.168.1.42", 8009));
+    }
+
+    /** A find is listed only once it settled: the TV's Luch receiver, which hides it, has the time to turn up. */
+    @Test
+    public void aFindIsListedOnceItSettled() throws Exception {
+        OtherTvs.goneAll("");
+        OtherTv cast = OtherTv.cast(txt("id", "c9", "fn", "Living room TV"), "x", "192.168.1.49", 8009);
+        OtherTvs.found("test:c9", cast);
+        assertTrue(OtherTvs.rows(Collections.emptyList()).isEmpty());
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        assertEquals(1, OtherTvs.rows(Collections.emptyList()).size());
+        OtherTvs.goneAll("test:");
+        assertTrue(OtherTvs.rows(Collections.emptyList()).isEmpty());
     }
 
     @Test

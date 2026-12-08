@@ -84,6 +84,9 @@ final class Ways {
         if (OtherTvs.isOther(r.id)) {
             OtherTvs.Row row = OtherTvs.row(r.id, Luch.receivers());
             if (row != null) return row.asWays();
+            // gone from the list a moment ago: its way, able to do nothing now (not Luch's, which would offer the screen)
+            String way = r.id.substring(0, r.id.indexOf(':'));
+            return Collections.singletonList(new Way(way, r.id, Collections.<String>emptyList()));
         }
         String key = of("luch", r.id, null);
         return Collections.singletonList(new Way(key, r.id, can(key)));

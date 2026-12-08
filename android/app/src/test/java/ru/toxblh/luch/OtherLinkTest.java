@@ -143,6 +143,157 @@ public class OtherLinkTest {
         }
     }
 
+    /**
+     * The next picture's LOAD ends the one before (IDLE INTERRUPTED of the old media session, said unasked): ours, not
+     * another sender's, so the show goes on, turn after turn.
+     */
+    @Test
+    public void castPhotoTurnsDoNotEndTheShow() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            List<String> urls = new ArrayList<>();
+            for (int i = 0; i < 3; i++) urls.add(srv.share(bytes("jpeg " + i), "image/jpeg", "p" + i + ".jpg", "127.0.0.1"));
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(urls, 0), "photo_ready", null);
+            assertEquals(0, until(l, "photo_index", 2000, null).getInt("index"));
+            List<JSONObject> seen = new ArrayList<>();
+            for (int i = 1; i <= 3; i++) {
+                l.send(new JSONObject().put("t", "photo_index").put("index", i % 3));
+                assertEquals(i % 3, until(l, "photo_index", 2000, seen).getInt("index"));
+            }
+            assertNoStop(l, 2500, seen);
+            l.close();
+        }
+    }
+
+    /** As for pictures, the gallery's next video on a Cast TV: the old media's INTERRUPTED does not end the show. */
+    @Test
+    public void castNextVideoDoesNotEndTheShow() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String a = srv.share(bytes("film a"), "video/mp4", "a.mp4", "127.0.0.1");
+            String b = srv.share(bytes("film b"), "video/mp4", "b.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(media(a, "video/mp4"), "media_ready", null);
+            List<JSONObject> seen = new ArrayList<>();
+            until(l, "media_state", 2000, seen);
+            l.send(media(b, "video/mp4"));
+            until(l, "media_ready", 3000, seen);
+            assertNoStop(l, 2500, seen);
+            l.close();
+        }
+    }
+
+    /** A Cast TV tells its position on changes only: the phone carries it on, and a skip goes from where it is now. */
+    @Test
+    public void castPositionIsCarriedOnAndSkipGoesFromIt() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("film"), "video/mp4", "Holiday.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            tv.posFrom = 100;   // as if it had played a while
+            l.request(media(url, "video/mp4"), "media_ready", null);
+            tv.posFrom = 120;
+            tv.playingSince = System.currentTimeMillis();
+            Thread.sleep(200);
+            // the LOAD's answer said ~0 s: a seek makes the TV tell where it is (120 s)
+            l.send(new JSONObject().put("t", "media_cmd").put("do", "seek").put("pos", 120));
+            assertTrue(tv.saw("SEEK 120", 2000));
+            Thread.sleep(6500);   // no news from the TV meanwhile: the phone's states go on from 120
+            List<JSONObject> seen = new ArrayList<>();
+            JSONObject st = until(l, "media_state", 2000, seen);
+            while (true) {
+                try {
+                    JSONObject m = l.next(50);
+                    if ("media_state".equals(m.optString("t"))) st = m;
+                } catch (SocketTimeoutException drained) {
+                    break;
+                }
+            }
+            assertTrue("carried on past 123 s: " + st, st.getDouble("pos") > 123);
+            l.send(new JSONObject().put("t", "media_cmd").put("do", "skip").put("by", 10));
+            boolean near = false;
+            for (int i = 0; i < 20 && !near; i++) {
+                Thread.sleep(100);
+                for (String e : new ArrayList<>(tv.log)) {
+                    if (e.startsWith("SEEK ")) {
+                        long to = Long.parseLong(e.substring(5));
+                        near |= to >= 134 && to <= 140;
+                    }
+                }
+            }
+            assertTrue("a skip of 10 s from about 127 s: " + tv.log, near);
+            l.close();
+        }
+    }
+
+    /** The gallery's next thing refused by the TV is said as a receiver says it (error for media), not lost. */
+    @Test
+    public void aRefusedNextItemIsAnErrorMessage() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String a = srv.share(bytes("film a"), "video/mp4", "a.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(media(a, "video/mp4"), "media_ready", null);
+            tv.failLoads = true;
+            l.send(media("http://127.0.0.1:1/b.mkv", "video/x-matroska"));
+            JSONObject e = until(l, "error", 3000, null);
+            assertEquals("media", e.getString("for"));
+            assertEquals("failed", e.getString("code"));
+            l.close();
+        }
+    }
+
+    /** A slow renderer: polls while the next picture's Play is on its way see the new link, and must not end the show. */
+    @Test
+    public void dlnaPhotoTurnOnASlowTvDoesNotEndTheShow() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            List<String> urls = new ArrayList<>();
+            for (int i = 0; i < 2; i++) urls.add(srv.share(bytes("jpeg " + i), "image/jpeg", "p" + i + ".jpg", "127.0.0.1"));
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(urls, 0), "photo_ready", null);
+            assertEquals(0, until(l, "photo_index", 2000, null).getInt("index"));
+            tv.slowPlayMs = 2500;   // two polls or more while Play is on its way
+            l.send(new JSONObject().put("t", "photo_index").put("index", 1));
+            List<JSONObject> seen = new ArrayList<>();
+            assertEquals(1, until(l, "photo_index", 1000, seen).getInt("index"));   // send() returned after Play
+            tv.slowPlayMs = 0;
+            assertNoStop(l, 2500, seen);
+            l.close();
+        }
+    }
+
+    /** A video started paused on a renderer still TRANSITIONING: its 701 to Pause is waited out, not a failure. */
+    @Test
+    public void dlnaPausedStartWaitsOutTransitioning() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("film"), "video/mp4", "Holiday.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            tv.transitioningMs = 1000;
+            l.request(media(url, "video/mp4").put("paused", true), "media_ready", null);
+            assertTrue(tv.log.contains("Pause refused"));
+            assertEquals("PAUSED_PLAYBACK", tv.state);
+            l.close();
+        }
+    }
+
+    private static void assertNoStop(TvLink l, long ms, List<JSONObject> seen) throws IOException {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) {
+            try {
+                JSONObject m = l.next(200);
+                seen.add(m);
+            } catch (SocketTimeoutException quiet) {
+                // nothing new
+            }
+        }
+        for (JSONObject m : seen) {
+            assertTrue("the show ended: " + seen, !"stop".equals(m.optString("t")) && !"error".equals(m.optString("t")));
+        }
+    }
+
     @Test
     public void aVideoOnDlnaIsSetPlayedPolledAndStopped() throws Exception {
         try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {

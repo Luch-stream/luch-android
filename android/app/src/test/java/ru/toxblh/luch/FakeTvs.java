@@ -146,6 +146,13 @@ final class FakeTvs {
     static final class Cast extends Fake {
         volatile double level = 0.35;
         volatile boolean muted, launched;
+        /** The media session: a new one each LOAD, the old one told IDLE INTERRUPTED first, as a Chromecast does. */
+        volatile int session;
+        /** Where the media is, and since when it plays from there (a Chromecast tells it on changes only). */
+        volatile double posFrom = 0;
+        volatile long playingSince = -1;
+        /** LOADs answered LOAD_FAILED (a kind of file the device cannot play). */
+        volatile boolean failLoads;
         /** The sender's connection to the app, for news the TV sends of itself (played out, stopped on the TV). */
         private volatile OutputStream app;
         private volatile String appPeer = "";
@@ -185,9 +192,15 @@ final class FakeTvs {
                             .put("volume", new JSONObject().put("level", level).put("muted", muted)));
         }
 
-        private static JSONObject mediaStatus(int requestId, String state, String idle) throws Exception {
-            JSONObject st = new JSONObject().put("mediaSessionId", 1).put("playerState", state).put("currentTime", 1.0)
-                    .put("media", new JSONObject().put("duration", 10.0));
+        private JSONObject mediaStatus(int requestId, String state, String idle) throws Exception {
+            return mediaStatus(requestId, session, state, idle);
+        }
+
+        private JSONObject mediaStatus(int requestId, int sessionId, String state, String idle) throws Exception {
+            long since = playingSince;
+            double pos = posFrom + (since >= 0 ? (System.currentTimeMillis() - since) / 1000.0 : 0);
+            JSONObject st = new JSONObject().put("mediaSessionId", sessionId).put("playerState", state).put("currentTime", pos)
+                    .put("media", new JSONObject().put("duration", 600.0));
             if (idle != null) st.put("idleReason", idle);
             return new JSONObject().put("type", "MEDIA_STATUS").put("requestId", requestId).put("status", new JSONArray().put(st));
         }
@@ -220,14 +233,38 @@ final class FakeTvs {
                     case "LOAD":
                         app = out;
                         appPeer = m.source;
-                        fetch(b.getJSONObject("media").getString("contentId"));
                         log.add("LOAD " + b.getJSONObject("media").getString("contentType") + " "
                                 + b.getJSONObject("media").getString("streamType"));
+                        if (failLoads) {
+                            answer = new JSONObject().put("type", "LOAD_FAILED").put("requestId", id);
+                            break;
+                        }
+                        fetch(b.getJSONObject("media").getString("contentId"));
+                        if (session > 0) {
+                            // the media before is over: said unasked, before the new one's answer
+                            reply(out, m, CastV2.NS_MEDIA, mediaStatus(0, session, "IDLE", "INTERRUPTED"));
+                        }
+                        session++;
+                        posFrom = 0;
+                        playingSince = System.currentTimeMillis();
                         answer = mediaStatus(id, "PLAYING", null);
                         break;
-                    case "PAUSE": answer = mediaStatus(id, "PAUSED", null); break;
+                    case "PAUSE":
+                        posFrom = posNow();
+                        playingSince = -1;
+                        answer = mediaStatus(id, "PAUSED", null);
+                        break;
                     case "PLAY":
-                    case "SEEK": answer = mediaStatus(id, "PLAYING", null); break;
+                        posFrom = posNow();
+                        playingSince = System.currentTimeMillis();
+                        answer = mediaStatus(id, "PLAYING", null);
+                        break;
+                    case "SEEK":
+                        log.add("SEEK " + Math.round(b.optDouble("currentTime")));
+                        posFrom = b.optDouble("currentTime");
+                        playingSince = System.currentTimeMillis();
+                        answer = mediaStatus(id, "PLAYING", null);
+                        break;
                     default: break;
                 }
                 if (answer != null) {
@@ -236,6 +273,11 @@ final class FakeTvs {
                     }
                 }
             }
+        }
+
+        double posNow() {
+            long since = playingSince;
+            return posFrom + (since >= 0 ? (System.currentTimeMillis() - since) / 1000.0 : 0);
         }
 
         private static void reply(OutputStream out, CastV2.Message to, String ns, JSONObject body) throws IOException {
@@ -318,6 +360,10 @@ final class FakeTvs {
         volatile boolean muted;
         /** The upnp:class of the last SetAVTransportURI. */
         volatile String lastClass = "";
+        /** How long Play takes to answer (TRANSITIONING meanwhile, the new link already its TrackURI), as slow TVs do. */
+        volatile long slowPlayMs;
+        /** How long it stays TRANSITIONING after Play answered; Pause meanwhile is refused with 701. */
+        volatile long transitioningMs;
 
         Renderer() throws IOException {
             super(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()));
@@ -362,8 +408,36 @@ final class FakeTvs {
                         state = "STOPPED";
                         fetch(uri);
                         break;
-                    case "Play": state = "PLAYING"; break;
-                    case "Pause": state = "PAUSED_PLAYBACK"; break;
+                    case "Play": {
+                        state = "TRANSITIONING";
+                        if (slowPlayMs > 0) Thread.sleep(slowPlayMs);
+                        long t = transitioningMs;
+                        if (t <= 0) {
+                            state = "PLAYING";
+                        } else {
+                            Thread p = new Thread(() -> {
+                                try {
+                                    Thread.sleep(t);
+                                } catch (InterruptedException ignored) {
+                                    return;
+                                }
+                                if ("TRANSITIONING".equals(state)) state = "PLAYING";
+                            });
+                            p.setDaemon(true);
+                            p.start();
+                        }
+                        break;
+                    }
+                    case "Pause":
+                        if ("TRANSITIONING".equals(state)) {
+                            log.add("Pause refused");
+                            answer(out, 500, "text/xml", ("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                                    + "<s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode><errorDescription>Transition not available"
+                                    + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
+                            continue;
+                        }
+                        state = "PAUSED_PLAYBACK";
+                        break;
                     case "Stop": state = "STOPPED"; break;
                     case "GetTransportInfo":
                         outArgs.append("<CurrentTransportState>").append(state).append("</CurrentTransportState>")

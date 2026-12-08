@@ -59,7 +59,7 @@ final class Dlna {
 
     /** The renderer described at {@code location}, null when it is none; IOException when it cannot be fetched. */
     static OtherTv describe(String location, int timeoutMs) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(location).openConnection();
+        HttpURLConnection c = OtherTvs.open(location);
         try {
             c.setConnectTimeout(timeoutMs);
             c.setReadTimeout(timeoutMs);
@@ -85,7 +85,7 @@ final class Dlna {
 
     /** Calls {@code action}; the answer's body, or an IOException with the UPnP error. */
     static String call(String url, String type, int timeoutMs, String action, String... args) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = OtherTvs.open(url);
         try {
             c.setConnectTimeout(timeoutMs);
             c.setReadTimeout(timeoutMs);
@@ -221,8 +221,29 @@ final class Dlna {
         @Override
         public void command(String what, double p) throws IOException {
             if ("seek".equals(what)) av("Seek", "InstanceID", "0", "Unit", "REL_TIME", "Target", hms(p));
-            else if ("pause".equals(what)) av("Pause", "InstanceID", "0");
+            else if ("pause".equals(what)) pause();
             else av("Play", "InstanceID", "0", "Speed", "1");
+        }
+
+        /** Pause; a TV still starting the link (TRANSITIONING) answers 701 until it plays, so it is asked again. */
+        private void pause() throws IOException {
+            long until = System.nanoTime() / 1_000_000 + START_WITHIN_MS / 3;
+            while (true) {
+                try {
+                    av("Pause", "InstanceID", "0");
+                    return;
+                } catch (IOException e) {
+                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("701")) {
+                        throw e;
+                    }
+                }
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted");
+                }
+            }
         }
 
         @Override
