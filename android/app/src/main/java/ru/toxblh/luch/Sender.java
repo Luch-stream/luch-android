@@ -73,7 +73,7 @@ final class Sender {
         return s != null && !s.ended;
     }
 
-    /** The preference of "Watch the TV's heat and battery"; off until chosen. */
+    /** The preference of "Watch the TV's heat"; off until chosen. */
     static final String WATCH_DEVICE = "watch_device";
 
     /** Whether a start asks the receiver for its heat badge (PROTOCOL.md 5). */

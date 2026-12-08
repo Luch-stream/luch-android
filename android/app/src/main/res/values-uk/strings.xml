@@ -67,7 +67,7 @@
     <string name="codec_auto">Авто</string>
     <string name="sound_label">Передавати звук цього пристрою</string>
     <string name="sound_format">Формат звуку</string>
-    <string name="watch_device_label">Стежити за нагрівом і батареєю телевізора</string>
+    <string name="watch_device_label">Стежити за нагрівом телевізора</string>
     <string name="state_sending">Іде показ</string>
     <string name="action_stop_send">Зупинити показ</string>
     <string name="stat_sent">Надіслано</string>
