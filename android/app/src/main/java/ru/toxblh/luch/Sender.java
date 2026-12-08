@@ -64,9 +64,10 @@ final class Sender {
     private static final int MAX_LONG_SIDE = 1920, FPS = 60;
     /**
      * An encoder that made frames and then none for this long is nudged (a still screen is repeated ten times only,
-     * EncoderStall); nothing for PROBE_MS after the nudge and it has broken.
+     * EncoderStall), again after each PROBE_MS with nothing; NUDGES unanswered with the screen on and it has broken.
      */
     private static final long STALL_MS = 5000, PROBE_MS = 2000;
+    private static final int NUDGES = 3;
 
     /** A system property, through getprop, which every app may run: "" when unset. */
     static String getprop(String name) {
@@ -788,11 +789,21 @@ final class Sender {
          * surface again, which draws the screen into it once more, and the frame made of it is a key frame.
          */
         private void nudge() {
+            // the key frame asked for first, so that the frame the redraw brings is one
+            Bundle b = new Bundle();
+            b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+            encoder.setParameters(b);
             if (display != null && encoderInput != null) {
                 display.setSurface(null);
                 display.setSurface(encoderInput);
             }
-            wantKey = true;
+        }
+
+        /** The phone's own screen is on and drawn (not off, not dozing): only then does a still screen mean quiet. */
+        private boolean screenOn() {
+            DisplayManager dm = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
+            android.view.Display d = dm == null ? null : dm.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            return d == null || d.getState() == android.view.Display.STATE_ON;
         }
 
         /** Lets go of the encoder at work, which the virtual display no longer draws into. */
@@ -1003,7 +1014,7 @@ final class Sender {
             // Frames out of the encoder at work: one quiet for STALL_MS after its first is nudged, and broken only if
             // the nudge brings nothing either (EncoderStall: a still screen stops being repeated after ten frames).
             int made = 0;
-            EncoderStall stall = new EncoderStall(STALL_MS, PROBE_MS, SystemClock.elapsedRealtime());
+            EncoderStall stall = new EncoderStall(STALL_MS, PROBE_MS, NUDGES, SystemClock.elapsedRealtime());
             while (!ended) {
                 int[] want = pendingSize;
                 Plan moved = null;
@@ -1036,12 +1047,12 @@ final class Sender {
                             throw new IllegalStateException("the test switch: fail-after:" + failAfter);
                         }
                     } else {
-                        EncoderStall.Verdict v = stall.quiet(SystemClock.elapsedRealtime());
+                        EncoderStall.Verdict v = stall.quiet(SystemClock.elapsedRealtime(), screenOn());
                         if (v == EncoderStall.Verdict.NUDGE) {
                             nudge();
                         } else if (v == EncoderStall.Verdict.BROKEN) {
-                            throw new IllegalStateException("no frame for " + (STALL_MS + PROBE_MS) / 1000
-                                    + " s, a redraw asked for brought none");
+                            throw new IllegalStateException("no frame for " + (STALL_MS + NUDGES * PROBE_MS) / 1000
+                                    + " s with the screen on, " + NUDGES + " redraws asked for brought none");
                         }
                     }
                 } catch (IllegalStateException broke) {   // MediaCodec.CodecException is one

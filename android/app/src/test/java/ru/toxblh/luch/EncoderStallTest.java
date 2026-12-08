@@ -7,48 +7,67 @@ import org.junit.Test;
 
 /**
  * An encoder gone quiet: a still screen is repeated ten times only (AOSP GraphicBufferSource,
- * kRepeatLastFrameCount), so quiet alone is not broken; the display is nudged first.
+ * kRepeatLastFrameCount), so quiet alone is not broken. The display is nudged, a few times, and only with the screen
+ * on and every nudge unanswered is it broken.
  */
 public class EncoderStallTest {
     private static final long STALL = 5000, PROBE = 2000;
+    private static final int NUDGES = 3;
+
+    private static EncoderStall stall() {
+        return new EncoderStall(STALL, PROBE, NUDGES, 0);
+    }
 
     @Test
     public void quietBeforeTheFirstFrameIsTheStartsBusiness() {
-        EncoderStall s = new EncoderStall(STALL, PROBE, 0);
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(60_000));
+        assertEquals(EncoderStall.Verdict.FINE, stall().quiet(60_000, true));
     }
 
     @Test
     public void aStillScreenIsNudgedNotBroken() {
-        EncoderStall s = new EncoderStall(STALL, PROBE, 0);
+        EncoderStall s = stall();
         s.frame(1000);
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(5999));
-        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001));
-        // the nudge is asked for once, then its answer is waited for
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(6500));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(5999, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001, true));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(6500, true));
         // the nudge drew a frame: the screen was only still, and a long stillness later is nudged again
         s.frame(6100);
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(9000));
-        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(11_200));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(9000, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(11_200, true));
         s.frame(11_300);
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(16_000));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(16_000, true));
     }
 
     @Test
-    public void nothingAfterTheNudgeIsBroken() {
-        EncoderStall s = new EncoderStall(STALL, PROBE, 0);
+    public void onlyEveryNudgeUnansweredIsBroken() {
+        EncoderStall s = stall();
         s.frame(1000);
-        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001));
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(8000));
-        assertEquals(EncoderStall.Verdict.BROKEN, s.quiet(8002));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001, true));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(8000, true));
+        assertEquals("a second nudge", EncoderStall.Verdict.NUDGE, s.quiet(8002, true));
+        assertEquals("a third", EncoderStall.Verdict.NUDGE, s.quiet(10_003, true));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(12_003, true));
+        assertEquals(EncoderStall.Verdict.BROKEN, s.quiet(12_004, true));
+    }
+
+    @Test
+    public void withTheScreenOffQuietIsNothing() {
+        // A phone's screen off or dozing draws nothing: no nudge counts against the encoder, and quiet starts over.
+        EncoderStall s = stall();
+        s.frame(1000);
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001, true));
+        for (long t = 6100; t < 60_000; t += 100) assertEquals(EncoderStall.Verdict.FINE, s.quiet(t, false));
+        // back on: a fresh stall time before the next nudge
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(64_000, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(65_001, true));
     }
 
     @Test
     public void aNewEncoderStartsAfresh() {
-        EncoderStall s = new EncoderStall(STALL, PROBE, 0);
+        EncoderStall s = stall();
         s.frame(1000);
-        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001, true));
         s.reset(7000);
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(60_000));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(60_000, true));
     }
 }
