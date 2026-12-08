@@ -1143,7 +1143,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         episodeCard.setVisibility(View.VISIBLE);
     }
 
-    /** Twice a second: the card's countdown (held while paused), its end, and the switch given up on after 40 s. */
+    /** Twice a second: the card's countdown (held unless it plays), its end, and the switch given up on after 40 s. */
     private void episodeTick() {
         long now = android.os.SystemClock.elapsedRealtime();
         if (ending.gaveUp(now)) {
@@ -1155,7 +1155,9 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         ExoPlayer p = player;
         boolean live = p != null && prepared && p.isCurrentMediaItemLive();
         boolean wasUp = ending.cardUp();
-        int left = !prepared || ended ? -1 : ending.card(nav(), position(), duration(), live, now, wantPlaying);
+        boolean plays = p != null && EpisodeNav.Ending.counts(p.getPlaybackState(), p.getPlayWhenReady(),
+                p.getPlaybackSuppressionReason());
+        int left = !prepared || ended ? -1 : ending.card(nav(), position(), duration(), live, now, plays);
         if (left == 0) {
             goEpisode("next");
         } else if (left > 0) {

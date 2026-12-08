@@ -257,6 +257,15 @@ final class EpisodeNav {
             return left <= 0 ? 0 : (int) ((left + 999) / 1000);
         }
 
+        /**
+         * Whether the video really plays, so the card counts: ready, asked to play and not held back (by a lost audio
+         * focus, say). Paused, buffering, ended: the count holds. {@link androidx.media3.common.Player}'s values.
+         */
+        static boolean counts(int state, boolean playWhenReady, int suppression) {
+            return state == androidx.media3.common.Player.STATE_READY && playWhenReady
+                    && suppression == androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_NONE;
+        }
+
         boolean cardUp() {
             return cardUp;
         }

@@ -7,6 +7,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import androidx.media3.common.Player;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -123,6 +125,19 @@ public class EpisodeNavTest {
         assertEquals(-1, nav("{\"next\":{},\"outro_at\":59.9}").cardAt(0, false));
         assertEquals("60 s and on: taken", 60_000, nav("{\"next\":{},\"outro_at\":60}").cardAt(-1, false));
         assertEquals(1_280_000, nav("{\"next\":{},\"outro_at\":1280}").cardAt(-1, false));
+    }
+
+    @Test
+    public void onlyRealPlaybackCounts() {
+        assertTrue(EpisodeNav.Ending.counts(Player.STATE_READY, true, Player.PLAYBACK_SUPPRESSION_REASON_NONE));
+        assertFalse("buffering", EpisodeNav.Ending.counts(Player.STATE_BUFFERING, true,
+                Player.PLAYBACK_SUPPRESSION_REASON_NONE));
+        assertFalse("paused", EpisodeNav.Ending.counts(Player.STATE_READY, false,
+                Player.PLAYBACK_SUPPRESSION_REASON_NONE));
+        assertFalse("audio focus lost", EpisodeNav.Ending.counts(Player.STATE_READY, true,
+                Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS));
+        assertFalse(EpisodeNav.Ending.counts(Player.STATE_IDLE, true, Player.PLAYBACK_SUPPRESSION_REASON_NONE));
+        assertFalse(EpisodeNav.Ending.counts(Player.STATE_ENDED, true, Player.PLAYBACK_SUPPRESSION_REASON_NONE));
     }
 
     @Test

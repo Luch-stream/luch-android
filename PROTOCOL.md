@@ -566,8 +566,9 @@ sender   → a new {"t":"media",...} (the other episode, from 0:00, with its own
   those that exist; up and down move between the rows, OK picks; the remote's previous and next keys do the same.
   Near the end (at `outro_at`, else 30 s before the end of a video longer than two minutes; an `outro_at` before
   half the video or past its end is ignored, and with the length unknown one before 60 s) a card says "Next
-  episode in N…" for 10 s, with Cancel (Back or OK on it), the count held while paused; then, or at the end, the
-  receiver asks for the next one. Without `nav.next` the end is as before. Titles are shown on one line.
+  episode in N…" for 10 s, with Cancel (Back or OK on it), the count held while the video does not play (paused,
+  buffering); then, or at the end, the receiver asks for the next one. Without `nav.next` the end is as before.
+  Titles are shown on one line.
 - **`media_go`** goes only when `nav` has that side. The receiver says "Switching…" and keeps what plays until a
   new `media` comes. It gives up after 40 s, or at once on `nav_failed`, says that the episode could not be switched,
   and goes on (or ends, after the end). A sender that cannot switch (the page closed, the browser gone) answers
