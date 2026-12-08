@@ -750,6 +750,7 @@ final class Sender {
                     } catch (java.io.EOFException closed) {
                         break;
                     }
+                    TvLevels.heard(to.id, m);   // the TVs page shows its volume and battery (4e)
                     switch (m.optString("t")) {
                         case "ready":
                             // a new size is a new session on the receiver: new ports, and over TLS a new key

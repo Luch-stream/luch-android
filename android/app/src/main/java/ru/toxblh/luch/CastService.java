@@ -616,6 +616,7 @@ public class CastService extends Service {
                 } catch (SocketTimeoutException | EOFException gone) {
                     break;
                 }
+                TvLevels.heard(to.id, m);   // the TVs page shows its volume and battery (4e)
                 switch (m.optString("t")) {
                     case "photo_index": {
                         PhotoTurns.Heard heard = turns.heard(m.optInt("index"), SystemClock.uptimeMillis());

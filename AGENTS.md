@@ -35,6 +35,8 @@ sides together.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
     port and known there as its Bluetooth device), `DirectGroup` (the Wi-Fi Direct group), `Direct` (the answers,
     names and passphrases, the group's lifetime, who is asked; plain Java with a JVM test).
+  - `DeviceState`: battery, cable, heat for `hw.device` and `stats`; its `Tell` says when `{"t":"device"}` goes to the
+    connected senders (PROTOCOL.md 4e; the schema of that message is `protocol/schema/device.json`).
   - `LowLatencyDecoder`: decoder setup; `Bench` and `Caps`: what the TV can do, sent in the welcome. `Av1`: AV1
     temporal units (PROTOCOL.md 4, video): the sender's key frames with the sequence header, what the decoder is
     given (no temporal delimiter, the last sequence header for a decoder made again); plain Java with a JVM test.
@@ -83,6 +85,8 @@ sides together.
     screen for the remote (`tvTop`, the panel on the right scrolling alone); a phone or tablet its home of three
     pages under a bar or rail (`phoneShell`: TVs, Gallery, Settings; the receiver is in Settings). Each TV on the TVs
     page says how it is reached and what that can do (`Ways`, JVM-tested; `WayViews`), with "Other ways…";
+    under it its volume and battery (`TvLevels`: a probe when the page opens, then what a show hears; PROTOCOL.md 4e,
+    JVM-tested against luch-parity's `spec/levels.json`, copied into the test resources);
     `WaysScreenTest` checks it. `Ui` holds the
     palette, dark or light (`Ui.theme`, the "look" setting; a TV and the picture screens are always dark).
     `GalleryUxTest` checks both on an emulator of each kind.
