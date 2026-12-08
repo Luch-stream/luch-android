@@ -62,8 +62,11 @@ final class Sender {
         return s;
     }
     private static final int MAX_LONG_SIDE = 1920, FPS = 60;
-    /** An encoder that made frames and then none for this long has broken (a still screen is repeated every 100 ms). */
-    private static final long STALL_MS = 5000;
+    /**
+     * An encoder that made frames and then none for this long is nudged (a still screen is repeated ten times only,
+     * EncoderStall); nothing for PROBE_MS after the nudge and it has broken.
+     */
+    private static final long STALL_MS = 5000, PROBE_MS = 2000;
 
     /** A system property, through getprop, which every app may run: "" when unset. */
     static String getprop(String name) {
@@ -766,6 +769,18 @@ final class Sender {
             config = null;
         }
 
+        /**
+         * The screen has been still long enough that nothing more goes into the encoder: the display is given its
+         * surface again, which draws the screen into it once more, and the frame made of it is a key frame.
+         */
+        private void nudge() {
+            if (display != null && encoderInput != null) {
+                display.setSurface(null);
+                display.setSurface(encoderInput);
+            }
+            wantKey = true;
+        }
+
         /** Lets go of the encoder at work, which the virtual display no longer draws into. */
         private void releaseEncoder() {
             MediaCodec old = encoder;
@@ -971,10 +986,10 @@ final class Sender {
             String name = encoder.getName();
             String codec = MirrorSession.codecName(mime);
             String res = size[0] + "x" + size[1];
-            // Frames out of the encoder at work, and when the last came: one that makes none for STALL_MS after its
-            // first (a still screen is repeated every 100 ms, makeEncoder) is taken to have broken.
+            // Frames out of the encoder at work: one quiet for STALL_MS after its first is nudged, and broken only if
+            // the nudge brings nothing either (EncoderStall: a still screen stops being repeated after ten frames).
             int made = 0;
-            long lastOut = SystemClock.elapsedRealtime();
+            EncoderStall stall = new EncoderStall(STALL_MS, PROBE_MS, SystemClock.elapsedRealtime());
             while (!ended) {
                 int[] want = pendingSize;
                 Plan moved = null;
@@ -1002,12 +1017,18 @@ final class Sender {
                         pts = info.presentationTimeUs;
                         encoder.releaseOutputBuffer(i, false);
                         made++;
-                        lastOut = SystemClock.elapsedRealtime();
+                        stall.frame(SystemClock.elapsedRealtime());
                         if (failAfter >= 0 && made > failAfter) {
                             throw new IllegalStateException("the test switch: fail-after:" + failAfter);
                         }
-                    } else if (made > 0 && SystemClock.elapsedRealtime() - lastOut > STALL_MS) {
-                        throw new IllegalStateException("no frame for " + STALL_MS / 1000 + " s");
+                    } else {
+                        EncoderStall.Verdict v = stall.quiet(SystemClock.elapsedRealtime());
+                        if (v == EncoderStall.Verdict.NUDGE) {
+                            nudge();
+                        } else if (v == EncoderStall.Verdict.BROKEN) {
+                            throw new IllegalStateException("no frame for " + (STALL_MS + PROBE_MS) / 1000
+                                    + " s, a redraw asked for brought none");
+                        }
                     }
                 } catch (IllegalStateException broke) {   // MediaCodec.CodecException is one
                     if (ended) throw broke;
@@ -1022,7 +1043,7 @@ final class Sender {
                     name = encoder.getName();
                     codec = MirrorSession.codecName(mime);
                     made = 0;
-                    lastOut = SystemClock.elapsedRealtime();
+                    stall.reset(SystemClock.elapsedRealtime());
                 }
                 if (data != null) {
                     if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
