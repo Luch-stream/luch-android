@@ -93,6 +93,11 @@ sides together.
     palette, dark or light (`Ui.theme`, the "look" setting; a TV and the picture screens are always dark).
     `GalleryUxTest` checks both on an emulator of each kind.
 - `android/app/src/androidTest/`: on-device tests; `MirrorStartTest` plays the sender over localhost.
+- `SoakTest` (on-device, only when asked): long and repeated sessions for profiling and leak hunting, e.g.
+  `adb -s <emulator> shell am instrument -w -e class ru.toxblh.luch.SoakTest#mirrorCycles -e soak mirror -e cycles 50
+  -e dump 1 ru.toxblh.luch.dev.test/androidx.test.runner.AndroidJUnitRunner` (also `mirrorLong` with `-e minutes`,
+  `mediaCycles`, `photoCycles`, `docCycles`). It logs heap, native heap, PSS, fds and threads under the tag LuchSoak;
+  `-e dump 1` leaves heap dumps in the app's files for `run-as`.
 - `tools/testsend.py`: a test sender (ffmpeg's test pattern) for checking a receiver by hand.
 
 ## Build and test
