@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * One way to a TV without Luch, as discovery found it: a Google Cast device (mDNS {@code _googlecast._tcp}), a DLNA
+ * renderer (SSDP, then its description) or an AirPlay receiver (mDNS {@code _airplay._tcp}). Its id is the way and the
+ * device's own id ("cast:…", "dlna:…", "airplay:…", as luchd names them), so it stays the same across addresses and
+ * restarts. Plain Java: made from what an announcement says, in the app and in tests alike.
+ */
+final class OtherTv {
+    static final String CAST = "cast", DLNA = "dlna", AIRPLAY = "airplay";
+
+    final String way, id, name, model, address;
+    final int port;
+    /** DLNA: the AVTransport and RenderingControl control URLs and service types (rendering null when it has none). */
+    final String avTransport, avType, rendering, renderingType;
+    /** AirPlay: the feature bits of its TXT {@code features} (two 32-bit words). */
+    final long features;
+
+    private OtherTv(String way, String id, String name, String model, String address, int port, String avTransport,
+                    String avType, String rendering, String renderingType, long features) {
+        this.way = way;
+        this.id = id;
+        this.name = name;
+        this.model = model;
+        this.address = address;
+        this.port = port;
+        this.avTransport = avTransport;
+        this.avType = avType;
+        this.rendering = rendering;
+        this.renderingType = renderingType;
+        this.features = features;
+    }
+
+    /** A Cast device from its TXT ({@code id}, {@code fn} its name, {@code md} its model); null without an id. */
+    static OtherTv cast(Map<String, String> txt, String instance, String address, int port) {
+        String id = txt.get("id");
+        if (id == null || id.isEmpty()) return null;
+        String name = txt.get("fn");
+        return new OtherTv(CAST, "cast:" + id, name == null || name.isEmpty() ? instance : name, orEmpty(txt.get("md")),
+                address, port, null, null, null, null, 0);
+    }
+
+    /**
+     * An AirPlay receiver from its {@code _airplay._tcp} TXT ({@code deviceid}, {@code features}, {@code model}); null
+     * without a device id, or for one that plays no video by link (no feature bit 0: a speaker).
+     */
+    static OtherTv airplay(Map<String, String> txt, String instance, String address, int port) {
+        String device = txt.get("deviceid");
+        if (device == null || device.isEmpty()) return null;
+        long f = features(orEmpty(txt.get("features")));
+        if (!bit(f, F_VIDEO)) return null;
+        return new OtherTv(AIRPLAY, "airplay:" + device.toLowerCase(Locale.ROOT), instance, orEmpty(txt.get("model")),
+                address, port, null, null, null, null, f);
+    }
+
+    /**
+     * A DLNA renderer from its description at {@code location}: its control URLs made absolute (against URLBase, else
+     * the location); null for a device that has no AVTransport, no UDN, or no address in its location.
+     */
+    static OtherTv dlna(String location, String desc) {
+        String base = TvXml.text(desc, "URLBase");
+        if (base == null || !base.startsWith("http")) base = location;
+        String av = null, avType = null, rc = null, rcType = null;
+        for (String s : TvXml.all(desc, "service")) {
+            String ty = orEmpty(TvXml.text(s, "serviceType"));
+            String url = TvXml.text(s, "controlURL");
+            if (url == null) continue;
+            if (ty.startsWith(Dlna.AV_TRANSPORT) && av == null) {
+                av = resolve(base, url);
+                avType = ty;
+            } else if (ty.startsWith(Dlna.RENDERING) && rc == null) {
+                rc = resolve(base, url);
+                rcType = ty;
+            }
+        }
+        String udn = TvXml.text(desc, "UDN");
+        String host = host(location);
+        if (av == null || udn == null || host == null) return null;
+        String name = TvXml.text(desc, "friendlyName");
+        String model = (orEmpty(TvXml.text(desc, "manufacturer")) + " " + orEmpty(TvXml.text(desc, "modelName"))).trim();
+        return new OtherTv(DLNA, "dlna:" + (udn.startsWith("uuid:") ? udn.substring(5) : udn),
+                name == null || name.isEmpty() ? "TV" : name, model, host, port(location), av, avType, rc, rcType, 0);
+    }
+
+    /** What the phone does over this way: media by link everywhere, photos where the way shows a picture by link. */
+    List<String> can() {
+        switch (way) {
+            case CAST:
+            case DLNA: return Arrays.asList("media", "photo", "volume");
+            // AirPlay 1's /play: videos and sound by link. Photos need /photo, which receivers without HomeKit
+            // pairing (the only ones the phone reaches) refuse, or mirroring (FairPlay): neither is here.
+            case AIRPLAY: return Collections.singletonList("media");
+            default: return Collections.emptyList();
+        }
+    }
+
+    /** The picture types the TV is known to show as they are; others go as a JPEG made on the phone (ImageTypes). */
+    List<String> imageTypes() {
+        return CAST.equals(way) ? Arrays.asList(ImageTypes.ALWAYS) : Arrays.asList("image/jpeg", "image/png");
+    }
+
+    /** The way as the TVs list and "Other ways…" show it. */
+    Ways.Way asWay() {
+        return new Ways.Way(way, id, can());
+    }
+
+    Luch.Receiver receiver() {
+        return new Luch.Receiver(id, name, model, address, port, "", 0);
+    }
+
+    // ---- AirPlay's feature bits (luch-linux airplay/mod.rs) ----
+
+    static final int F_VIDEO = 0, F_PHOTO = 1, F_SCREEN = 7, F_FAIRPLAY = 14;
+    private static final int[] HOMEKIT = {38, 43, 46, 48};
+
+    /** "0x4A7FCFD5,0x38174FDE": the low word, then the high one. */
+    static long features(String s) {
+        String[] parts = s.split(",");
+        return word(parts[0]) | (parts.length > 1 ? word(parts[1]) << 32 : 0);
+    }
+
+    private static long word(String w) {
+        String t = w.trim().toLowerCase(Locale.ROOT);
+        if (t.startsWith("0x")) t = t.substring(2);
+        try {
+            return Long.parseLong(t, 16) & 0xFFFFFFFFL;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    static boolean bit(long f, int b) {
+        return (f >>> b & 1) == 1;
+    }
+
+    /** It pairs the HomeKit way: its /play then wants a paired connection, which the phone does not make yet. */
+    boolean homekit() {
+        for (int b : HOMEKIT) if (bit(features, b)) return true;
+        return false;
+    }
+
+    // ---- links ----
+
+    /** {@code url} against {@code base}: absolute as it is, "/path" on base's host, "path" next to base's path. */
+    static String resolve(String base, String url) {
+        if (url.startsWith("http://") || url.startsWith("https://")) return url;
+        int scheme = base.indexOf("://");
+        int slash = scheme < 0 ? -1 : base.indexOf('/', scheme + 3);
+        String origin = slash < 0 ? base : base.substring(0, slash);
+        if (url.startsWith("/")) return origin + url;
+        String path = slash < 0 ? "/" : base.substring(slash);
+        return origin + path.substring(0, path.lastIndexOf('/') + 1) + url;
+    }
+
+    /** The host of an http link, IPv6 without its brackets; null when there is none. */
+    static String host(String url) {
+        int scheme = url.indexOf("://");
+        if (scheme < 0) return null;
+        String rest = url.substring(scheme + 3);
+        int slash = rest.indexOf('/');
+        String hostPort = slash < 0 ? rest : rest.substring(0, slash);
+        if (hostPort.startsWith("[")) {
+            int close = hostPort.indexOf(']');
+            return close < 0 ? null : hostPort.substring(1, close);
+        }
+        int colon = hostPort.lastIndexOf(':');
+        String h = colon < 0 ? hostPort : hostPort.substring(0, colon);
+        return h.isEmpty() ? null : h;
+    }
+
+    static int port(String url) {
+        int scheme = url.indexOf("://");
+        String rest = scheme < 0 ? url : url.substring(scheme + 3);
+        int slash = rest.indexOf('/');
+        String hostPort = slash < 0 ? rest : rest.substring(0, slash);
+        int colon = hostPort.lastIndexOf(':');
+        if (colon < 0 || hostPort.lastIndexOf(']') > colon) return url.startsWith("https") ? 443 : 80;
+        try {
+            return Integer.parseInt(hostPort.substring(colon + 1));
+        } catch (NumberFormatException e) {
+            return 80;
+        }
+    }
+
+    private static String orEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (!(o instanceof OtherTv)) return false;
+        OtherTv t = (OtherTv) o;
+        return id.equals(t.id) && name.equals(t.name) && address.equals(t.address) && port == t.port
+                && java.util.Objects.equals(avTransport, t.avTransport) && features == t.features;
+    }
+
+    @Override
+    public int hashCode() {
+        return id.hashCode();
+    }
+}

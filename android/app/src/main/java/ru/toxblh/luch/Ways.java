@@ -9,8 +9,9 @@ import java.util.List;
 /**
  * How a TV is reached ("the way") and what that way can do, as every Luch app shows it (luch-linux
  * assets/transports: the icons, the words in res/values/ways.xml). A row shows the way it will use and small badges;
- * "Other ways…" lists each way to that TV with one line on what it is. The phone reaches Luch receivers, and a
- * browser showing Luch's web receiver; the rest is here so the list reads the same as on the computers. Plain Java.
+ * "Other ways…" lists each way to that TV with one line on what it is. The phone shows its screen on Luch receivers
+ * (and a browser with Luch's web receiver), and plays videos and photos on Cast, DLNA and AirPlay TVs (OtherTvs);
+ * the rest is here so the list reads the same as on the computers. Plain Java.
  */
 final class Ways {
     /** The ways, best first (luch-linux docs/other-tvs.md). */
@@ -75,8 +76,15 @@ final class Ways {
         }
     }
 
-    /** The ways to a receiver the phone found: one, Luch's own, or the browser for a web receiver. */
+    /**
+     * The ways to a receiver the phone found: Luch's own, or the browser for a web receiver; for a TV without Luch
+     * (OtherTvs) the ways the phone found to it, as the phone uses them.
+     */
     static List<Way> forReceiver(Luch.Receiver r) {
+        if (OtherTvs.isOther(r.id)) {
+            OtherTvs.Row row = OtherTvs.row(r.id, Luch.receivers());
+            if (row != null) return row.asWays();
+        }
         String key = of("luch", r.id, null);
         return Collections.singletonList(new Way(key, r.id, can(key)));
     }
@@ -100,8 +108,17 @@ final class Ways {
     static Way chosen(List<Way> ways, String picked) {
         if (picked != null) for (Way w : ways) if (w.key.equals(picked)) return w;
         Way best = null;
-        for (Way w : ways) if (best == null || ALL.indexOf(w.key) < ALL.indexOf(best.key)) best = w;
+        for (Way w : ways) if (best == null || rank(w) < rank(best)) best = w;
         return best;
+    }
+
+    /**
+     * A way's place in {@link #ALL}; an AirPlay way that cannot show the screen (the phone's: AirPlay 1's /play alone)
+     * comes after DLNA, as luchd ranks an AirPlay way without its media after DLNA: /play tells little of what plays.
+     */
+    private static int rank(Way w) {
+        if ("airplay".equals(w.key) && !w.can.contains("mirror")) return ALL.size();
+        return ALL.indexOf(w.key);
     }
 
     /** Whose line to show: a way that cannot show the screen here says what it does instead, where it has words. */

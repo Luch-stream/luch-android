@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** What discovery's announcements make (as luchd reads them), and how the TVs are listed: one row per TV. */
+public class OtherTvsTest {
+    private static Map<String, String> txt(String... kv) {
+        Map<String, String> m = new HashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) m.put(kv[i], kv[i + 1]);
+        return m;
+    }
+
+    private static final String DESCRIPTION = "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\">"
+            + "<device><friendlyName>Living room TV</friendlyName><manufacturer>Parity</manufacturer>"
+            + "<modelName>Renderer &amp; more</modelName><UDN>uuid:abc-1</UDN><serviceList>"
+            + "<service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><controlURL>/cm</controlURL></service>"
+            + "<service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/upnp/avt</controlURL></service>"
+            + "<service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType><controlURL>rc/control</controlURL></service>"
+            + "</serviceList></device></root>";
+
+    @Test
+    public void aCastDeviceIsNamedByItsTxt() {
+        OtherTv t = OtherTv.cast(txt("id", "0123abcd", "fn", "Living room TV", "md", "Chromecast"), "Chromecast-0123",
+                "192.168.1.40", 8009);
+        assertEquals("cast:0123abcd", t.id);
+        assertEquals("Living room TV", t.name);
+        assertEquals("Chromecast", t.model);
+        assertEquals(8009, t.port);
+        assertTrue(t.can().contains("media"));
+        assertTrue(t.can().contains("photo"));
+        assertNull(OtherTv.cast(txt("fn", "No id"), "x", "192.168.1.40", 8009));
+    }
+
+    @Test
+    public void anAirPlayTvPlaysByLinkOnlyWithVideoBitAndNoSpeakers() {
+        OtherTv tv = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E", "model", "AppleTV3,2"),
+                "Living room TV", "192.168.1.41", 7000);
+        assertEquals("airplay:aa:bb:cc:00:11:22", tv.id);
+        assertEquals(Collections.singletonList("media"), tv.can());
+        assertFalse(tv.homekit());
+        // a speaker (sound only, no bit 0) is not listed: the phone sends it nothing
+        assertNull(OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:23", "features", "0x200,0x0"), "Kitchen", "192.168.1.42", 7000));
+        OtherTv apple = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:24", "features", "0x4A7FCFD5,0x38174FDE"),
+                "Apple TV", "192.168.1.43", 7000);
+        assertTrue(apple.homekit());
+    }
+
+    @Test
+    public void featuresAreTwoWordsLowFirst() {
+        assertEquals(0x38174FDE4A7FCFD5L, OtherTv.features("0x4A7FCFD5,0x38174FDE"));
+        assertEquals(0x527FFFF7L, OtherTv.features("0x527FFFF7"));
+        assertEquals(0, OtherTv.features("junk"));
+    }
+
+    @Test
+    public void aDescriptionGivesAbsoluteControlUrls() {
+        OtherTv t = OtherTv.dlna("http://192.168.1.40:9197/dmr/desc.xml", DESCRIPTION);
+        assertNotNull(t);
+        assertEquals("dlna:abc-1", t.id);
+        assertEquals("Living room TV", t.name);
+        assertEquals("Parity Renderer & more", t.model);
+        assertEquals("192.168.1.40", t.address);
+        assertEquals(9197, t.port);
+        assertEquals("http://192.168.1.40:9197/upnp/avt", t.avTransport);
+        assertEquals("urn:schemas-upnp-org:service:AVTransport:1", t.avType);
+        assertEquals("http://192.168.1.40:9197/dmr/rc/control", t.rendering);
+        // URLBase wins over the location
+        OtherTv b = OtherTv.dlna("http://192.168.1.40:9197/d.xml",
+                DESCRIPTION.replace("<device>", "<URLBase>http://192.168.1.40:8080/</URLBase><device>"));
+        assertEquals("http://192.168.1.40:8080/upnp/avt", b.avTransport);
+        // no AVTransport: not a renderer the phone drives
+        assertNull(OtherTv.dlna("http://192.168.1.40/d.xml", DESCRIPTION.replace("AVTransport", "Other")));
+    }
+
+    @Test
+    public void oneRowPerTvBestWayFirstLuchHidesTheRest() {
+        OtherTv cast = OtherTv.cast(txt("id", "c1", "fn", "Living room TV"), "x", "192.168.1.40", 8009);
+        OtherTv dlna = OtherTv.dlna("http://192.168.1.40:9197/d.xml", DESCRIPTION);
+        OtherTv air = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000);
+        OtherTv bedroom = OtherTv.dlna("http://192.168.1.50:9197/d.xml", DESCRIPTION.replace("abc-1", "abc-2"));
+        List<OtherTvs.Row> rows = OtherTvs.rows(Arrays.asList(air, dlna, bedroom, cast), Collections.emptyList());
+        assertEquals(2, rows.size());
+        OtherTvs.Row living = rows.get(0);
+        assertEquals(Arrays.asList("cast", "dlna", "airplay"), Arrays.asList(living.ways.get(0).way, living.ways.get(1).way,
+                living.ways.get(2).way));
+        assertEquals("cast:c1", living.receiver.id);
+        assertEquals("cast", living.way(null).way);
+        assertEquals("dlna", living.way("dlna").way);
+        assertEquals("cast", living.way("miracast").way);
+        assertEquals("cast", living.levels().way);
+        assertEquals("dlna", rows.get(1).levels().way);
+        // a TV that runs Luch is listed as Luch alone
+        Luch.Receiver luch = new Luch.Receiver("r1", "Living room TV", "", "192.168.1.40", Luch.PORT, "");
+        List<OtherTvs.Row> withLuch = OtherTvs.rows(Arrays.asList(cast, dlna, bedroom), Collections.singletonList(luch));
+        assertEquals(1, withLuch.size());
+        assertEquals("dlna:abc-2", withLuch.get(0).receiver.id);
+    }
+
+    @Test
+    public void aDeviceSeenTwiceIsOneWayUnderItsIpv4() {
+        OtherTv v6 = OtherTv.cast(txt("id", "c1", "fn", "Living room TV"), "x", "fe80::1", 8009);
+        OtherTv v4 = OtherTv.cast(txt("id", "c1", "fn", "Living room TV"), "x", "192.168.1.40", 8009);
+        List<OtherTvs.Row> rows = OtherTvs.rows(Arrays.asList(v6, v4), Collections.emptyList());
+        assertEquals(1, rows.size());
+        assertEquals("192.168.1.40", rows.get(0).receiver.address);
+    }
+
+    @Test
+    public void linksResolveAsBrowsersDo() {
+        assertEquals("http://h:1/a/b", OtherTv.resolve("http://h:1/x/y.xml", "/a/b"));
+        assertEquals("http://h:1/x/a", OtherTv.resolve("http://h:1/x/y.xml", "a"));
+        assertEquals("http://o/a", OtherTv.resolve("http://h:1/x", "http://o/a"));
+        assertEquals("fe80::1", OtherTv.host("http://[fe80::1]:80/d.xml"));
+        assertEquals(80, OtherTv.port("http://h/d.xml"));
+    }
+
+    @Test
+    public void ssdpAnswersParseOthersDoNot() {
+        Map<String, String> h = Dlna.parse("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLocation: http://192.168.1.40:9197/dmr\r\n"
+                + "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\nUSN: uuid:abc::urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n");
+        assertEquals("http://192.168.1.40:9197/dmr", h.get("location"));
+        assertEquals("uuid:abc::urn:schemas-upnp-org:device:MediaRenderer:1", h.get("usn"));
+        assertNull(Dlna.parse("M-SEARCH * HTTP/1.1\r\nST: ssdp:all\r\n\r\n"));
+        assertTrue(Dlna.mSearch(2).startsWith("M-SEARCH * HTTP/1.1\r\n"));
+        assertTrue(Dlna.mSearch(2).contains("ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n"));
+    }
+
+    @Test
+    public void theWaysOfARowReadAsThePhoneUsesThem() {
+        OtherTv air = OtherTv.airplay(txt("deviceid", "AA", "features", "0x527FFFF7,0x1E"), "TV", "192.168.1.40", 7000);
+        OtherTv dlna = OtherTv.dlna("http://192.168.1.40:9197/d.xml", DESCRIPTION);
+        List<Ways.Way> ways = OtherTvs.rows(Arrays.asList(air, dlna), Collections.emptyList()).get(0).asWays();
+        // the phone's AirPlay (only /play) comes after DLNA
+        assertEquals("dlna", Ways.chosen(ways, null).key);
+        assertEquals("airplay", Ways.chosen(ways, "airplay").key);
+        assertEquals(Collections.singletonList("media"), Ways.badges(Ways.chosen(ways, null), true));
+    }
+}
