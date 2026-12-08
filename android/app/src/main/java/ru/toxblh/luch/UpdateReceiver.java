@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
+import android.os.Build;
 
 /** The system installer's answer to {@link Updater#install}: brings up its question when it has one. */
 public class UpdateReceiver extends BroadcastReceiver {
@@ -31,8 +32,9 @@ public class UpdateReceiver extends BroadcastReceiver {
                     context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     Log.i(LuchService.TAG, "update: the installer asks the person");
                 } catch (RuntimeException e) {
-                    // Not stuck on "installing" for good: the button comes back.
+                    // Not stuck on "installing" for good: the session goes, the button comes back.
                     Log.w(LuchService.TAG, "update: the installer's question could not be shown: " + e);
+                    abandon(context, intent);
                     Updater.installing = false;
                     Luch.notifyListeners();
                 }
@@ -46,10 +48,23 @@ public class UpdateReceiver extends BroadcastReceiver {
                 Log.w(LuchService.TAG, "update not installed: " + status + " " + why);
                 if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
                     Reports.error(context, "update not installed: " + status + " " + why, null, null);
+                    // Refused after the permission was given (Auto Blocker turned on since, a policy): said on the
+                    // status screen with the download link, not only in the log (LUCH-3D).
+                    Updater.note = context.getString(Updater.autoBlockerLikely(Build.MANUFACTURER, Build.VERSION.SDK_INT)
+                            ? R.string.update_refused_samsung : R.string.update_refused);
                 }
                 Updater.installing = false;
                 Luch.notifyListeners();
             }
+        }
+    }
+
+    private static void abandon(Context context, Intent intent) {
+        int id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+        try {
+            if (id >= 0) context.getPackageManager().getPackageInstaller().abandonSession(id);
+        } catch (RuntimeException e) {
+            Log.w(LuchService.TAG, "update: session " + id + " not abandoned: " + e);
         }
     }
 }

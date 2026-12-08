@@ -28,8 +28,11 @@ removes the updater code from the other builds (check with the APK's dex: no `ap
    - **The person presses "Update to X" on the status screen.** The first time, Android asks whether Luch may install
      apps (a settings page; on TVs without one the screen explains where to allow it); back from it with the switch
      on, the update goes on by itself, and Android may ask to confirm it. Back with it still off, the screen says
-     so under the button (on Samsung: Auto Blocker, Settings → Security and privacy, forbids it whatever the switch
-     says) and offers the releases page instead; every step is in the log (LUCH-3D). Once the new version starts, the status
+     so under the button (on a Samsung with Android 14+: likely Auto Blocker, Settings → Security and privacy, which
+     must be off for any install outside the stores) and offers the release APK to download by hand. The press is
+     kept in the preferences for ten minutes: Android 11 ends the app when the permission is given, and the release
+     check of the new process goes on with it. An installer that refuses later says so there too. Every step is in
+     the log (LUCH-3D). Once the new version starts, the status
      screen comes back if Luch may display over other apps (Android 10+ allows no screen from the background
      otherwise; then the TV is left on its launcher).
    - **In the background**, only when the system will not ask anything (Android 12+, Luch already being the app that

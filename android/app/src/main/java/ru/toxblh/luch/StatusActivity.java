@@ -1649,16 +1649,12 @@ public class StatusActivity extends Activity {
                 false, v -> installUpdate());
         b.setEnabled(!Updater.installing);
         content.addView(b, pill(12));
-        if (updateNote != null && !Updater.installing) {
-            content.addView(Ui.text(this, updateNote, 15, Ui.MUTED, false), Ui.below(this, 12));
+        String note = Updater.note;
+        if (note != null && !Updater.installing) {
+            content.addView(Ui.text(this, note, 15, Ui.MUTED, false), Ui.below(this, 12));
             content.addView(Ui.button(this, getString(R.string.update_download), false, v -> openReleases()), pill(12));
         }
     }
-
-    /** Sent to Android's "install unknown apps" page by the update button. */
-    private boolean updateAfterAllow;
-    /** Why the update asked for did not start and what to do, under its button until it starts (LUCH-3D). */
-    private String updateNote;
 
     private void installUpdate() {
         Updater.Release r = Updater.available;
@@ -1671,43 +1667,51 @@ public class StatusActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName())));
-                updateAfterAllow = true;
+                Updater.markAsked(this, true);   // in the preferences: Android 11 ends the app when it is allowed
                 Log.i(LuchService.TAG, "update: may not install apps, Android's install unknown apps page opened");
             } catch (ActivityNotFoundException | SecurityException e) {
                 Log.w(LuchService.TAG, "update: may not install apps and there is no page to allow it: " + e);
-                updateNote = getString(R.string.update_no_allow_page);
+                Updater.note = getString(R.string.update_no_allow_page);
                 render();
             }
             return;
         }
-        updateNote = null;
         Updater.start(this, r, true);
     }
 
-    /** Back from Android's "install unknown apps" page: on with the update, or why it does not go on. */
+    /**
+     * Back from Android's "install unknown apps" page: on with the update, or why it does not go on. Also in a new
+     * process (Android 11 ends the app when the permission is given): the release check then goes on with it.
+     */
     private void backFromAllow() {
-        if (!updateAfterAllow || Build.VERSION.SDK_INT < 26) return;
-        updateAfterAllow = false;
+        if (!Updater.asked(this) || Build.VERSION.SDK_INT < 26) return;
         if (getPackageManager().canRequestPackageInstalls()) {
+            if (Updater.available == null) {
+                Log.i(LuchService.TAG, "update: allowed to install apps, going on once the release check answers");
+                return;   // Updater.checkSoon, just after this, finds the release and goes on (takeAsked)
+            }
+            Updater.markAsked(this, false);
             Log.i(LuchService.TAG, "update: allowed to install apps, going on");
             installUpdate();
             return;
         }
+        Updater.markAsked(this, false);
         // Nothing happened here before, and nothing was logged: the update just did not come (LUCH-3D, Samsung).
-        boolean samsung = Updater.samsung(Build.MANUFACTURER);
-        Log.w(LuchService.TAG, "update: back without the permission to install apps" + (samsung ? " (Samsung: Auto Blocker?)" : ""));
-        updateNote = getString(samsung ? R.string.update_not_allowed_samsung : R.string.update_not_allowed);
+        boolean autoBlocker = Updater.autoBlockerLikely(Build.MANUFACTURER, Build.VERSION.SDK_INT);
+        Log.w(LuchService.TAG, "update: back without the permission to install apps" + (autoBlocker ? " (Samsung: Auto Blocker?)" : ""));
+        Updater.note = getString(autoBlocker ? R.string.update_not_allowed_samsung : R.string.update_not_allowed);
     }
 
-    /** The releases page in a browser, for an update this app cannot install itself. */
+    /** The release APK in a browser, for an update this app cannot install itself. */
     private void openReleases() {
-        Log.i(LuchService.TAG, "update: the releases page asked for");
+        Log.i(LuchService.TAG, "update: the release APK asked for in a browser");
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.RELEASES_PAGE)));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.RELEASE_APK)));
         } catch (ActivityNotFoundException e) {
-            Log.w(LuchService.TAG, "update: no browser for the releases page");
-            String none = getString(R.string.update_no_browser, Updater.RELEASES_PAGE);
-            if (updateNote == null || !updateNote.endsWith(none)) updateNote = (updateNote == null ? "" : updateNote + "\n\n") + none;
+            Log.w(LuchService.TAG, "update: no browser for the release APK");
+            String none = getString(R.string.update_no_browser, Updater.RELEASE_APK, Updater.RELEASES_ALS);
+            String note = Updater.note;
+            if (note == null || !note.endsWith(none)) Updater.note = (note == null ? "" : note + "\n\n") + none;
             render();
         }
     }

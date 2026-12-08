@@ -55,10 +55,33 @@ public class UpdaterSignerTest {
     }
 
     @Test
-    public void samsungIsToldAboutAutoBlocker() {
-        assertTrue(Updater.samsung("samsung"));
-        assertTrue(Updater.samsung("Samsung"));
-        assertFalse(Updater.samsung("Xiaomi"));
-        assertFalse(Updater.samsung(null));
+    public void anotherAppWhoseCertificatesTheNewerCallCannotReadIsNotTheSame() {
+        assertFalse(Updater.sameSigner(PKG, reads(PKG, RELEASE), reads("com.example.other", null), never(), never()));
+    }
+
+    @Test
+    public void thisAppUnreadableWithTheNewerCallFallsBack() {
+        assertTrue(Updater.sameSigner(PKG, reads(PKG, null), reads(PKG, RELEASE), reads(PKG, RELEASE), reads(PKG, RELEASE)));
+        assertTrue(Updater.sameSigner(PKG, NOTHING, reads(PKG, RELEASE), reads(PKG, RELEASE), reads(PKG, RELEASE)));
+        assertFalse(Updater.sameSigner(PKG, reads(PKG, null), reads(PKG, RELEASE), reads(PKG, RELEASE), reads(PKG, OTHER)));
+    }
+
+    @Test
+    public void autoBlockerOnlyOnSamsungsWithOneUi6() {
+        // Auto Blocker came with One UI 6, Android 14
+        assertTrue(Updater.autoBlockerLikely("samsung", 34));
+        assertTrue(Updater.autoBlockerLikely("Samsung", 36));
+        assertFalse(Updater.autoBlockerLikely("samsung", 33));
+        assertFalse(Updater.autoBlockerLikely("Xiaomi", 35));
+        assertFalse(Updater.autoBlockerLikely(null, 35));
+    }
+
+    @Test
+    public void anUpdateAskedForGoesOnOnlyShortlyAfter() {
+        long now = 1_000_000_000L;
+        assertTrue(Updater.askedRecently(now - 60_000, now));
+        assertFalse(Updater.askedRecently(0, now));
+        assertFalse(Updater.askedRecently(now - Updater.ASK_VALID_MS - 1, now));
+        assertFalse(Updater.askedRecently(now + 60_000, now));   // a clock set back
     }
 }

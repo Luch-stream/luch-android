@@ -41,8 +41,10 @@ final class Updater {
     static final String LATEST = BuildConfig.UPDATE_FEEDS;
     static final String DIGEST_SUFFIX = ".sha256";
     static final String ASSET = "luch-release.apk";
-    /** Where a person downloads the release by hand when this copy cannot install it. */
-    static final String RELEASES_PAGE = "https://github.com/Luch-stream/luch-android/releases/latest";
+    /** The release APK itself, for a person who downloads it by hand when this copy cannot install it. */
+    static final String RELEASE_APK = "https://github.com/Luch-stream/luch-android/releases/latest/download/" + ASSET;
+    /** The same releases on ALS, named next to it. */
+    static final String RELEASES_ALS = "https://altlinux.space/Luch/luch-android/releases";
     private static final int TIMEOUT_MS = 15_000;
     private static final long MAX_APK = 50L * 1024 * 1024;
 
@@ -246,6 +248,52 @@ final class Updater {
         return myPkg.equals(theirs.pkg) && Arrays.deepEquals(mine.certs, theirs.certs);
     }
 
+    /**
+     * Whether Samsung's Auto Blocker may be what stops the install: it came with One UI 6 (Android 14) and refuses
+     * apps from anywhere but the stores, whatever the per-app switch says.
+     */
+    static boolean autoBlockerLikely(String manufacturer, int sdk) {
+        return sdk >= 34 && samsung(manufacturer);
+    }
+
+    /** How long after the press an update sent to Android's "install unknown apps" page still goes on by itself. */
+    static final long ASK_VALID_MS = 10 * 60_000L;
+    private static final String ASKED_AT = "update_asked_at";
+
+    static boolean askedRecently(long askedAtMs, long nowMs) {
+        return askedAtMs > 0 && nowMs >= askedAtMs && nowMs - askedAtMs < ASK_VALID_MS;
+    }
+
+    /**
+     * The person pressed the update and was sent to allow installs. Kept in the preferences: Android 11 ends the app
+     * when that permission is given, and the screen comes back as a new process (LUCH-3D).
+     */
+    static void markAsked(Context context, boolean asked) {
+        context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit()
+                .putLong(ASKED_AT, asked ? System.currentTimeMillis() : 0).apply();
+    }
+
+    /** Whether an update was asked for a moment ago and waits for the permission. */
+    static boolean asked(Context context) {
+        return askedRecently(context.getSharedPreferences("luch", Context.MODE_PRIVATE).getLong(ASKED_AT, 0),
+                System.currentTimeMillis());
+    }
+
+    /** True once if an update asked for may go on now: the permission given and the release known again. */
+    private static boolean takeAsked(Context context) {
+        if (!asked(context) || Build.VERSION.SDK_INT < 26 || !context.getPackageManager().canRequestPackageInstalls()) {
+            return false;
+        }
+        markAsked(context, false);
+        return true;
+    }
+
+    /**
+     * Why the update did not go on and what to do, shown under its button on the status screen with the download
+     * link (LUCH-3D): set by the screen and by {@link UpdateReceiver}, cleared when an update starts.
+     */
+    static volatile String note;
+
     /** Samsung's Auto Blocker (One UI 6+) refuses apps from anywhere but the stores, whatever the per-app switch says. */
     static boolean samsung(String manufacturer) {
         return manufacturer != null && manufacturer.trim().equalsIgnoreCase("samsung");
@@ -397,6 +445,12 @@ final class Updater {
                 available = r;
                 Luch.notifyListeners();
                 if (r != null) Log.i(LuchService.TAG, "update available: " + r.version);
+                if (r != null && takeAsked(app)) {
+                    // Back from allowing installs in a new process (Android 11 ends the app then): go on as asked.
+                    Log.i(LuchService.TAG, "update " + r.version + ": allowed to install apps, going on as asked");
+                    start(app, r, true);
+                    return;
+                }
                 if (mayInstall && r != null && !otherKey(app, r) && !stuckOnDebugKey(app) && quiet(app) && idle(app)) {
                     start(app, r, false);
                 }
@@ -463,6 +517,7 @@ final class Updater {
             }
             installing = true;
         }
+        note = null;
         Luch.notifyListeners();
         markReopen(app, byUser);
         new Thread(() -> {

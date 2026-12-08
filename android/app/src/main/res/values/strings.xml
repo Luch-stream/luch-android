@@ -12,10 +12,12 @@
     <string name="status_port_busy">The control port is busy</string>
     <string name="update_to">Update to %s</string>
     <string name="update_not_allowed">The update did not start: Luch is still not allowed to install apps. Press the button again and turn on “Allow from this source”, or download the new version yourself.</string>
-    <string name="update_not_allowed_samsung">The update did not start: Luch is still not allowed to install apps. On Samsung, Auto Blocker forbids it: Settings → Security and privacy → Auto Blocker, turn it off, then press the button again and turn on “Allow from this source”. Or download the new version yourself.</string>
+    <string name="update_not_allowed_samsung">The update did not start: Luch is still not allowed to install apps. On this Samsung it is likely Auto Blocker (Settings → Security and privacy → Auto Blocker). It must be off for any install outside the stores, a download by hand too: turn it off, press the button again and turn on “Allow from this source”.</string>
+    <string name="update_refused_samsung">Android did not install the update. On this Samsung it is likely Auto Blocker (Settings → Security and privacy → Auto Blocker). It must be off for any install outside the stores, a download by hand too: turn it off and press the button again.</string>
+    <string name="update_refused">Android did not install the update. Press the button again, or download the new version yourself.</string>
     <string name="update_no_allow_page">The update did not start: this device has no page to allow Luch to install apps (Settings → Apps → Special app access → Install unknown apps). Download the new version yourself.</string>
-    <string name="update_download">Download from the releases page</string>
-    <string name="update_no_browser">There is no browser here: download the new version from %s on another device.</string>
+    <string name="update_download">Download the new version</string>
+    <string name="update_no_browser">There is no browser here: download the new version on another device from %1$s or %2$s.</string>
     <string name="update_installing">Updating…</string>
     <string name="state_live">Receiving</string>
     <string name="state_ready">Ready</string>
