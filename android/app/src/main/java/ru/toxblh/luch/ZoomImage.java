@@ -85,8 +85,9 @@ final class ZoomImage {
 
     /** The picture is drawn {@code k} times its views' size ({@link SharpStill}): the sharp part is decoded for that. */
     void density(float k) {
-        if (k == density) return;
-        density = Math.max(1f, k);
+        k = Math.max(1f, k);
+        if (k == density) return;   // asked on every photo and every scale: only a change decodes again
+        density = k;
         if (!view.fitted()) apply();
     }
 

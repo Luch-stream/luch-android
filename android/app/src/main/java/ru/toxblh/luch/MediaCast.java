@@ -28,7 +28,10 @@ final class MediaCast {
     final float rate;
     final boolean paused;
     final List<JSONObject> subs = new ArrayList<>();
-    /** The sources this receiver may play, biggest first; the first is {@link #url}. The quality menu's choices. */
+    /**
+     * The sources this receiver may play in the criteria's order (MediaLink.choices: hardware, then software, then
+     * lowered; the biggest first within each); the first is {@link #url}. The quality menu's choices.
+     */
     final List<JSONObject> qualities = new ArrayList<>();
     /** Where it sits in a series (PROTOCOL.md 4b, episodes), or null; a media_nav replaces it. */
     volatile EpisodeNav nav;
