@@ -12,10 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
-import android.util.TypedValue;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 
 import org.json.JSONArray;
@@ -39,8 +36,8 @@ import java.util.zip.ZipOutputStream;
  * "Report a problem" on the status screen: one file with this device's log (the last MB), about.txt, the crash
  * reports kept here and, when this phone shows its screen on a receiver now, that receiver's log, for the person to
  * send wherever they like (a chat, an issue). The share sheet takes it; a TV without one gets it saved in Download/.
- * A build with a report DSN also offers "Send to the developers" (ReportUpload), once the file is made and the person
- * has seen what is in it; nothing goes anywhere by itself.
+ * The form is ReportActivity ("what went wrong?", said or typed); a build with a report DSN sends it from there to the
+ * developers (ReportUpload) with all of the above in it; nothing goes anywhere by itself.
  */
 final class ProblemReport {
     static final String NAME_PATTERN = "Luch-report-\\d{4}-\\d{2}-\\d{2}-\\d{4}\\.zip";
@@ -49,34 +46,44 @@ final class ProblemReport {
     private ProblemReport() {
     }
 
-    /** The form: what happened, and whether to hide addresses and names (on unless the person unticks it). */
+    /** The form: ReportActivity, the same on a TV and a phone. */
     static void ask(Activity activity) {
-        int pad = Ui.dp(activity, 24);
-        EditText what = new EditText(activity);
-        what.setHint(R.string.report_what);
-        what.setMinLines(3);
-        what.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
-        what.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        CheckBox hide = new CheckBox(activity);
-        hide.setText(R.string.report_hide);
-        hide.setChecked(true);
-        LinearLayout box = new LinearLayout(activity);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(pad, Ui.dp(activity, 8), pad, 0);
-        int wide = ViewGroup.LayoutParams.MATCH_PARENT, high = ViewGroup.LayoutParams.WRAP_CONTENT;
-        box.addView(what, new LinearLayout.LayoutParams(wide, high));
-        box.addView(hide, new LinearLayout.LayoutParams(wide, high));
-        new AlertDialog.Builder(activity, Compat.alertTheme())
-                .setTitle(R.string.report_problem)
-                .setMessage(R.string.report_message)
-                .setView(box)
-                .setPositiveButton(R.string.report_make, (d, w) -> {
-                    String text = what.getText().toString();
-                    boolean hidden = hide.isChecked();
-                    new Thread(() -> make(activity, text, hidden), "luch-report").start();
-                })
-                .setNegativeButton(R.string.rename_cancel, null)
-                .show();
+        activity.startActivity(new Intent(activity, ReportActivity.class));
+    }
+
+    /**
+     * What the form hands over. {@code id} is the report's id, made when the form opened (its number for the person,
+     * the "report" tag of each event sent): whatever joins the report before Send (a phone's text, a computer's log)
+     * is meant to name it. {@code files} go with it to the developers only (a voice recording now), any type, never
+     * into the zip that Share and Save hand out; {@code input} says how the text came in (typed, speech, voice).
+     * {@code idle} runs on the UI thread when a Send or a Share is over without the report in (it failed, was
+     * cancelled, or the file went to the share sheet): the form's buttons work again.
+     */
+    static final class Form {
+        final String id;
+        String what = "", input = "typed";
+        boolean hide = true;
+        final java.util.List<ReportUpload.Attachment> files = new java.util.ArrayList<>();
+        Runnable idle;
+
+        Form(String id) {
+            this.id = id;
+        }
+    }
+
+    /** Send pressed: the report made, then sent with its progress; {@code sent} runs once it is in. */
+    static void send(Activity activity, Form form, Runnable sent) {
+        new Thread(() -> make(activity, form, true, sent), "luch-report").start();
+    }
+
+    /** The file alone, for the share sheet or Download/ (a build without a DSN, or the person's choice). */
+    static void share(Activity activity, Form form) {
+        new Thread(() -> make(activity, form, false, null), "luch-report").start();
+    }
+
+    private static void idle(Activity activity, Form form) {
+        Runnable r = form.idle;
+        if (r != null) activity.runOnUiThread(r);
     }
 
     /** What {@link #build} made: the file, what is in it, and the same texts for "Send to the developers". */
@@ -91,47 +98,33 @@ final class ProblemReport {
         }
     }
 
-    private static void make(Activity activity, String what, boolean hide) {
+    private static void make(Activity activity, Form form, boolean send, Runnable onSent) {
         Context app = activity.getApplicationContext();
         Made made;
         try {
-            made = build(app, what, hide);
+            made = build(app, form);
         } catch (IOException | JSONException | RuntimeException | LinkageError e) {
             // LinkageError: a helper class that cannot load (it once was Redact) fails the report, not the app.
             Log.w(LuchService.TAG, "report failed", e);
             tell(activity, app.getString(R.string.report_failed, String.valueOf(e.getMessage())));
+            idle(activity, form);
             return;
         }
         Log.i(LuchService.TAG, "report made: " + made.zip.length() + " bytes, " + made.files
-                + (hide ? ", addresses and names hidden" : ""));
+                + (form.hide ? ", addresses and names hidden" : "") + ", input " + form.input);
         ReportUpload.Dsn dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
-        if (dsn == null) {
-            shareOrSave(activity, made.zip, what);
+        if (dsn == null || !send) {
+            shareOrSave(activity, made.zip, form.what);
+            idle(activity, form);
             return;
         }
         activity.runOnUiThread(() -> {
-            if (!activity.isFinishing()) ready(activity, dsn, made, what);
+            if (!activity.isFinishing()) upload(activity, dsn, made, form, onSent);
         });
     }
 
-    /** What is in the file, then the choice: send it to the developers, or share it as without a DSN. */
-    private static void ready(Activity activity, ReportUpload.Dsn dsn, Made made, String what) {
-        String files = android.text.TextUtils.join(", ", made.files);
-        String message = activity.getString(R.string.report_ready, made.zip.getName(),
-                String.valueOf(Math.max(1, made.zip.length() / 1024)), files,
-                activity.getString(made.hidden ? R.string.report_hidden : R.string.report_kept));
-        new AlertDialog.Builder(activity, Compat.alertTheme())
-                .setTitle(R.string.report_problem)
-                .setMessage(message)
-                .setPositiveButton(R.string.report_send, (d, w) -> upload(activity, dsn, made, what))
-                .setNeutralButton(R.string.report_share, (d, w) ->
-                        new Thread(() -> shareOrSave(activity, made.zip, what), "luch-report").start())
-                .setNegativeButton(R.string.rename_cancel, null)
-                .show();
-    }
-
     /** The send itself, with its progress and a Cancel; then the number, or why not and the other ways. */
-    private static void upload(Activity activity, ReportUpload.Dsn dsn, Made made, String what) {
+    private static void upload(Activity activity, ReportUpload.Dsn dsn, Made made, Form form, Runnable onSent) {
         int pad = Ui.dp(activity, 24);
         android.widget.ProgressBar bar = new android.widget.ProgressBar(activity, null,
                 android.R.attr.progressBarStyleHorizontal);
@@ -151,24 +144,27 @@ final class ProblemReport {
             ReportUpload.Sent sent = null;
             ReportUpload.Failure failure = null;
             try {
-                made.report.zip = read(made.zip);
                 sent = up.send(made.report, ReportUpload.newEventId(), new Date(), (done, total) ->
                         activity.runOnUiThread(() -> bar.setProgress((int) (done * 1000 / Math.max(1, total)))));
-                Log.i(LuchService.TAG, "report sent as " + sent.number
-                        + (sent.notAttached == null ? "" : ", without the file: " + sent.notAttached));
+                Log.i(LuchService.TAG, "report sent as " + sent.number + " with " + made.report.attachments.size()
+                        + " file(s)");
             } catch (ReportUpload.Failure f) {
                 failure = f;
                 Log.w(LuchService.TAG, "report not sent: " + f.getMessage());
-            } catch (IOException e) {
-                failure = new ReportUpload.Failure(ReportUpload.Why.NETWORK, 0, String.valueOf(e.getMessage()));
             }
             ReportUpload.Sent ok = sent;
             ReportUpload.Failure bad = failure;
             activity.runOnUiThread(() -> {
                 if (progress.isShowing()) progress.dismiss();
-                if (activity.isFinishing() || ok == null && up.cancelled()) return;   // cancelled: nothing went
-                if (ok != null) sent(activity, ok);
-                else notSent(activity, bad, made.zip, what);
+                if (ok != null) {
+                    made.zip.delete();   // the report is in; the file was only there in case it did not go
+                    if (onSent != null) onSent.run();
+                    if (!activity.isFinishing()) sent(activity, ok);
+                    return;
+                }
+                if (form.idle != null) form.idle.run();
+                if (activity.isFinishing() || up.cancelled()) return;   // cancelled: nothing went
+                notSent(activity, bad, made.zip, form.what, !form.files.isEmpty());
             });
         }, "luch-report-send").start();
     }
@@ -176,7 +172,6 @@ final class ProblemReport {
     /** "Sent. Report number LUCH-…", with Copy: the number is how the person and we find the report again. */
     private static void sent(Activity activity, ReportUpload.Sent sent) {
         String message = activity.getString(R.string.report_sent, sent.number);
-        if (sent.notAttached != null) message += "\n\n" + activity.getString(R.string.report_sent_text_only);
         new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
                 .setMessage(message)
@@ -188,11 +183,14 @@ final class ProblemReport {
                             android.widget.Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton(android.R.string.ok, null)
+                .setOnDismissListener(d -> {
+                    if (activity instanceof ReportActivity) activity.finish();   // the report is in: the form is done
+                })
                 .show();
     }
 
     /** Why it did not go, and the file's other ways out: the share sheet (when there is one) and Download/. */
-    private static void notSent(Activity activity, ReportUpload.Failure f, File zip, String what) {
+    private static void notSent(Activity activity, ReportUpload.Failure f, File zip, String what, boolean files) {
         String why;
         switch (f.why) {
             case TOO_BIG:
@@ -213,7 +211,8 @@ final class ProblemReport {
         }
         AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
-                .setMessage(activity.getString(R.string.report_not_sent, why))
+                .setMessage(activity.getString(R.string.report_not_sent, why)
+                        + (files ? "\n\n" + activity.getString(R.string.report_voice_not_in_file) : ""))
                 .setPositiveButton(R.string.report_save, (d, w) ->
                         new Thread(() -> saveAndTell(activity, zip), "luch-report").start())
                 .setNegativeButton(android.R.string.cancel, null);
@@ -284,7 +283,9 @@ final class ProblemReport {
      * Luch-report-YYYY-MM-DD-HHMM.zip: about.txt, luch.log, receiver-N.log (the receiver this phone shows its screen
      * on, asked over that session) and reports.json (when there are any).
      */
-    private static Made build(Context context, String what, boolean hide) throws IOException, JSONException {
+    private static Made build(Context context, Form form) throws IOException, JSONException {
+        String what = form.what;
+        boolean hide = form.hide;
         Sender.Session session = Sender.active() ? Sender.current : null;
         Redact redact = hide ? names(context, session) : null;
         File dir = ReportProvider.dir(context);
@@ -307,9 +308,15 @@ final class ProblemReport {
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(made.zip))) {
             entry(z, made, "about.txt", r.about);
             for (java.util.Map.Entry<String, String> l : r.logs.entrySet()) entry(z, made, l.getKey(), l.getValue());
-            if (reports.length() > 0) entry(z, made, "reports.json", hidden(redact, reports.toString(2)));
+            if (reports.length() > 0) {
+                r.reports = hidden(redact, reports.toString(2));
+                entry(z, made, "reports.json", r.reports);
+            }
         }
-        r.zipName = made.zip.getName();
+        // The files (a voice) go to the developers only, in the event: never in this zip, which the share sheet and
+        // Download/ may hand to anyone.
+        r.attachments.addAll(form.files);
+        r.id = form.id;
         r.version = BuildConfig.VERSION_NAME;
         r.osVersion = Build.VERSION.RELEASE;
         r.manufacturer = Build.MANUFACTURER;
@@ -321,6 +328,7 @@ final class ProblemReport {
         r.tags.put("device", Luch.model());
         r.tags.put("role", session != null ? "sender" : "receiver");
         r.tags.put("codec", codec(session));
+        r.tags.put("input", form.input);
         return made;
     }
 
@@ -371,16 +379,6 @@ final class ProblemReport {
         } catch (JSONException e) {
             return "";
         }
-    }
-
-    private static byte[] read(File f) throws IOException {
-        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream((int) f.length());
-        try (InputStream in = new FileInputStream(f)) {
-            byte[] buf = new byte[64 * 1024];
-            int n;
-            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-        }
-        return b.toByteArray();
     }
 
     /** This device is "This device"; the computers it knows, "Computer 1", 2...; other receivers, "Receiver 1"... */

@@ -117,8 +117,11 @@ There are three builds: `github` (the APK on the Releases page, which updates it
 updates them; no self-update code or permission in them).
 
 `-PluchReportDsn=https://<key>@<host>/<project>` (a GlitchTip project's DSN) adds "Send to the developers" to
-"Report a problem": the person sees what the file holds and sends it with one press, no account. Without it (the
-default, and F-Droid's build) there is no such button and Luch sends nothing anywhere.
+"Report a problem": the person says or types what went wrong and sends it with one press, no account; the log, the
+device and the versions go with it. Where the device has no speech to text, a press records up to a minute of voice,
+sent inside the report to the developers only (never in the shared file) and deleted from the device once sent.
+Without the DSN (the default, and F-Droid's build) there is no such button, no recording, and Luch sends nothing
+anywhere.
 
 A build with the DSN also sends its crashes and failures by itself (the player refusing a link, a show that breaks off,
 audio that stops, a crash, sent on the next start): what failed, the stack, the TV's model and chip, Android's and Luch's

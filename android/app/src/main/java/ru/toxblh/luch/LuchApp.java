@@ -11,6 +11,7 @@ public class LuchApp extends Application {
         Log.start(this);
         AudioFeed.restoreVolume(this); // a phone left muted by a session that was cut short
         Reports.install(this);
+        ReportActivity.clearVoice(this, null); // a problem report's recording left by a process that was killed
         AutoReports.kick(this); // a crash's report from the last run, and any that did not go then
     }
 }

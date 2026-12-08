@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ru.toxblh.luch;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -21,17 +22,21 @@ import java.util.UUID;
 
 /**
  * "Send to the developers": a made report goes to the project's GlitchTip (Sentry's protocol) as an event, with no
- * account on the person's side. The DSN is baked in at build time (BuildConfig.REPORT_DSN, empty: no button). Two
- * envelopes: the event with what happened, about.txt and the log tails (this one must arrive), then the zip as its
- * attachment, which a GlitchTip may refuse without the report being lost. Plain Java, for the JVM tests.
+ * account on the person's side. The DSN is baked in at build time (BuildConfig.REPORT_DSN, empty: no button). One
+ * envelope with one event: what happened, about.txt, the kept crash reports, the log tails and the report's files (a
+ * voice recording; later a phone's screenshots) as base64 in "extra". Not as Sentry "attachment" items: GlitchTip
+ * (6.2.6 and 7.0, apps/event_ingest/schema.py IgnoredItemType) reads them, answers 200 and throws them away.
+ * tools/report_files.py takes the files out of an event again. Plain Java, for the JVM tests.
  */
 final class ReportUpload {
     /** Each log in the event: its last 64 KB, whole lines. */
     static final int LOG_TAIL = 64 * 1024;
     /** The event as a whole stays under what a Sentry-like server takes in one go. */
     static final int EVENT_MAX = 800 * 1024;
-    /** A zip bigger than this is not attached (the event still goes). */
-    static final long ZIP_MAX = 10L << 20;
+    /** The report's files together, before base64: 60 s of voice and its container, with room to spare. */
+    static final int FILES_MAX = 280 * 1024;
+    /** Each file is in "extra" under this and its name; "attachments" lists them. */
+    static final String FILE_PREFIX = "file:";
     private static final int TIMEOUT_MS = 20_000;
 
     /** Why it did not go, for the person (the screen words it). */
@@ -79,27 +84,50 @@ final class ReportUpload {
         }
     }
 
+    /**
+     * A file that goes with the report: a voice recording now; a phone's photo or a computer's log later. Any type:
+     * the event lists it by name and type, and {@code title} says what it is ("voice recording, 0:42").
+     */
+    static final class Attachment {
+        final String name, mime, title;
+        final byte[] bytes;
+
+        Attachment(String name, String mime, byte[] bytes, String title) {
+            this.name = name;
+            this.mime = mime;
+            this.bytes = bytes;
+            this.title = title == null ? "" : title;
+        }
+    }
+
     /** What goes into the event; the texts are already as in the zip (hidden addresses and names stay hidden). */
     static final class Report {
         String what = "", about = "";
+        /** The report's id, made when its form opened: its number for the person, and a tag on each event sent. */
+        String id = "";
+        /** reports.json: the crash and error reports kept here; empty for none. */
+        String reports = "";
+        /** Files added to the report, in order; together at most FILES_MAX. */
+        java.util.List<Attachment> attachments = new java.util.ArrayList<>();
         /** File name in the zip → its text: luch.log, receiver-1.log... */
         Map<String, String> logs = new java.util.LinkedHashMap<>();
         Map<String, String> tags = new java.util.LinkedHashMap<>();
         String version = "", osVersion = "", manufacturer = "", model = "", family = "";
-        String zipName = "report.zip";
-        byte[] zip;
+
+        long filesSize() {
+            long n = 0;
+            for (Attachment a : attachments) n += a.bytes.length;
+            return n;
+        }
     }
 
-    /** The outcome: the number to tell us, and whether the zip went with it. */
+    /** The outcome: the event that went, and the report's number to tell us. */
     static final class Sent {
         final String eventId, number;
-        /** Null: the zip went too; else why not (too big, or the server would not take it). */
-        final String notAttached;
 
-        Sent(String eventId, String notAttached) {
+        Sent(String eventId, String reportId) {
             this.eventId = eventId;
-            this.number = number(eventId);
-            this.notAttached = notAttached;
+            this.number = number(reportId.isEmpty() ? eventId : reportId);
         }
     }
 
@@ -128,34 +156,26 @@ final class ReportUpload {
         return "Sentry sentry_version=7, sentry_key=" + dsn.key + ", sentry_client=luch-android/" + version;
     }
 
-    /** Sends both envelopes; the attachment's failure only shows in {@link Sent#notAttached}. */
+    /**
+     * Sends the report as one event. {@code eventId} is new for each attempt: GlitchTip takes the first event of an id
+     * and answers 200 to a second one without keeping it, so a send again after a failure (or after the person added
+     * to the report) must not reuse it. The report's own id, made when its form opened, goes in the "report" tag and
+     * is the number the person was shown; whatever joins the report later names that. Files over FILES_MAX are
+     * refused here, never sent without them.
+     */
     Sent send(Report r, String eventId, Date now, Progress progress) throws Failure {
-        byte[] first, second = null;
+        if (r.filesSize() > FILES_MAX) throw new Failure(Why.TOO_BIG, 0, r.filesSize() + " bytes of files");
+        byte[] body;
         try {
             byte[] event = event(r, eventId, now).toString().getBytes(StandardCharsets.UTF_8);
-            first = envelope(header(eventId, now), "{\"type\":\"event\",\"length\":" + event.length + "}", event);
-            if (r.zip != null && r.zip.length <= ZIP_MAX) {
-                String item = new JSONObject().put("type", "attachment").put("length", r.zip.length)
-                        .put("filename", r.zipName).put("content_type", "application/zip")
-                        .put("attachment_type", "event.attachment").toString();
-                second = envelope(header(eventId, now), item, r.zip);
-            }
+            body = envelope(header(eventId, now), "{\"type\":\"event\",\"length\":" + event.length + "}", event);
         } catch (JSONException e) {
             throw new IllegalStateException(e);   // only strings and numbers go in
         }
-        long total = first.length + (second == null ? 0 : second.length);
-        post(first, r.version, done -> progress.sent(done, total));
-        if (second == null) return new Sent(eventId, r.zip == null ? "no file" : "over " + (ZIP_MAX >> 20) + " MB");
-        String notAttached = null;
-        long base = first.length;
-        try {
-            post(second, r.version, done -> progress.sent(base + done, total));
-        } catch (Failure e) {
-            // The event is in: the report has its number whether or not the file went with it.
-            notAttached = e.getMessage();
-        }
+        long total = body.length;
+        post(body, r.version, done -> progress.sent(done, total));
         progress.sent(total, total);
-        return new Sent(eventId, notAttached);
+        return new Sent(eventId, r.id);
     }
 
     /** One event made elsewhere (AutoReports: a crash or a failure), in one envelope; nothing attached. */
@@ -199,14 +219,37 @@ final class ReportUpload {
             String v = t.getValue() == null ? "" : t.getValue().replace('\n', ' ').trim();
             if (!v.isEmpty()) tags.put(t.getKey(), v.length() > 200 ? v.substring(0, 200) : v);
         }
+        boolean voice = false;
+        for (Attachment a : r.attachments) voice |= a.mime.startsWith("audio/");
+        if (voice) tags.put("voice", "recorded");
+        if (!r.id.isEmpty()) tags.put("report", r.id);
         JSONObject extra = new JSONObject().put("what_happened", r.what);
-        // What the texts take once in JSON (a newline is two bytes there); 16 KB for the rest of the event.
+        // What the texts take once in JSON (a newline is two bytes there); 16 KB for the rest of the event. The files
+        // first, whole: they are what the person gave; the logs' ends take what is left.
         int room = EVENT_MAX - 16 * 1024 - json(r.what) - tags.toString().length();
+        if (!r.attachments.isEmpty()) {
+            JSONArray list = new JSONArray();
+            for (Attachment a : r.attachments) {
+                String b64 = LogShare.base64(a.bytes, 0, a.bytes.length);
+                extra.put(FILE_PREFIX + a.name, b64);
+                room -= json(b64) + json(FILE_PREFIX + a.name) + 2;
+                list.put(new JSONObject().put("name", a.name).put("mime", a.mime).put("bytes", a.bytes.length)
+                        .put("title", a.title).put("key", FILE_PREFIX + a.name)
+                        .put("how", "base64 in extra; tools/report_files.py LUCH-… writes it out"));
+            }
+            extra.put("attachments", list);
+            room -= json(list.toString());
+        }
         String about = fit(r.about, room);
         extra.put("about.txt", about);
         room -= json(about);
+        if (!r.reports.isEmpty()) {
+            String reports = fit(r.reports, room);
+            extra.put("reports.json", reports);
+            room -= json(reports);
+        }
         for (Map.Entry<String, String> l : r.logs.entrySet()) {
-            String t = fit(l.getValue(), room);
+            String t = room < 1024 ? "" : fit(l.getValue(), room);   // not a scrap of a line or two
             extra.put(l.getKey(), t.isEmpty() && !l.getValue().isEmpty() ? "(left out: too much already; see the zip)" : t);
             room -= json(t);
         }
@@ -217,13 +260,21 @@ final class ReportUpload {
                 .put("logger", "luch.report")
                 .put("platform", "java")
                 .put("release", "luch-android@" + r.version)
-                .put("message", new JSONObject().put("formatted", "Problem report: " + firstLine(r.what)))
+                .put("message", new JSONObject().put("formatted", "Problem report: " + title(r)))
                 .put("tags", tags)
                 .put("contexts", new JSONObject()
                         .put("os", new JSONObject().put("name", "Android").put("version", r.osVersion))
                         .put("device", new JSONObject().put("manufacturer", r.manufacturer).put("model", r.model)
                                 .put("family", r.family)))
                 .put("extra", extra);
+    }
+
+    /** The event's title: the first line written, else what the first file is ("(voice recording, 0:42)"). */
+    static String title(Report r) {
+        if (r.what.trim().isEmpty() && !r.attachments.isEmpty() && !r.attachments.get(0).title.isEmpty()) {
+            return "(" + r.attachments.get(0).title + ")";
+        }
+        return firstLine(r.what);
     }
 
     static String firstLine(String what) {
@@ -258,8 +309,12 @@ final class ReportUpload {
         return json(t) > room ? "" : t;
     }
 
+    /** What {@code s} takes in the event as Android's org.json writes it: each '/' as "\\/" (the JVM's does not). */
     private static int json(String s) {
-        return JSONObject.quote(s).getBytes(StandardCharsets.UTF_8).length;
+        String q = JSONObject.quote(s).replace("\\/", "/");
+        int slashes = 0;
+        for (int i = 0; i < q.length(); i++) if (q.charAt(i) == '/') slashes++;
+        return q.getBytes(StandardCharsets.UTF_8).length + slashes;
     }
 
     static String iso(Date d) {

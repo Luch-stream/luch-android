@@ -13,7 +13,8 @@
     <!-- A session wakes the TV from its screensaver (MirrorSession.wakeScreen): from Android 14 a wake lock's
          ACQUIRE_CAUSES_WAKEUP needs it. -->
     <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
-    <!-- Sound of this device sent with the picture (Android 10+ playback capture asks for it). -->
+    <!-- Sound of this device sent with the picture (Android 10+ playback capture asks for it); and a problem report's
+         voice where the TV has no speech-to-text (ReportActivity), asked only when the person presses Record. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- The scanner for a receiver's QR code (ScanActivity); a phone without a camera still runs. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -75,6 +76,13 @@
         <intent>
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="application/zip" />
+        </intent>
+        <!-- "Say it" on the report form (ReportActivity): the system's speech-to-text, as an activity or a service. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
         <!-- The TV's own apps a sender may open (PROTOCOL.md 4f). -->
         <package android:name="com.google.android.youtube.tv" />
@@ -209,6 +217,14 @@
                 <data android:mimeType="video/*" />
             </intent-filter>
         </activity-alias>
+
+        <!-- "Report a problem" (ProblemReport): what went wrong, said or typed. -->
+        <activity
+            android:name=".ReportActivity"
+            android:label="@string/report_problem"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
 
         <!-- The code a TV shows when this phone pairs with it (PROTOCOL.md 3a). -->
         <activity
