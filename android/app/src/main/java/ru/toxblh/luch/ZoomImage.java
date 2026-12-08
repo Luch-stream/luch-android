@@ -41,9 +41,11 @@ final class ZoomImage {
     private PhotoView view = PhotoView.FIT;
     private volatile int generation;
     private final Runnable sharpen = this::sharpen;
+    /** Device pixels per view pixel the picture is drawn at (a 4K panel under 1080p menus: 2). */
+    private volatile float density = 1f;
 
     /** The fitted picture's view: whatever sets its picture, the zoom is drawn again for it. */
-    static final class Base extends ImageView {
+    static final class Base extends SharpImage {
         private Runnable changed;
 
         Base(android.content.Context c) {
@@ -79,6 +81,13 @@ final class ZoomImage {
 
     PhotoView view() {
         return view;
+    }
+
+    /** The picture is drawn {@code k} times its views' size ({@link SharpStill}): the sharp part is decoded for that. */
+    void density(float k) {
+        if (k == density) return;
+        density = Math.max(1f, k);
+        if (!view.fitted()) apply();
     }
 
     /** The sharp part laid over the picture, null when there is none (fitted, or still decoding). */
@@ -139,6 +148,7 @@ final class ZoomImage {
         final Original o = original;
         final PhotoView v = view;
         final int w = base.getWidth(), h = base.getHeight();
+        final float dense = density;
         DECODER.execute(() -> {
             if (gen != generation) return;
             Bitmap part = null;
@@ -152,7 +162,7 @@ final class ZoomImage {
                 int upW = side ? rawH : rawW, upH = side ? rawW : rawH;
                 int[] seen = PhotoView.seen(v, upW, upH, w, h);
                 double scale = PhotoView.scale(v, upW, upH, w, h);
-                int sample = PhotoView.sample(scale);
+                int sample = PhotoView.sample(scale * dense, seen[2] - seen[0], seen[3] - seen[1], Sharpness.MAX_SIDE);
                 int[] raw = PhotoView.stored(seen, rot, rawW, rawH);
                 BitmapFactory.Options opt = new BitmapFactory.Options();
                 opt.inSampleSize = sample;

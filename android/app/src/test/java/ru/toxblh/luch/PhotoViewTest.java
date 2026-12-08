@@ -87,4 +87,22 @@ public class PhotoViewTest {
         assertArrayEquals(new int[]{30, 0, 40, 10}, PhotoView.stored(up, 270, 40, 20));
         assertArrayEquals(up, PhotoView.stored(up, 0, 40, 20));
     }
+
+    @Test
+    public void thePartSeenOnA4kPanelIsDecodedForItsPixelsWithinTheCap() {
+        // A 12000x9000 photo on 1080p menus over a 4K panel (drawn twice the views' size), zoomed 4×: a pixel of the
+        // photo for each of the panel's, not of the menus'.
+        PhotoView z4 = new PhotoView(4, .5, .5);
+        double s4 = PhotoView.scale(z4, 12000, 9000, 1920, 1080);
+        int[] seen = PhotoView.seen(z4, 12000, 9000, 1920, 1080);
+        assertEquals(2, PhotoView.sample(s4));
+        assertEquals(1, PhotoView.sample(s4 * 2, seen[2] - seen[0], seen[3] - seen[1], Sharpness.MAX_SIDE));
+        // An 8000x6000 one zoomed 2×: a pixel each would be 5334 wide: halved, no worse than at the menus' size, never past the cap.
+        PhotoView z2 = new PhotoView(2, .5, .5);
+        double s2 = PhotoView.scale(z2, 8000, 6000, 1920, 1080);
+        int[] seen2 = PhotoView.seen(z2, 8000, 6000, 1920, 1080);
+        int sample = PhotoView.sample(s2 * 2, seen2[2] - seen2[0], seen2[3] - seen2[1], Sharpness.MAX_SIDE);
+        assertEquals(PhotoView.sample(s2), sample);
+        assertTrue((seen2[2] - seen2[0]) / sample <= Sharpness.MAX_SIDE);
+    }
 }

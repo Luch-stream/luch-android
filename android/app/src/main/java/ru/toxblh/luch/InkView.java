@@ -28,7 +28,7 @@ import java.util.Map;
  * scrolled or cropped picture keeps its ink in place. Messages come on a connection's thread: the model is locked, and
  * the view only asks for the next frame, so nothing is ever queued.
  */
-final class InkView extends View {
+final class InkView extends View implements SharpStill.Layer {
     /** Where the picture is drawn, in this view's coordinates; false while there is none. */
     interface Frame {
         boolean frame(RectF out);
@@ -52,6 +52,8 @@ final class InkView extends View {
     private final Matrix glowAt = new Matrix();
     /** Paths of the strokes, made again only when a stroke grows or the picture moves. */
     private Map<Ink.Stroke, Cached> paths = new IdentityHashMap<>();
+    /** Draws the pointer and the ink at the panel's resolution with the picture under them, or null. */
+    private SharpStill sharp;
 
     private static final class Cached {
         final Path path = new Path();
@@ -176,11 +178,34 @@ final class InkView extends View {
         return true;
     }
 
+    /** The pointer and the ink drawn by {@code s} (with the picture under them) whenever it is on; null: in the window. */
+    void sharpIn(SharpStill s) {
+        sharp = s;
+        if (s != null) s.add(this);
+    }
+
     @Override
     protected void onDraw(Canvas c) {
+        if (sharp != null && sharp.on()) {
+            // The blank stays in the window, over everything there too (a badge, the loading corner).
+            synchronized (model) {
+                if (model.blank()) c.drawColor(Color.BLACK);
+            }
+            sharp.changed();
+            return;
+        }
+        paint(c, true);
+    }
+
+    @Override
+    public void drawSharp(Canvas c) {
+        paint(c, false);
+    }
+
+    private void paint(Canvas c, boolean blank) {
         synchronized (model) {
             if (model.blank()) {
-                c.drawColor(Color.BLACK);
+                if (blank) c.drawColor(Color.BLACK);
                 return;
             }
             if (!frame.frame(rect)) return;

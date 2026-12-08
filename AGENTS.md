@@ -110,6 +110,19 @@ sides together.
     image_types; `ImageProbe` decodes a HEIC and an AVIF sample on the receiver), `PhotoTurns` (which photo is up when the phone's and the remote's
     turns cross) and `GalleryFollow` (when the full screen view follows the TV). `GalleryCastTest` runs a show
     against this device's own receiver over loopback (the original byte for byte, the video at its size).
+  - Still screens at the panel's resolution: a TV may draw its menus at 1920x1080 on a 3840x2160 panel, and the
+    app's window then has only the menus' pixels. `PhotoActivity` and `DocActivity` draw the picture, the pointer and
+    the ink (`SharpImage`, `InkView`: `SharpStill.Layer`) into `SharpStill`, a SurfaceView whose buffer has the
+    panel's pixels, as a video does; the badge, the loading corner and a blank screen stay in the window over it.
+    `Sharpness` (JVM test) decides the size, and `SharpStill.make` whether the SurfaceView is made at all (nowhere
+    else does the window change): Android 8+, a mode at least 1.25 times the menus each way, not a low-RAM device and
+    at least 2.5 GB of `MemoryInfo.totalMem` (a 3 GB TV; at 4K it holds about 300 MB at its peak), the GPU's textures
+    big enough. A Java failure while drawing goes back to the window's size for the process; a first frame whose
+    buffer reads back black (PixelCopy), or a process that died before that check, for the firmware (prefs
+    `sharp_still`). Whether a TV shows the extra pixels is its composer's call: a SurfaceView it composes on the GPU
+    under `max_graphics` 1920x1080 gains nothing (`SharpStillTest` fakes the case with `wm size`; on a TV compare
+    `dumpsys SurfaceFlinger`). PDF pages are rendered on the document's worker. The mirror's and the video's ink stay
+    in the window.
   - Two faces: `DeviceClass` (TV, phone, tablet; JVM test) decides. A TV gets `StatusActivity`'s receiver-first
     screen for the remote (`tvTop`, the panel on the right scrolling alone); a phone or tablet its home of three
     pages under a bar or rail (`phoneShell`: TVs, Gallery, Settings; the receiver is in Settings). Each TV on the TVs
