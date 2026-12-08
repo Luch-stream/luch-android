@@ -326,7 +326,7 @@ public class LuchService extends Service {
                 String host = s.getHost() == null ? "" : s.getHost().getHostAddress();
                 if (s.getServiceType() != null && s.getServiceType().contains("luchsrc")) {
                     Log.i(TAG, "sender nearby: " + name + " " + host + " id=" + id + " ask=" + text(txt, "ask", "-"));
-                    Luch.nearby(s.getServiceName(), new Luch.Peer(id, name, host, number(text(txt, "ask", ""))));
+                    Luch.nearby(s.getServiceName(), new Luch.Peer(id, name, host, ScreenAsk.port(text(txt, "ask", ""))));
                 } else if (!id.equals(Luch.id(LuchService.this))) {
                     Log.i(TAG, "receiver nearby: " + name + " " + host + ":" + s.getPort() + " id=" + id);
                     Luch.receiver(s.getServiceName(), new Luch.Receiver(id, name, text(txt, "model", ""), host,

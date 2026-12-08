@@ -590,7 +590,6 @@ final class Sender {
             main.post(() -> {
                 context.stopService(new android.content.Intent(context, SenderService.class));
                 Luch.notifyListeners();
-                if (android.os.Build.VERSION.SDK_INT >= 24) ShowTile.poke(context);
             });
         }
 

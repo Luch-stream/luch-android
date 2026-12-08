@@ -4,7 +4,6 @@ package ru.toxblh.luch;
 import android.annotation.TargetApi;
 import android.app.PendingIntent;
 import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -23,29 +22,31 @@ import android.service.quicksettings.TileService;
 public class ShowTile extends TileService {
     private final Luch.Listener listener = () -> new Handler(Looper.getMainLooper()).post(this::refresh);
 
-    /** Asks Android to bring the tile up to date when a show starts or ends while the shade is closed. */
-    static void poke(Context context) {
-        try {
-            TileService.requestListeningState(context, new ComponentName(context, ShowTile.class));
-        } catch (RuntimeException ignored) {
-            // the tile is not added, or the system refuses: it refreshes when the shade opens
-        }
-    }
+    /** Between onStartListening and onStopListening: a refresh queued before the stop is dropped after it. */
+    private boolean listening;
 
     @Override
     public void onStartListening() {
+        listening = true;
         Luch.addListener(listener);
         refresh();
     }
 
     @Override
     public void onStopListening() {
+        listening = false;
         Luch.removeListener(listener);
+    }
+
+    /** The TV this screen is shown on now, null when none: what the look says and what a tap stops. */
+    private static String showingOn() {
+        Sender.Session s = Sender.current;
+        return s != null && !s.ended && s.to != null ? s.to.name : null;
     }
 
     @Override
     public void onClick() {
-        switch (ShowTileLook.click(Sender.active(), receiving(), isLocked())) {
+        switch (ShowTileLook.click(showingOn() != null, receiving(), isLocked())) {
             case STOP:
                 Sender.stop();
                 break;
@@ -89,10 +90,8 @@ public class ShowTile extends TileService {
 
     private void refresh() {
         Tile tile = getQsTile();
-        if (tile == null) return;
-        Sender.Session s = Sender.current;
-        String tv = s != null && !s.ended && s.to != null ? s.to.name : null;
-        ShowTileLook look = ShowTileLook.of(tv, receiving());
+        if (tile == null || !listening) return;
+        ShowTileLook look = ShowTileLook.of(showingOn(), receiving());
         tile.setIcon(Icon.createWithResource(this, R.drawable.ic_luch));
         tile.setState(look.state == ShowTileLook.ACTIVE ? Tile.STATE_ACTIVE
                 : look.state == ShowTileLook.UNAVAILABLE ? Tile.STATE_UNAVAILABLE : Tile.STATE_INACTIVE);

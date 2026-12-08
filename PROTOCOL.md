@@ -1204,8 +1204,10 @@ saying yes, except for a TV they told to be let in always.
 2. **The channel.** TCP from the TV to that port, TLS 1.2 or 1.3, both sides with the certificate they pair with (the
    TV's receiver certificate, the sender's own). Each side checks the other's fingerprint against its pin: the TV the
    one it paired under the sender's `id`, the sender the one it pinned for the receiver the request names. No plain
-   port: a request is never taken without TLS. Sockets bound to the interface the sender was found on (section 2).
-   One JSON object per line, as section 3.
+   port: a request is never taken without TLS. The TV binds its socket to the interface the sender was found on
+   (section 2); the sender listens on all of its IPv4 interfaces (luchd: port 47804, else any free one). One JSON
+   object per line, as section 3. A first line that is not `screen_request` is answered
+   `{"t":"error","code":"unknown","for":"<t>"}` and closed; a TV reads that, as any `error`, as `unavailable`.
 
 ```
 receiver → {"t":"screen_request","id":"<receiver uuid>","name":"Living room TV","app":"luch-android/0.5.3"}
@@ -1218,7 +1220,10 @@ sender   → {"t":"screen_answer","answer":"yes"}                    or "yes" wi
    question goes away on the sender. `R`: `denied`, `never`, `not_paired`, `busy`, `timeout`, `dismissed`,
    `unavailable` (schema `screen_answer`; an unknown reason is shown by its detail). The sender answers
    `not_paired` when the certificate is none it pinned or is pinned under another receiver than the request's
-   `id`; it then shows nothing to its person and keeps nothing.
+   `id`; it then shows nothing to its person and keeps nothing. The TV checks the sender's certificate before it
+   sends anything: against every key it paired with under that sender's `id`. Names are shown as one line of at
+   most 200 characters, never as markup. A yes goes out before the mirror starts: a mirror that then fails shows on
+   the TV as one that did not come.
 3. **The answer, per TV**, a setting on the sender for each paired TV:
 
 | Setting | A request is |
@@ -1229,11 +1234,14 @@ sender   → {"t":"screen_answer","answer":"yes"}                    or "yes" wi
 
    Allow is a yes this time; Allow always also remembers it for this TV (the setting stays the default, now
    answered); Deny is `denied`. The question waits 60 s (`timeout`); closed without a button it is `dismissed`.
-   Forgetting the TV's pairing forgets its setting.
+   Allow always is kept with the certificate it was given under: the TV paired again under its id with another key
+   is asked again. Forgetting the TV's pairing forgets its setting.
 4. **Limits** (on the sender, per TV by its certificate): one question at a time for all TVs (another is `busy`,
-   `retry_s` 30); at most 5 questions per TV in 10 minutes (then `busy` with the seconds until the oldest leaves
-   the window); after 3 Denies from one TV within an hour, that TV gets `denied` without a question until the hour
-   is over (`retry_s`). A remembered yes and `never` are not counted. A request while this sender already shows its
+   `retry_s` 30); at most 5 questions per TV in 10 minutes (then `busy`, `retry_s` the seconds until fewer than 5
+   are left in the window: until the 5th newest is 10 minutes old); after 3 Denies from one TV within an hour, that
+   TV gets `denied` without a question, `retry_s` until the 3rd newest Deny is an hour old. A remembered yes and
+   `never` are not counted. At most 16 connections at once (4 from one address), each with 5 s for the handshake
+   and the request together. A request while this sender already shows its
    screen on that TV is `yes` at once and starts nothing new.
 5. **While showing.** A sender that started showing because a TV asked says so where its person sees it (a
    notification or its menu: "Living room TV is showing this screen", with Stop) for as long as it shows.

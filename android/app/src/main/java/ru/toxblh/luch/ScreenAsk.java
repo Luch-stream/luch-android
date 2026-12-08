@@ -6,9 +6,7 @@ import android.content.Context;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -90,7 +88,7 @@ final class ScreenAsk {
 
     /** The request: this receiver's id and name (screen_request.json). */
     static JSONObject request(String id, String name, String app) throws JSONException {
-        JSONObject r = new JSONObject().put("t", "screen_request").put("id", id).put("name", name);
+        JSONObject r = new JSONObject().put("t", "screen_request").put("id", id).put("name", name(name, "TV"));
         if (app != null && !app.isEmpty()) r.put("app", app);
         return r;
     }
@@ -173,10 +171,39 @@ final class ScreenAsk {
         return paired.contains(p.id) ? Can.ASK : Can.PAIR_FIRST;
     }
 
-    /** The paired fingerprint of sender {@code id}, null when this TV never paired with it. */
-    static byte[] pinOf(List<Gate.Sender> paired, String id) {
-        for (Gate.Sender s : paired) if (s.id.equals(id)) return Pairing.unhex(s.fp);
-        return null;
+    /**
+     * The paired fingerprints of sender {@code id}: Gate keeps its pairings by key, so one that paired again under a
+     * new key may have two. Empty when this TV never paired with it.
+     */
+    static List<byte[]> pinsOf(List<Gate.Sender> paired, String id) {
+        List<byte[]> out = new ArrayList<>();
+        for (Gate.Sender s : paired) {
+            byte[] fp = s.id.equals(id) ? Pairing.unhex(s.fp) : null;
+            if (fp != null) out.add(fp);
+        }
+        return out;
+    }
+
+    static boolean pinned(List<byte[]> pins, byte[] seen) {
+        for (byte[] p : pins) if (MessageDigest.isEqual(p, seen)) return true;
+        return false;
+    }
+
+    /** An ask port as the TXT says it: a port number, else 0 (none). */
+    static int port(String txt) {
+        try {
+            int p = Integer.parseInt(txt.trim());
+            return p > 0 && p <= 65535 ? p : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** This TV's name as the schema takes it: 1 to 200 characters. */
+    static String name(String name, String fallback) {
+        String n = name == null ? "" : name.trim();
+        if (n.isEmpty()) n = fallback;
+        return n.length() > 200 ? n.substring(0, 200) : n;
     }
 
     static List<String> ids(List<Gate.Sender> paired) {
@@ -211,7 +238,7 @@ final class ScreenAsk {
          * {@code keys}, the sender's certificate checked against {@code pin}, the request, and every answer to
          * {@code l} until the last one. Never throws: a failure is a FAILED state. Nothing after a cancel.
          */
-        void ask(Socket raw, InetSocketAddress at, KeyManager keys, byte[] pin, JSONObject request, Listener l) {
+        void ask(Socket raw, InetSocketAddress at, KeyManager keys, List<byte[]> pins, JSONObject request, Listener l) {
             socket = raw;
             try {
                 if (cancelled) return;
@@ -222,12 +249,13 @@ final class ScreenAsk {
                 SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(raw, at.getHostString(), at.getPort(), true);
                 socket = s;
                 s.setSoTimeout(8000);
+                s.setEnabledProtocols(tls12and13(s.getSupportedProtocols()));
                 s.startHandshake();
                 Certificate[] chain = s.getSession().getPeerCertificates();
                 byte[] seen = chain.length > 0 && chain[0] instanceof X509Certificate
                         ? Identity.fingerprint((X509Certificate) chain[0]) : null;
                 // Only the computer this TV paired with: another one at its address or under its name gets nothing.
-                if (seen == null || pin == null || !MessageDigest.isEqual(seen, pin)) {
+                if (seen == null || !pinned(pins, seen)) {
                     s.close();
                     if (!cancelled) l.state(new State(Kind.NO, "not_paired", "", -1, false));
                     return;
@@ -236,14 +264,13 @@ final class ScreenAsk {
                 out.write((request.toString() + "\n").getBytes(StandardCharsets.UTF_8));
                 out.flush();
                 s.setSoTimeout(ANSWER_MS);
-                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+                java.io.InputStream in = s.getInputStream();
                 while (true) {
-                    String line = in.readLine();
+                    String line = line(in);
                     if (line == null) {
                         if (!cancelled) l.state(State.failed("closed"));
                         return;
                     }
-                    if (line.length() > 65536) continue;
                     State st;
                     try {
                         st = read(new JSONObject(line));
@@ -269,6 +296,34 @@ final class ScreenAsk {
         }
     }
 
+    /** TLS 1.2 and 1.3 of what the platform has (PROTOCOL.md 4n): nothing older. */
+    static String[] tls12and13(String[] supported) {
+        List<String> out = new ArrayList<>();
+        for (String p : supported) if (p.equals("TLSv1.2") || p.equals("TLSv1.3")) out.add(p);
+        return out.toArray(new String[0]);
+    }
+
+    /** One line of at most 64 KiB (PROTOCOL.md 3), null at the end; a longer one is read past and skipped. */
+    static String line(java.io.InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        boolean tooLong = false;
+        int c;
+        while ((c = in.read()) != -1) {
+            if (c == '\n') {
+                if (!tooLong) return new String(b.toByteArray(), StandardCharsets.UTF_8);
+                tooLong = false;
+                b.reset();
+                continue;
+            }
+            if (b.size() >= 65536) {
+                tooLong = true;
+                b.reset();
+            }
+            if (!tooLong) b.write(c);
+        }
+        return null;
+    }
+
     /** Asks sender {@code p} on a thread of its own; the listener hears every state there. */
     static Run start(Context context, Luch.Peer p, Listener l) {
         Run run = new Run();
@@ -276,12 +331,13 @@ final class ScreenAsk {
         new Thread(() -> {
             try {
                 Identity me = Identity.load(app, Identity.ALIAS);
-                byte[] pin = pinOf(ControlServer.gate(app).paired(), p.id);
-                JSONObject req = request(Luch.id(app), Luch.name(app), "luch-android/" + BuildConfig.VERSION_NAME);
+                List<byte[]> pins = pinsOf(ControlServer.gate(app).paired(), p.id);
+                JSONObject req = request(Luch.id(app), name(Luch.name(app), Luch.model()),
+                        "luch-android/" + BuildConfig.VERSION_NAME);
                 Socket raw = new Socket();
                 InetSocketAddress at = new InetSocketAddress(p.address, p.askPort);
                 LanRoute.bind(app, raw, at.getAddress());
-                run.ask(raw, at, Identity.keyManager(me.key, me.cert), pin, req, l);
+                run.ask(raw, at, Identity.keyManager(me.key, me.cert), pins, req, l);
             } catch (IOException | GeneralSecurityException | JSONException | RuntimeException e) {
                 if (!run.cancelled()) l.state(State.failed(String.valueOf(e.getMessage())));
             }

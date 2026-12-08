@@ -111,7 +111,8 @@ public class ScreenAskTest {
 
     private static List<ScreenAsk.State> ask(Sender s, byte[] pin) throws Exception {
         List<ScreenAsk.State> states = new ArrayList<>();
-        new ScreenAsk.Run().ask(new Socket(), s.at(), keys("/fake-tv.p12", "faketv"), pin,
+        List<byte[]> pins = pin == null ? Collections.<byte[]>emptyList() : Arrays.asList(new byte[32], pin);
+        new ScreenAsk.Run().ask(new Socket(), s.at(), keys("/fake-tv.p12", "faketv"), pins,
                 ScreenAsk.request(TV_ID, "Living room TV", "luch-android/test"), states::add);
         return states;
     }
@@ -142,6 +143,7 @@ public class ScreenAskTest {
     public void aSenderThatIsNotThePairedOneIsToldNothing() throws Exception {
         try (Sender s = new Sender("{\"t\":\"screen_answer\",\"answer\":\"yes\"}")) {
             byte[] other = new byte[32];
+            other[0] = 1;
             List<ScreenAsk.State> states = ask(s, other);
             assertEquals(ScreenAsk.Kind.NO, states.get(states.size() - 1).kind);
             assertEquals("not_paired", states.get(states.size() - 1).reason);
@@ -180,7 +182,8 @@ public class ScreenAskTest {
             CountDownLatch asking = new CountDownLatch(1);
             Thread t = new Thread(() -> {
                 try {
-                    run.ask(new Socket(), s.at(), keys("/fake-tv.p12", "faketv"), fp("/fake-cast.p12", "fakecast"),
+                    run.ask(new Socket(), s.at(), keys("/fake-tv.p12", "faketv"),
+                            Collections.singletonList(fp("/fake-cast.p12", "fakecast")),
                             ScreenAsk.request(TV_ID, "Living room TV", null), st -> {
                                 states.add(st);
                                 if (st.kind == ScreenAsk.Kind.ASKING) asking.countDown();
@@ -206,7 +209,7 @@ public class ScreenAskTest {
         gone.close();
         List<ScreenAsk.State> states = new ArrayList<>();
         new ScreenAsk.Run().ask(new Socket(), new InetSocketAddress("127.0.0.1", port), keys("/fake-tv.p12", "faketv"),
-                new byte[32], ScreenAsk.request(TV_ID, "Living room TV", null), states::add);
+                Collections.<byte[]>emptyList(), ScreenAsk.request(TV_ID, "Living room TV", null), states::add);
         assertEquals(ScreenAsk.Kind.FAILED, states.get(states.size() - 1).kind);
     }
 
@@ -237,10 +240,32 @@ public class ScreenAskTest {
         assertEquals(ScreenAsk.Can.ASK, ScreenAsk.can(new Luch.Peer("laptop", "Linux Laptop", "192.168.1.20", 47804), paired));
         assertEquals(ScreenAsk.Can.PAIR_FIRST, ScreenAsk.can(new Luch.Peer("desk", "Desktop", "192.168.1.21", 47804), paired));
         assertEquals(ScreenAsk.Can.NO, ScreenAsk.can(new Luch.Peer("laptop", "Linux Laptop", "192.168.1.20"), paired));
-        List<Gate.Sender> senders = Collections.singletonList(new Gate.Sender("0a0b", "laptop", "Linux Laptop", 0, 0));
-        assertTrue(Arrays.equals(new byte[]{10, 11}, ScreenAsk.pinOf(senders, "laptop")));
-        assertNull(ScreenAsk.pinOf(senders, "desk"));
-        assertEquals(paired, ScreenAsk.ids(senders));
+        // Paired twice under one id (a new key): both keys are its.
+        List<Gate.Sender> senders = Arrays.asList(new Gate.Sender("0a0b", "laptop", "Linux Laptop", 0, 0),
+                new Gate.Sender("0c0d", "laptop", "Linux Laptop", 0, 0));
+        List<byte[]> pins = ScreenAsk.pinsOf(senders, "laptop");
+        assertEquals(2, pins.size());
+        assertTrue(ScreenAsk.pinned(pins, new byte[]{12, 13}));
+        assertFalse(ScreenAsk.pinned(pins, new byte[]{12, 14}));
+        assertTrue(ScreenAsk.pinsOf(senders, "desk").isEmpty());
+        assertEquals(Arrays.asList("laptop", "laptop"), ScreenAsk.ids(senders));
+        assertEquals(47804, ScreenAsk.port("47804"));
+        assertEquals(0, ScreenAsk.port("70000"));
+        assertEquals(0, ScreenAsk.port("-1"));
+        assertEquals(0, ScreenAsk.port("x"));
+        assertEquals("Pixel", ScreenAsk.name("  ", "Pixel"));
+        assertEquals(200, ScreenAsk.name(new String(new char[300]).replace('\0', 'a'), "Pixel").length());
+        assertEquals(Arrays.asList("TLSv1.2", "TLSv1.3"),
+                Arrays.asList(ScreenAsk.tls12and13(new String[]{"TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3"})));
+    }
+
+    @Test
+    public void linesAreBoundedAndALongOneIsSkipped() throws Exception {
+        String big = new String(new char[70000]).replace('\0', 'x');
+        java.io.InputStream in = new java.io.ByteArrayInputStream((big + "\n{\"t\":\"pong\"}\n")
+                .getBytes(StandardCharsets.UTF_8));
+        assertEquals("{\"t\":\"pong\"}", ScreenAsk.line(in));
+        assertNull(ScreenAsk.line(in));
     }
 
     @Test

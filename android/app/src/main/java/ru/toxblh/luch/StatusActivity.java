@@ -1217,6 +1217,8 @@ public class StatusActivity extends Activity {
     private ScreenAsk.Run asking;
     private AlertDialog askDialog;
     private String askingName;
+    /** The sender said yes: the next mirror is its show, and the dialog goes when it comes. */
+    private boolean askYes;
     private final Runnable notStarted = () -> {
         if (askDialog != null && askDialog.isShowing() && askingName != null) {
             askDialog.setMessage(getString(R.string.ask_not_started, askingName));
@@ -1239,12 +1241,18 @@ public class StatusActivity extends Activity {
                 .setOnCancelListener(d -> stopAsking())
                 .show();
         if (can != ScreenAsk.Can.ASK) return;
-        ScreenAsk.Run run = ScreenAsk.start(this, p, st -> main.post(() -> {
-            if (asking == null || askDialog == null || !askDialog.isShowing()) return;
+        askYes = false;
+        ScreenAsk.Run[] mine = new ScreenAsk.Run[1];
+        mine[0] = ScreenAsk.start(this, p, st -> main.post(() -> {
+            // A late state of a request withdrawn meanwhile belongs to no dialog.
+            if (asking != mine[0] || askDialog == null || !askDialog.isShowing()) return;
             askDialog.setMessage(askWords(st, p.name));
-            if (st.kind == ScreenAsk.Kind.YES) main.postDelayed(notStarted, ScreenAsk.START_MS);
+            if (st.kind == ScreenAsk.Kind.YES) {
+                askYes = true;
+                main.postDelayed(notStarted, ScreenAsk.START_MS);
+            }
         }));
-        asking = run;
+        asking = mine[0];
     }
 
     private String askWords(ScreenAsk.State st, String name) {
@@ -1260,13 +1268,14 @@ public class StatusActivity extends Activity {
     private void stopAsking() {
         if (asking != null) asking.cancel();
         asking = null;
+        askYes = false;
         main.removeCallbacks(notStarted);
         askDialog = null;
     }
 
     /** The mirror a yes promised has come: its screen opens by itself, the dialog goes. */
     private void askAnswered() {
-        if (askDialog != null && MirrorSession.current != null && !MirrorSession.current.ended()) {
+        if (askYes && askDialog != null && MirrorSession.current != null && !MirrorSession.current.ended()) {
             askDialog.dismiss();
             stopAsking();
         }
