@@ -602,7 +602,15 @@ final class Sender {
                 feed = new AudioFeed(context, projection, soundUdp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
                         redundant(welcome));
                 feed.setCrypt(crypt(ready));   // a cipher of its own: the sound has a thread of its own
-                if (!feed.start()) feed = null;
+                if (!feed.start()) {
+                    if (feed.refused) {
+                        // The phone gives no app its sound (LUCH-3O): the picture goes on, the person knows why it is silent.
+                        Log.i(TAG, "sender sound: this phone refused the capture, the screen goes without sound");
+                        main.post(() -> android.widget.Toast.makeText(context, R.string.cast_no_sound,
+                                android.widget.Toast.LENGTH_LONG).show());
+                    }
+                    feed = null;
+                }
             }
             link.passPongs = true;   // this side's pings measure the round trip
             Thread reader = new Thread(this::read, "luch-sender-read");

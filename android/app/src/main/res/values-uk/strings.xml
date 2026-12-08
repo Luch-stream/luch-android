@@ -11,8 +11,14 @@
     <string name="status_announce_failed">Не вдалося оголосити себе в мережі (помилка %d)</string>
     <string name="status_port_busy">Порт керування зайнятий</string>
     <string name="update_to">Оновити до %s</string>
+    <string name="update_not_allowed">Оновлення не почалося: Luch досі не може встановлювати застосунки. Натисніть кнопку ще раз і ввімкніть «Дозволити з цього джерела» або завантажте нову версію самі.</string>
+    <string name="update_not_allowed_samsung">Оновлення не почалося: Luch досі не може встановлювати застосунки. На цьому Samsung це, найімовірніше, Auto Blocker (Автоблокування): Налаштування → Безпека та конфіденційність → Auto Blocker. Він має бути вимкнений для будь-якого встановлення не з магазину, завантаженого вручну теж: вимкніть його, натисніть кнопку ще раз і ввімкніть «Дозволити з цього джерела».</string>
+    <string name="update_refused_samsung">Android не встановив оновлення. На цьому Samsung це, найімовірніше, Auto Blocker (Автоблокування): Налаштування → Безпека та конфіденційність → Auto Blocker. Він має бути вимкнений для будь-якого встановлення не з магазину, завантаженого вручну теж: вимкніть його і натисніть кнопку ще раз.</string>
+    <string name="update_refused">Android не встановив оновлення. Натисніть кнопку ще раз або завантажте нову версію самі.</string>
+    <string name="update_no_allow_page">Оновлення не почалося: на цьому пристрої немає сторінки, де можна дозволити Luch встановлювати застосунки (Налаштування → Додатки → Спеціальний доступ → Установлення невідомих додатків). Завантажте нову версію самі.</string>
+    <string name="update_download">Завантажити нову версію</string>
+    <string name="update_no_browser">Тут немає браузера: завантажте нову версію на іншому пристрої з %1$s або %2$s.</string>
     <string name="update_installing">Оновлюю…</string>
-    <string name="update_allow">Щоб оновити, дозвольте Luch установлювати застосунки: Налаштування → Додатки → Спеціальний доступ → Установлення невідомих додатків.</string>
     <string name="state_live">Іде показ</string>
     <string name="state_ready">Готовий</string>
     <string name="state_ready_big">Готовий приймати</string>
@@ -194,6 +200,7 @@
     <string name="cast_notification">Показ на «%s»</string>
     <string name="cast_connecting">Підключаюся до «%s»…</string>
     <string name="cast_allow">Дозвольте підключення на «%s»</string>
+    <string name="cast_no_sound">Екран показується без звуку: цей пристрій не віддає свій звук застосункам.</string>
     <string name="cast_code">Введіть код, показаний на «%s»</string>
     <string name="cast_photo_of">Фото %1$d з %2$d</string>
     <string name="cast_page_of">Сторінка %1$d з %2$d</string>

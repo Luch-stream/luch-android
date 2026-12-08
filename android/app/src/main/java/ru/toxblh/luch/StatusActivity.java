@@ -210,6 +210,7 @@ public class StatusActivity extends Activity {
             browsing = true;
         }
         calmed = false;
+        backFromAllow();
         render();
         stir();
         if (!SleepService.returnedTooSoon(this)) askSleepOnce();
@@ -218,11 +219,6 @@ public class StatusActivity extends Activity {
         ScreenOpener.afterAsking(this);
         // A show whose screen the system did not let up waits for this: Luch is in front now, so it opens.
         ScreenOpener.openPending(this);
-        // Back from Android's "install unknown apps" page with the switch on: go on with the update asked for.
-        if (updateAfterAllow && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
-            updateAfterAllow = false;
-            installUpdate();
-        }
     }
 
     @Override
@@ -1682,14 +1678,17 @@ public class StatusActivity extends Activity {
                 false, v -> installUpdate());
         b.setEnabled(!Updater.installing);
         content.addView(b, pill(12));
+        String note = Updater.note;
+        if (note != null && !Updater.installing) {
+            content.addView(Ui.text(this, note, 15, Ui.MUTED, false), Ui.below(this, 12));
+            content.addView(Ui.button(this, getString(R.string.update_download), false, v -> openReleases()), pill(12));
+        }
     }
-
-    /** Sent to Android's "install unknown apps" page by the update button. */
-    private boolean updateAfterAllow;
 
     private void installUpdate() {
         Updater.Release r = Updater.available;
         if (r == null) return;
+        Log.i(LuchService.TAG, "update " + r.version + ": asked for on the status screen");
         // Android 8+ asks per app whether it may install apps; before it, the system-wide "unknown sources" switch
         // applies and the installer itself says so.
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
@@ -1697,13 +1696,53 @@ public class StatusActivity extends Activity {
             try {
                 startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName())));
-                updateAfterAllow = true;
-            } catch (ActivityNotFoundException e) {
-                content.addView(Ui.text(this, getString(R.string.update_allow), 15, Ui.MUTED, false));
+                Updater.markAsked(this, true);   // in the preferences: Android 11 ends the app when it is allowed
+                Log.i(LuchService.TAG, "update: may not install apps, Android's install unknown apps page opened");
+            } catch (ActivityNotFoundException | SecurityException e) {
+                Log.w(LuchService.TAG, "update: may not install apps and there is no page to allow it: " + e);
+                Updater.note = getString(R.string.update_no_allow_page);
+                render();
             }
             return;
         }
         Updater.start(this, r, true);
+    }
+
+    /**
+     * Back from Android's "install unknown apps" page: on with the update, or why it does not go on. Also in a new
+     * process (Android 11 ends the app when the permission is given): the release check then goes on with it.
+     */
+    private void backFromAllow() {
+        if (!Updater.asked(this) || Build.VERSION.SDK_INT < 26) return;
+        if (getPackageManager().canRequestPackageInstalls()) {
+            if (Updater.available == null) {
+                Log.i(LuchService.TAG, "update: allowed to install apps, going on once the release check answers");
+                return;   // Updater.checkSoon, just after this, finds the release and goes on (takeAsked)
+            }
+            Updater.markAsked(this, false);
+            Log.i(LuchService.TAG, "update: allowed to install apps, going on");
+            installUpdate();
+            return;
+        }
+        Updater.markAsked(this, false);
+        // Nothing happened here before, and nothing was logged: the update just did not come (LUCH-3D, Samsung).
+        boolean autoBlocker = Updater.autoBlockerLikely(Build.MANUFACTURER, Build.VERSION.SDK_INT);
+        Log.w(LuchService.TAG, "update: back without the permission to install apps" + (autoBlocker ? " (Samsung: Auto Blocker?)" : ""));
+        Updater.note = getString(autoBlocker ? R.string.update_not_allowed_samsung : R.string.update_not_allowed);
+    }
+
+    /** The release APK in a browser, for an update this app cannot install itself. */
+    private void openReleases() {
+        Log.i(LuchService.TAG, "update: the release APK asked for in a browser");
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Updater.RELEASE_APK)));
+        } catch (ActivityNotFoundException e) {
+            Log.w(LuchService.TAG, "update: no browser for the release APK");
+            String none = getString(R.string.update_no_browser, Updater.RELEASE_APK, Updater.RELEASES_ALS);
+            String note = Updater.note;
+            if (note == null || !note.endsWith(none)) Updater.note = (note == null ? "" : note + "\n\n") + none;
+            render();
+        }
     }
 
     /** "Wi‑Fi, " or "Ethernet, " before the port, nothing when the kind of network is not known. */

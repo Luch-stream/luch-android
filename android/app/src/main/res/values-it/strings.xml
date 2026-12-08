@@ -11,8 +11,14 @@
     <string name="status_announce_failed">Impossibile annunciarsi in rete (errore %d)</string>
     <string name="status_port_busy">La porta di controllo è occupata</string>
     <string name="update_to">Aggiorna alla versione %s</string>
+    <string name="update_not_allowed">L\'aggiornamento non è partito: Luch non ha ancora il permesso di installare app. Premi di nuovo il pulsante e attiva “Consenti da questa origine”, oppure scarica tu la nuova versione.</string>
+    <string name="update_not_allowed_samsung">L\'aggiornamento non è partito: Luch non ha ancora il permesso di installare app. Su questo Samsung è probabilmente Auto Blocker (Impostazioni → Privacy e sicurezza → Auto Blocker). Deve essere disattivato per qualsiasi installazione fuori dagli store, anche da un file scaricato a mano: disattivalo, premi di nuovo il pulsante e attiva “Consenti da questa origine”.</string>
+    <string name="update_refused_samsung">Android non ha installato l\'aggiornamento. Su questo Samsung è probabilmente Auto Blocker (Impostazioni → Privacy e sicurezza → Auto Blocker). Deve essere disattivato per qualsiasi installazione fuori dagli store, anche da un file scaricato a mano: disattivalo e premi di nuovo il pulsante.</string>
+    <string name="update_refused">Android non ha installato l\'aggiornamento. Premi di nuovo il pulsante oppure scarica tu la nuova versione.</string>
+    <string name="update_no_allow_page">L\'aggiornamento non è partito: questo dispositivo non ha una pagina per consentire a Luch di installare app (Impostazioni → App → Accesso speciale alle app → Installa app sconosciute). Scarica tu la nuova versione.</string>
+    <string name="update_download">Scarica la nuova versione</string>
+    <string name="update_no_browser">Qui non c\'è un browser: scarica la nuova versione su un altro dispositivo da %1$s o %2$s.</string>
     <string name="update_installing">Aggiornamento…</string>
-    <string name="update_allow">Per aggiornare, consenti a Luch di installare app: Impostazioni → App → Accesso speciale alle app → Installa app sconosciute.</string>
     <string name="state_live">In ricezione</string>
     <string name="state_ready">Pronto</string>
     <string name="state_ready_big">Pronto a ricevere</string>
@@ -199,6 +205,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_notification">In trasmissione su “%s”</string>
     <string name="cast_connecting">Connessione a “%s”…</string>
     <string name="cast_allow">Consentilo su “%s”</string>
+    <string name="cast_no_sound">Lo schermo viene mostrato senza audio: questo dispositivo non cede il suo audio alle app.</string>
     <string name="cast_code">Digita il codice mostrato su “%s”</string>
     <string name="cast_photo_of">Foto %1$d di %2$d</string>
     <string name="cast_page_of">Pagina %1$d di %2$d</string>
