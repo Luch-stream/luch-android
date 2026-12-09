@@ -80,9 +80,9 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         }
         // A sender may start while the TV's screen is asleep (issue #1): come up over it and turn it on.
         comeUp(this);
+        // all of a mirror's commands are the sender's player's (ShowNow): Back ends the mirror
         tvSession = new TvSession(this, (n, msg) -> {
             if ("media_key".equals(msg.optString("t"))) Remote.sendKey(msg.optString("key"));
-            else if ("stop".equals(msg.optString("t")) && !isFinishing()) stop();
         });
         sessionNow();
         // Ask the display for its game mode: the least picture processing, the least delay (Moonlight does the same).

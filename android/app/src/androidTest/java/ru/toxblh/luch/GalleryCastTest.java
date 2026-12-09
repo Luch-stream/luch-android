@@ -343,6 +343,59 @@ public class GalleryCastTest {
     }
 
     /**
+     * The phone's show has a media session whose volume is the TV's (CastService's VolumeProvider): the system's
+     * volume bar sets the receiver's music volume, here this device's own, and the session follows what the TV says.
+     * Its buttons turn the photos, and "Stop sending" is its custom action (Android 13+ draws only the session's).
+     */
+    @Test
+    public void thePhonesMediaSessionTurnsPhotosAndSetsTheTvsVolume() throws Exception {
+        if (android.os.Build.VERSION.SDK_INT < 29) return;   // the shell's permission to list sessions is adopted from 10
+        android.media.AudioManager am = (android.media.AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        int before = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+        int max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+        CastService.start(context, me(), photos, null, CastService.share(context, photos, photoTypes, 0, false));
+        waitFor("the photos on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && CastService.now().showing);
+        instrumentation.getUiAutomation().adoptShellPermissionIdentity("android.permission.MEDIA_CONTENT_CONTROL");
+        try {
+            android.media.session.MediaSessionManager msm = (android.media.session.MediaSessionManager)
+                    context.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            android.media.session.MediaController[] cast = new android.media.session.MediaController[1];
+            waitFor("the phone's session with the TV's volume", 10_000, () -> {
+                for (android.media.session.MediaController c : msm.getActiveSessions(null)) {
+                    if ("Luch cast".equals(c.getTag()) && c.getPlaybackInfo() != null
+                            && c.getPlaybackInfo().getPlaybackType()
+                            == android.media.session.MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE) {
+                        cast[0] = c;
+                        return true;
+                    }
+                }
+                return false;
+            });
+            android.media.session.MediaController c = cast[0];
+            assertEquals(100, c.getPlaybackInfo().getMaxVolume());
+            boolean hasStop = false;
+            for (android.media.session.PlaybackState.CustomAction a : c.getPlaybackState().getCustomActions()) {
+                hasStop |= "stop".equals(a.getAction());
+            }
+            assertTrue("Stop sending is a custom action", hasStop);
+            c.getTransportControls().skipToNext();
+            waitFor("the TV turned to photo 2", 5_000, () -> PhotoSession.current != null && PhotoSession.current.index == 1);
+            int want = before > 0 ? 0 : 4;   // quiet levels only (a test never turns a speaker up past 5%)
+            c.setVolumeTo(want, 0);
+            waitFor("the TV's volume set", 5_000,
+                    () -> Math.abs(am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / max - want) <= 100 / max + 1);
+            waitFor("the session follows the TV", 5_000,
+                    () -> Math.abs(c.getPlaybackInfo().getCurrentVolume() - want) <= 100 / max + 1);
+            c.getTransportControls().sendCustomAction("stop", null);
+            waitFor("the show over", 10_000, () -> CastService.now() == null);
+        } finally {
+            instrumentation.getUiAutomation().dropShellPermissionIdentity();
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, before, 0);
+        }
+    }
+
+    /**
      * The next thing fails on the TV after the TV has ended what was there to make room for it (photos, then a video
      * it cannot play): the show ends, on the TV and on the phone, rather than staying on with nothing shown.
      */

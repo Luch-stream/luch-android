@@ -84,14 +84,9 @@ public class NowPlayingActivity extends Activity {
         instance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
+        // all of its commands are the sender's player's (ShowNow): Back ends the sound
         tvSession = new TvSession(this, (n, msg) -> {
-            if ("media_key".equals(msg.optString("t"))) {
-                Remote.sendKey(msg.optString("key"));
-            } else if ("stop".equals(msg.optString("t")) && !isFinishing()) {
-                MirrorSession s = MirrorSession.current;
-                if (s != null) s.stopByReceiver(MirrorSession.BY_BACK);
-                finish();
-            }
+            if ("media_key".equals(msg.optString("t"))) Remote.sendKey(msg.optString("key"));
         });
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);

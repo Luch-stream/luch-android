@@ -549,8 +549,10 @@ public class CastService extends Service {
         /** The TV's volume as last heard (welcome, volume lines), -1 before; read and written on the main thread. */
         private int volumeLevel = -1;
         private boolean volumeMuted;
-        /** The volume to send next (only the last asked goes), and the thread that sends it. */
-        private JSONObject volumeWanted;
+        /** The volume asked and not sent yet (level -1: none), held: this; and the thread that sends it. */
+        private int volumeWantedLevel = -1, volumeWantedSteps;
+        private Boolean volumeWantedMuted;
+        private boolean volumeQueued;
         private final java.util.concurrent.ExecutorService volumes = java.util.concurrent.Executors.newSingleThreadExecutor();
         private static final String STOP_ACTION = "stop";
 
@@ -672,31 +674,47 @@ public class CastService extends Service {
         }
 
         /**
-         * On a thread of its own, the last asked only: a Cast or DLNA TV takes a moment to answer each, a dragged bar
-         * asks many times, and the gallery's turns must not wait behind them.
+         * On a thread of its own, so the gallery's turns never wait behind a Cast or DLNA TV's answer. A dragged bar
+         * asks many levels: only the last goes. Key presses add up (each step is sent) and a mute is kept apart.
          */
         private void sendVolume(JSONObject m) {
             if (m == null) return;
             synchronized (this) {
-                boolean queued = volumeWanted != null;
-                volumeWanted = m;
-                if (queued) return;
+                if (m.has("level")) volumeWantedLevel = m.optInt("level");
+                if (m.has("step")) volumeWantedSteps += Integer.signum(m.optInt("step"));
+                if (m.has("muted")) volumeWantedMuted = m.optBoolean("muted");
+                if (volumeQueued) return;
+                volumeQueued = true;
             }
             try {
-                volumes.execute(() -> {
-                    JSONObject next;
-                    synchronized (this) {
-                        next = volumeWanted;
-                        volumeWanted = null;
-                    }
-                    try {
-                        if (next != null && link != null && !ended) link.send(next);
-                    } catch (IOException e) {
-                        Log.i(TAG, "cast volume: " + e);
-                    }
-                });
+                volumes.execute(this::sendVolumes);
             } catch (java.util.concurrent.RejectedExecutionException over) {
                 // the show has ended
+            }
+        }
+
+        /** What was asked since the last send: the mute, the level, then each step. On {@link #volumes}. */
+        private void sendVolumes() {
+            Boolean muted;
+            int level, steps;
+            synchronized (this) {
+                muted = volumeWantedMuted;
+                level = volumeWantedLevel;
+                steps = volumeWantedSteps;
+                volumeWantedMuted = null;
+                volumeWantedLevel = -1;
+                volumeWantedSteps = 0;
+                volumeQueued = false;
+            }
+            try {
+                if (link == null || ended) return;
+                if (muted != null) link.send(new JSONObject().put("t", "volume").put("muted", muted));
+                if (level >= 0) link.send(new JSONObject().put("t", "volume").put("level", level));
+                for (int i = 0; i < Math.abs(steps) && !ended; i++) {
+                    link.send(new JSONObject().put("t", "volume").put("step", Integer.signum(steps)));
+                }
+            } catch (IOException | JSONException e) {
+                Log.i(TAG, "cast volume: " + e);
             }
         }
 
@@ -1196,7 +1214,7 @@ public class CastService extends Service {
         private Notification notification() {
             Notification n = notification(false);
             // On a locked screen that hides private content: the controls and the TV, not the file's name.
-            if (Build.VERSION.SDK_INT >= 21) n.publicVersion = notification(true);
+            n.publicVersion = notification(true);
             return n;
         }
 
