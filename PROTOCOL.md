@@ -5,7 +5,7 @@ Luch pushes a screen, a window, a video or photos from a computer (the *sender*)
 finds and starts a session. v0 is discovery and the control channel in plain TCP; v1 is the same channel over TLS,
 with pairing (section 3a) and sealed media (section 4). How it is kept safe, and why so, is in section 8.
 
-The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`) are written down exactly,
+The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`) are written down exactly,
 field by field, in [protocol/schema](protocol/schema) (JSON Schema, draft 2020-12): every implementation checks what it
 sends against them, and reads what older versions sent (`protocol/legacy`). [protocol/README.md](protocol/README.md)
 says how. Where this text and a schema differ, fix whichever is wrong in the same change.
@@ -1210,7 +1210,7 @@ saying yes, except for a TV they told to be let in always.
    one it paired under the sender's `id`, the sender the one it pinned for the receiver the request names. No plain
    port: a request is never taken without TLS. The TV binds its socket to the interface the sender was found on
    (section 2); the sender listens on all of its IPv4 interfaces (luchd: port 47804, else any free one). One JSON
-   object per line, as section 3. A first line that is not `screen_request` is answered
+   object per line, as section 3. A first line that is neither `screen_request` nor `report_started` (6d) is answered
    `{"t":"error","code":"unknown","for":"<t>"}` and closed; a TV reads that, as any `error`, as `unavailable`.
 
 ```
@@ -1460,6 +1460,71 @@ make the same file itself: its status screen's "Report a problem" shares its own
 reports through the share sheet (or saves it in Download/). A phone showing its screen on a receiver asks that one for
 its log with `{"t":"logs"}` over the same session's connection, already let in; it opens no new connection for a
 report, as that would be asked about on the TV.
+
+## 6b. Problem reports: the files that go with one
+
+A report the person sends to the developers ("Send", on any device) is one GlitchTip event (Sentry's envelope, a
+new event id for each send: GlitchTip keeps the first event of an id and drops a second). GlitchTip throws Sentry
+`attachment` items away, so the report's files (a voice recording, a logs zip, a phone's video or screenshots) go
+another way, the same on every device:
+
+- **The report's id**: 32 lowercase hex digits, made when the report form opens; the person's number is `LUCH-` and
+  its first 8 digits, upper case. Every event of that report (a send again, a computer joining it, 6d) carries it in
+  the `report` tag.
+- **Small files go in the event.** The files are taken in their order; each one goes into the event while those in
+  it so far stay within **280 KiB (286 720 bytes) before base64**: base64 in `extra` under `file:<name>`, listed in
+  `extra.attachments` (`name`, `mime`, `bytes`, `title`, `key`). `tools/report_files.py` writes them out again.
+- **The others go to luch-files after the event**, the developers' upload service next to GlitchTip:
+  `PUT <scheme>://<the DSN's host[:port]>/luch-files/<event id>/<name>` with `Content-Length` and the file's bytes as
+  they are (`luch-files/README.md`, "Client contract"). The event lists them before they go, in `extra.uploads`:
+  `{"name","mime","bytes","title","url"}`, and the tag `uploads` says how many. Each at most 200 MiB, at most 12 of
+  them and 400 MiB per event; a file beyond that is left out and the person told which.
+- **Names**: `[A-Za-z0-9._-]`, 1 to 80, not starting with a dot: any other character becomes `-`, a leading dot is
+  dropped, a longer name keeps its end (the extension), a name taken in the event gets `-2`, `-3` before the
+  extension. The same name in `extra.attachments` and `extra.uploads`.
+- **Retries**, per file: a network error, `400 incomplete`, `429` and `503` are sent again up to 4 times, after
+  `Retry-After` (at most 60 s) or else 2, 4, 8 and 16 s; `403 event_unknown` (GlitchTip's queue has not taken the
+  event yet) up to 4 times after 5, 10, 20 and 40 s; `409 exists` with the file's own `sha256` is done. Anything else
+  fails that file; `event_unknown` after its retries, `event_expired`, `event_too_large`, `too_many_files` and
+  `storage_full` leave the files after it out too. The report counts as sent once the event is in; the person is
+  told which files did not go.
+
+## 6c. Adding to a TV's report from a phone
+
+A TV's report form shows a QR code (and its link) while it is open: `http://<the TV's LAN address>:<port>/r/<token>/`,
+a small page served by the TV itself, on its local network only. On it the person writes, records their voice (the
+browser's recorder where it has one, else the phone's own recorder app through a file input) and adds photos and
+videos from the phone's gallery. What the page sends goes to the TV and joins the form there, as if added on the TV;
+the TV sends it with the report (6b), so the page never needs anything of the developers'.
+
+- The token is 128 random bits (base64url), made for that form and no other: it serves the page, takes text and
+  files for that report, and nothing else. It dies when the form closes or the report is sent; a request with any
+  other path or token is `404`, from an address that is not on the local network `403`.
+- `GET /r/<token>/` the page; `POST /r/<token>/text` (UTF-8, at most 16 KiB) adds to "what went wrong";
+  `PUT /r/<token>/file?name=<name>` with `Content-Length` adds a file (6b's limits: 200 MiB each, 12 and 400 MiB
+  together; the TV keeps it in its cache until the form closes). `201` on success, else `400`, `413`, `415`
+  (types: as luch-files takes) with `{"error":...}`.
+- No other server is opened for it and nothing is listening once the form is gone.
+
+## 6d. Computers joining a TV's report
+
+When the person opens the report form on a TV, the TV tells the computers it has paired with that take requests
+(`ask=` in their `_luchsrc._tcp`, 4n) and are on its network now, so the person can add to the report from there
+("The TV Living room TV is reporting a problem: describe it here"). Over the 4n channel (TLS, both certificates
+checked as there), the first and only line:
+
+```
+receiver → {"t":"report_started","id":"<receiver uuid>","name":"Living room TV","report":"<report id>","app":"luch-android/0.6.3"}
+```
+
+The sender answers nothing and closes. It takes it only from a receiver whose certificate it pinned under that `id`
+(else it closes, shows nothing and keeps nothing), once per report id, at most 5 per TV in 10 minutes, and shows a
+notification that opens a small form: what went wrong (text) and files to attach. Nothing leaves the computer
+without the person sending that form. Sent, it is the computer's own event (6b: its own event id, its own logs and
+the files attached) with the TV's report id in the `report` tag, so the developers see both under one number
+(`LUCH-` and the report id's start). The computer's event is its own because the TV's event does not exist until the
+person sends there and a second event of one id is dropped; luch-files takes files for an event once it is in.
+Which senders join is in `luch-parity` (`spec/report_started.json`).
 
 ## 7. Later versions (reserved)
 
