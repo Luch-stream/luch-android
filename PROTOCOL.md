@@ -628,7 +628,9 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   can seek anywhere; its `src` has the codec and size of what it carries. A `media_failed` or `media_state`
   `error` with `"why":"cannot_decode"` for a source the sender did not convert makes it send the same `media` again,
   once, converted (the picture re-encoded to fit `format`), from the position it had. Subtitles stay separate files,
-  never burnt in. The same rule picks for Cast, AirPlay and DLNA from what those TVs are known to play.
+  never burnt in. A receiver whose `media_types` does not list HLS (or that sends none) gets the file as it is: there
+  is nothing to convert it to. For Cast, AirPlay and DLNA a sender may pick the same way from what those TVs are known
+  to play.
 - **Who fetches.** `via:"direct"`: the receiver fetches from the internet itself (the sender may be switched off
   meanwhile). It must refuse links to loopback, link-local and private addresses other than the sender's own (a
   sender must not make the TV reach into its network), with `bad_link`. `headers` (only `Referer`, `User-Agent`,
