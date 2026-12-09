@@ -66,13 +66,13 @@ final class Luch {
         public boolean equals(Object o) {
             if (!(o instanceof Peer)) return false;
             Peer p = (Peer) o;
-            return askPort == p.askPort && java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
+            return askPort == p.askPort && screen == p.screen && java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
                     && java.util.Objects.equals(address, p.address);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(id, name, address, askPort);
+            return java.util.Objects.hash(id, name, address, askPort, screen);
         }
     }
 

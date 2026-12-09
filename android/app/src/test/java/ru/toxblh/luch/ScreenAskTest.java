@@ -244,6 +244,8 @@ public class ScreenAskTest {
         assertEquals(ScreenAsk.Can.NO, ScreenAsk.can(new Luch.Peer("laptop", "Mac", "192.168.1.20", 47804,
                 Luch.Peer.asksScreen("report")), paired));
         assertTrue(Luch.Peer.asksScreen(null));
+        assertFalse("a change of asks alone is a change the list hears",
+                new Luch.Peer("m", "Mac", "a", 47804, true).equals(new Luch.Peer("m", "Mac", "a", 47804, false)));
         assertTrue(Luch.Peer.asksScreen("report, screen"));
         // Paired twice under one id (a new key): both keys are its.
         List<Gate.Sender> senders = Arrays.asList(new Gate.Sender("0a0b", "laptop", "Linux Laptop", 0, 0),
