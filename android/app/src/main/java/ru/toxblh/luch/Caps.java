@@ -60,7 +60,10 @@ final class Caps {
             out.put("audio", soundFormats(decoderTypes(), pcmFirst(context)));
             out.put("audio_red", true);   // redundant copies of sound frames are read (PROTOCOL.md 4, AudioRed)
             // What cast media plays here, per codec: sizes, rates, profiles, HDR (PROTOCOL.md 5, hw.play).
-            out.put("play", PlayProbe.caps(context).toJson());
+            JSONObject play = PlayProbe.caps(context).toJson();
+            // ...and how its sound plays, per format: what is missing a sender converts (hw.play.audio).
+            play.put("audio", PlaySound.read(context));
+            out.put("play", play);
             out.put("display", display(context));
             out.put("device", DeviceState.snapshot(context));
         } catch (JSONException ignored) {
@@ -176,7 +179,7 @@ final class Caps {
     }
 
     /** Audio formats there is any decoder for (opus, aac, ac3, eac3, ...). */
-    private static Set<String> decoderTypes() {
+    static Set<String> decoderTypes() {
         return AUDIO_TYPES.get();
     }
 

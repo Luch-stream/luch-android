@@ -616,6 +616,21 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   the same `why`, `format` and `detail`. This is the TV's limit, not a failure: a sender shows the `detail` as it is
   (and may offer a smaller source or mirroring), and does not file it as a crash. An older receiver sends neither
   `why` nor `format`.
+- **What the TV cannot play, the sender converts.** Before it sends a file (or a link it relays), a sender reads what
+  is in it (container, video codec, profile, bit depth, size, rate, sound tracks) and holds it against the welcome:
+  the container's MIME type against `media_types`, the video against `hw.play.video` by the rules above, the sound
+  track it plays against `hw.play.audio`. What does not fit it converts on the fly, the cheapest way first: the
+  container only (the streams copied), then the sound only (to AAC stereo, or to AC-3 where the TV takes it, the
+  picture copied), then the picture too, with the sender's hardware encoder (VA-API or NVENC, VideoToolbox, Media
+  Foundation), in the best codec the TV plays in hardware and no bigger than its screen (`hw.display.output`, else
+  `current`) and the decoder's size at the source's rate. The converted stream goes `via:"sender"` as an HLS VOD
+  playlist (`application/vnd.apple.mpegurl`) of fMP4 pieces that the sender makes as they are asked for, so the TV
+  can seek anywhere; its `src` has the codec and size of what it carries. A `media_failed` or `media_state`
+  `error` with `"why":"cannot_decode"` for a source the sender did not convert makes it send the same `media` again,
+  once, converted (the picture re-encoded to fit `format`), from the position it had. Subtitles stay separate files,
+  never burnt in. A receiver whose `media_types` does not list HLS (or that sends none) gets the file as it is: there
+  is nothing to convert it to. For Cast, AirPlay and DLNA a sender may pick the same way from what those TVs are known
+  to play.
 - **Who fetches.** `via:"direct"`: the receiver fetches from the internet itself (the sender may be switched off
   meanwhile). It must refuse links to loopback, link-local and private addresses other than the sender's own (a
   sender must not make the TV reach into its network), with `bad_link`. `headers` (only `Referer`, `User-Agent`,
@@ -1401,6 +1416,18 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
   sizes whose rate a playback here took back (it dropped a tenth of its frames), with the rate declared before;
   a minute played smoothly at or above it gives it back. A rate not given is taken as 30. A sender with several
   sources sends the ones that fit, or all of them with their `codec`, `w`, `h` and `fps` and lets the receiver pick.
+
+  `audio`: per sound MIME type (Media3's names: `audio/mp4a-latm` AAC, `audio/ac3`, `audio/eac3`, `audio/vnd.dts`,
+  `audio/vnd.dts.hd`, `audio/true-hd`, `audio/mpeg`, `audio/opus`, `audio/vorbis`, `audio/flac`, `audio/alac`,
+  `audio/raw`), how cast media's sound in it plays: `by` is `decoder` (the system's), `ext` (the receiver's own,
+  FFmpeg in the builds that carry it) or `passthrough` (as it is, to the TV's or an amplifier's sound over HDMI). A
+  type missing from the map does not play here, and a sender converts that sound (4b, "What the TV cannot play").
+  Without `audio` (an older receiver), a sender takes `hw.audio`'s list.
+
+  ```
+  "play":{"v":1,"video":{...},"audio":{"audio/mp4a-latm":{"by":"decoder"},"audio/ac3":{"by":"passthrough"},
+          "audio/vnd.dts":{"by":"ext"}}}
+  ```
 
 - `bench`: measured, and left out until done (receivers before 0.7 sent `null`: read it as left out). Per video MIME type `{ms, p95, frames, decoder}` (or `{error}`), with
   `res` (the size measured at) and on Android `key` (the firmware and app version it holds for): decode
