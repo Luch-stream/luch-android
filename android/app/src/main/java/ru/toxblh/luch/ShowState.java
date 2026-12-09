@@ -50,14 +50,14 @@ final class ShowState {
         }
         if (f.title != null && !f.title.isEmpty()) o.put("title", cut(f.title, 400));
         if (f.state != null) o.put("state", f.state);
-        if (!Double.isNaN(f.pos)) o.put("pos", Math.max(0, f.pos));
+        if (!Double.isNaN(f.pos) && !Double.isInfinite(f.pos)) o.put("pos", Math.max(0, f.pos));
         if (f.live != null) {
             o.put("live", f.live.booleanValue());
-            o.put("dur", f.live || Double.isNaN(f.dur) ? JSONObject.NULL : Math.max(0, f.dur));
-        } else if (!Double.isNaN(f.dur)) {
+            o.put("dur", f.live || Double.isNaN(f.dur) || Double.isInfinite(f.dur) ? JSONObject.NULL : Math.max(0, f.dur));
+        } else if (!Double.isNaN(f.dur) && !Double.isInfinite(f.dur)) {
             o.put("dur", Math.max(0, f.dur));
         }
-        if (!Double.isNaN(f.rate) && f.rate > 0) o.put("rate", f.rate);
+        if (!Double.isNaN(f.rate) && !Double.isInfinite(f.rate) && f.rate > 0) o.put("rate", f.rate);
         if (f.at >= 0) o.put("at", f.at);
         if (f.of > 0) o.put("of", f.of);
         JSONArray can = new JSONArray();

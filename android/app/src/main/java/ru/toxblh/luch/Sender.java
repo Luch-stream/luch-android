@@ -626,7 +626,7 @@ final class Sender {
                 link.close();
                 return;
             }
-            JSONObject welcome = link.hello(Link.helloFrom(context, "mirror"), to.id, Link.pins(context), pairUi());
+            JSONObject welcome = link.hello(Link.helloFrom(context, "mirror", "show"), to.id, Link.pins(context), pairUi());
             this.welcome = welcome;
             java.util.Set<String> encodable = encodable();
             chosen = chooseCodec(welcome, pref, encodable);
@@ -933,6 +933,13 @@ final class Sender {
                             rxDecodeMs = m.optDouble("decode_ms", 0);
                             break;
                         case "stop":
+                            if ("stopped_elsewhere".equals(m.optString("reason"))) {
+                                // Another paired device stopped it (PROTOCOL.md 4o): the person is told who.
+                                String who = m.optString("who");
+                                main.post(() -> android.widget.Toast.makeText(context, context.getString(
+                                        R.string.cast_stopped_elsewhere, who.isEmpty() ? "Another device" : who),
+                                        android.widget.Toast.LENGTH_LONG).show());
+                            }
                             end("receiver " + m.optString("reason"));
                             return;
                         case LogShare.MODE: {

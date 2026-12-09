@@ -37,6 +37,12 @@ final class ShowWatch {
     /** A paired connection is let in: it gets show_state from now on, and the show is watched while any is. */
     static synchronized void joined(MirrorSession.Control c) {
         PAIRED.add(c);
+        // A change between its welcome and now went only to those already here: it hears where things are.
+        try {
+            c.send(new JSONObject().put("t", "show_state").put("show", show(true)));
+        } catch (JSONException ignored) {
+            // cannot happen
+        }
         if (ticker == null) {
             ticker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
                 Thread t = new Thread(r, "luch-show-watch");
@@ -69,8 +75,9 @@ final class ShowWatch {
     static JSONObject show(boolean paired) {
         try {
             return ShowState.show(facts(), paired);
-        } catch (JSONException e) {
-            return new JSONObject();
+        } catch (JSONException | RuntimeException e) {
+            Log.w(LuchService.TAG, "show", e);
+            return none();
         }
     }
 
@@ -78,18 +85,32 @@ final class ShowWatch {
     static void tell() {
         if (PAIRED.isEmpty()) return;
         try {
-            JSONObject now = ShowState.show(facts(), true);
-            JSONObject msg;
+            // Read, compared and queued under one lock (Conn.send only queues): two callers at once cannot send an
+            // older show after a newer one.
             synchronized (ShowWatch.class) {
+                JSONObject now = ShowState.show(facts(), true);
                 long at = android.os.SystemClock.elapsedRealtime();
                 if (!ShowState.news(told, now, (at - toldAt) / 1000.0)) return;
                 told = now;
                 toldAt = at;
-                msg = new JSONObject().put("t", "show_state").put("show", now);
+                JSONObject msg = new JSONObject().put("t", "show_state").put("show", now);
+                for (MirrorSession.Control c : PAIRED) c.send(msg);
             }
-            for (MirrorSession.Control c : PAIRED) c.send(msg);
         } catch (JSONException | RuntimeException e) {
             Log.w(LuchService.TAG, "show_state", e);
+        }
+    }
+
+    /** A number a sender may have sent as 1e999: anything not finite reads as unknown. */
+    private static double finite(double d) {
+        return Double.isInfinite(d) ? Double.NaN : d;
+    }
+
+    private static JSONObject none() {
+        try {
+            return new JSONObject().put("kind", "none");
+        } catch (JSONException e) {
+            return new JSONObject();
         }
     }
 
@@ -110,12 +131,12 @@ final class ShowWatch {
                 JSONObject np = nowPlayingFrom == m.control ? nowPlaying : null;
                 f.title = ShowState.nowPlayingTitle(np);
                 f.state = ShowState.nowPlayingState(np);
+                if (np != null) f.dur = finite(np.optDouble("dur", Double.NaN));
                 if (np != null && np.has("pos")) {
-                    double pos = np.optDouble("pos", Double.NaN);
+                    double pos = finite(np.optDouble("pos", Double.NaN));
                     if ("playing".equals(f.state)) pos += (now - nowPlayingAt) / 1000.0;
-                    f.pos = pos;
+                    f.pos = Double.isNaN(f.dur) ? pos : Math.min(pos, f.dur);
                 }
-                if (np != null) f.dur = np.optDouble("dur", Double.NaN);
                 f.can = ShowState.sessionCan(np);
                 break;
             }
@@ -130,9 +151,9 @@ final class ShowWatch {
                 boolean live = s != null && s.optBoolean("live");
                 if (s != null) {
                     f.live = live;
-                    f.rate = s.optDouble("rate", 1);
-                    f.dur = s.isNull("dur") ? Double.NaN : s.optDouble("dur", Double.NaN);
-                    double pos = s.optDouble("pos", Double.NaN);
+                    f.rate = finite(s.optDouble("rate", 1));
+                    f.dur = s.isNull("dur") ? Double.NaN : finite(s.optDouble("dur", Double.NaN));
+                    double pos = finite(s.optDouble("pos", Double.NaN));
                     if ("playing".equals(f.state)) pos += (now - mc.lastStateAt) / 1000.0 * f.rate;
                     if (!Double.isNaN(f.dur)) pos = Math.min(pos, f.dur);
                     f.pos = pos;
@@ -173,7 +194,7 @@ final class ShowWatch {
      * own connection keeps 4b as it was; anyone else paired does what the show's can says. Returns the error to send,
      * or null.
      */
-    static JSONObject command(MirrorSession.Control from, boolean paired, String who, JSONObject cmd)
+    static JSONObject command(MirrorSession.Control from, boolean paired, boolean asked, String who, JSONObject cmd)
             throws JSONException {
         String what = cmd.optString("do");
         MirrorSession.Control owner = ControlServer.onScreen();
@@ -185,10 +206,13 @@ final class ShowWatch {
             return null;
         }
         JSONObject show = ShowState.show(facts(), true);
+        // The show changed between the two looks: as if nothing were shown, the sender asks again.
+        if (owner == null || owner != ControlServer.onScreen()) show = none();
         String no = ShowState.refusal(show, what, mine, paired);
         if (no != null) {
-            // The show's own sender was never answered with errors here: it still is not.
-            if (mine) return null;
+            // Only a sender that asked for 4o (want show or control) is answered with an error: an older one would
+            // take it for the answer to its next request, and was never answered here.
+            if (mine || !asked) return null;
             return new JSONObject().put("t", "error").put("code", no).put("for", "media_cmd")
                     .put("detail", ShowState.refusalDetail(no, what));
         }

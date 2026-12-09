@@ -102,7 +102,7 @@ public class TvShowTest {
             s.connect(new InetSocketAddress("127.0.0.1", server.getLocalPort()), 1000);
             Link l = new Link(s, null, null);
             l.send(new JSONObject().put("t", "hello").put("id", "me").put("want", new org.json.JSONArray().put("control")));
-            String no = ShowControl.send(l, new TvShow.Button("pause", null, "Pause").command());
+            String no = ShowControl.send(l, new TvShow.Button("pause", null, "Pause").command(), null);
             tv.join(3000);
             return no;
         }

@@ -21,10 +21,10 @@ final class ShowControl {
     static final int REFUSAL_MS = 1500;
 
     /**
-     * Sends {@code cmd} on {@code l}, already let in: the TV's refusal's detail, or null. Plain Java (luch-parity
-     * drives it over a fake's plain port).
+     * Sends {@code cmd} on {@code l}, already let in: the TV's refusal's detail, or null. What it hears meanwhile goes
+     * to {@code receiverId}'s levels and show (null: nowhere). Plain Java (luch-parity drives it over a fake's port).
      */
-    static String send(Link l, JSONObject cmd) throws IOException, JSONException {
+    static String send(Link l, JSONObject cmd, String receiverId) throws IOException, JSONException {
         l.send(cmd);
         long until = System.currentTimeMillis() + REFUSAL_MS;
         try {
@@ -32,6 +32,8 @@ final class ShowControl {
                 long left = until - System.currentTimeMillis();
                 if (left <= 0) return null;
                 JSONObject m = l.next(left);
+                // The TV's next show_state says what the press did: the TVs page shows it at once (4o).
+                if (receiverId != null) TvLevels.heard(receiverId, m);
                 if ("error".equals(m.optString("t")) && "media_cmd".equals(m.optString("for"))) {
                     String d = m.optString("detail");
                     return d.isEmpty() ? m.optString("code", "refused") : d;
@@ -63,7 +65,7 @@ final class ShowControl {
                     return null;   // a pin that no longer holds: this is no moment to pair
                 }
             });
-            String no = send(l, b.command());
+            String no = send(l, b.command(), to.id);
             l = null;
             return no;
         } catch (IOException | JSONException | InterruptedException | RuntimeException e) {

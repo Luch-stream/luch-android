@@ -1307,7 +1307,8 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
 - **Who may.** The show's sender, as before, everything of 4b on the connection that started it, and `next`, `prev`
   and `stop` too. Any other sender paired over TLS and let in (the same computer's other connection too): only what is
   in `can`. Refused: a sender on the plain port that is not the show's (`not_allowed`, "only a paired device controls
-  another's show"), nothing shown (`nothing_shown`), a `do` not in `can` (`cannot`). Two devices at once: the last
+  another's show"), nothing shown (`nothing_shown`), a `do` not in `can` (`cannot`); these errors go only to a
+  connection whose hello asked for `show` or `control`, an older sender hears nothing, as before. Two devices at once: the last
   command wins; everyone hears the result in the next `show_state`, the show's sender in its own messages too.
 - **What every sender shows** (luch-parity's `spec/show.json` holds them to it). Next to the TV's name, after its
   levels (4e), one line: `▶ showing <what> from <who>`, or `⏸ paused <what> from <who>` when `state` is `paused`;

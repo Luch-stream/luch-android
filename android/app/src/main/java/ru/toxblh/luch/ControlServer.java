@@ -195,6 +195,8 @@ final class ControlServer {
         String peerName = null;
         String peerApp = "";
         boolean peerInput = false;
+        // Its hello asked for 4o (want show or control): it hears show_state and media_cmd's refusals.
+        boolean peerWatches = false;
         // A connection only for a problem report (its log, crash reports): in, but not shown as connected.
         boolean onlyReport = false;
         // Over Bluetooth (BleLink's bridge on loopback): the device, not 127.0.0.1, is who this is and what counts.
@@ -282,6 +284,7 @@ final class ControlServer {
                         ShowWatch.named(control, peerName);
                         peerApp = msg.optString("app");
                         peerInput = wants(msg, "input");
+                        peerWatches = wants(msg, "show") || wants(msg, "control");
                         onlyReport = onlyReport(msg);
                         // "pair": the sender has no pin for this TV (PROTOCOL.md 3a): it pairs again even if known.
                         boolean pairAgain = msg.optBoolean("pair");
@@ -415,7 +418,14 @@ final class ControlServer {
                     }
                     case "media_cmd": {
                         // The show's own sender as in 4b; any other paired device by the show's can (4o).
-                        JSONObject no = ShowWatch.command(control, secure && allowed.get(), peerName, msg);
+                        JSONObject no;
+                        try {
+                            no = ShowWatch.command(control, secure && allowed.get(), peerWatches, peerName, msg);
+                        } catch (RuntimeException e) {
+                            // A show that went in the middle: the sender asks again; the TV goes on.
+                            Log.w(LuchService.TAG, "media_cmd", e);
+                            no = null;
+                        }
                         if (no != null) send(out, no);
                         break;
                     }
@@ -1000,7 +1010,7 @@ final class ControlServer {
     private void watchVolume() {
         volumeTell = () -> {
             JSONObject v = Remote.volume(context);
-            if (v != null && !listening().isEmpty()) broadcastVolume(v);
+            if (v != null && !(SENDERS.isEmpty() && ShowWatch.PAIRED.isEmpty())) broadcastVolume(v);
         };
         android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
             @Override

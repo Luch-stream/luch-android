@@ -564,8 +564,10 @@ public class CastService extends Service {
                 if (ended) return;
                 String mode = plan.mode();
                 // the gallery may go from photos to a video on this connection: it says it wants both
-                welcome = link.hello(mode == null ? Link.helloFrom(service)
-                        : shared != null ? Link.helloFrom(service, "photo", "media") : Link.helloFrom(service, mode),
+                // "show": the TVs page hears what this TV shows while this phone shows on it (4o)
+                welcome = link.hello(mode == null ? Link.helloFrom(service, "show")
+                        : shared != null ? Link.helloFrom(service, "photo", "media", "show")
+                        : Link.helloFrom(service, mode, "show"),
                         to.id, Link.pins(service), this);
                 SharePlan.Problem p = plan.check(welcome);
                 if (p != SharePlan.Problem.NONE) {

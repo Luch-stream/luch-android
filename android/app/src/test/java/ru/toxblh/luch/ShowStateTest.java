@@ -104,6 +104,20 @@ public class ShowStateTest {
     }
 
     @Test
+    public void aNumberThatIsNotFiniteIsLeftOut() throws Exception {
+        // org.json reads 1e999 as Infinity, and would refuse to write it back.
+        ShowState.Facts f = media("playing", false);
+        f.pos = Double.POSITIVE_INFINITY;
+        f.dur = Double.POSITIVE_INFINITY;
+        f.rate = Double.POSITIVE_INFINITY;
+        JSONObject s = ShowState.show(f, true);
+        valid(s);
+        assertFalse(s.has("pos"));
+        assertTrue(s.isNull("dur"));
+        assertFalse(s.has("rate"));
+    }
+
+    @Test
     public void onlyNewsIsTold() throws Exception {
         JSONObject a = ShowState.show(media("playing", false), true);
         assertTrue(ShowState.news(null, a, 0));
