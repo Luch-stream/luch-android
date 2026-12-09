@@ -7,8 +7,9 @@
 GlitchTip throws Sentry "attachment" items away, so ReportUpload puts each file in the event's "extra" as base64
 under "file:<name>", listed in "extra.attachments". LUCH-… is the number the person was shown: the first 8 hex
 digits of the report's id, which each event sent for it carries in its "report" tag (an attempt sent again is a new
-event). This finds the newest such event, writes each file into OUT_DIR (default: the current one) readable by you
-alone, and prints what it wrote. A voice recording is AAC in MP4 (voice.m4a): `whisper voice.m4a` or any
+event; a computer joining a TV's report sends its own, PROTOCOL.md 6d). This finds every such event, writes each
+file inside them into OUT_DIR (default: the current one) readable by you alone, prints what it wrote, and names the
+bigger files that went to luch-files (extra.uploads, 6b) with the command that fetches them. A voice recording is AAC in MP4 (voice.m4a): `whisper voice.m4a` or any
 speech-to-text takes it; delete it after.
 
 The API token is read from $GLITCH_TOKEN or ~/.glitch-token and never printed. $GLITCH_URL is the GlitchTip's address
@@ -89,47 +90,54 @@ def main():
     project = os.environ.get("GLITCH_PROJECT", "luch")
     t = token()
 
-    found = None
+    found = {}
     query = urllib.parse.quote("Problem report")
     for issue in pages(f"{base}/api/0/projects/{org}/{project}/issues/?query={query}", t):
         for e in pages(f"{base}/api/0/issues/{issue['id']}/events/", t):
             # The list is in snake_case, one event in camelCase.
             e["eventID"] = e.get("eventID") or e.get("event_id", "")
-            e["dateCreated"] = e.get("dateCreated") or e.get("date_created", "")
             tags = {x.get("key"): x.get("value") for x in e.get("tags") or []}
             report = tags.get("report") or e["eventID"]   # reports from before the tag: the event id
-            if report.startswith(prefix) and (found is None or e["dateCreated"] > found["dateCreated"]):
-                found = e
-    if found is None:
+            if report.startswith(prefix):
+                found[e["eventID"]] = e   # every event of the report: sent again, a computer joining it (6d)
+    if not found:
         fail(f"{number}: not found")
 
-    full, _ = get(f"{base}/api/0/projects/{org}/{project}/events/{found['eventID']}/", t)
-    extra = full.get("context") or {}
-    listed = extra.get("attachments") or []
-    if not listed:
-        print(f"{number}: no files in this report")
-        return
     os.makedirs(out, exist_ok=True)
-    for a in listed:
-        name = clean(os.path.basename(str(a.get("name", "file")))) or "file"
-        key = a.get("key", "file:" + name)
-        if key not in extra:
-            print(f"{name}: listed, but not in the event (cut by the server?)", file=sys.stderr)
-            continue
-        try:
-            data = base64.b64decode(extra[key], validate=True)
-        except (binascii.Error, ValueError) as e:
-            print(f"{name}: not base64 ({e})", file=sys.stderr)
-            continue
-        if a.get("bytes") is not None and len(data) != int(a["bytes"]):
-            print(f"{name}: {len(data)} bytes, the report says {a['bytes']}: cut short", file=sys.stderr)
-        path = os.path.join(out, f"{number}-{name}")
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.chmod(path, 0o600)
-        print(f"{path}: {clean(a.get('title', ''))}, {clean(a.get('mime', ''))}, {len(data)} bytes")
+    none = True
+    for event_id in sorted(found):
+        full, _ = get(f"{base}/api/0/projects/{org}/{project}/events/{event_id}/", t)
+        extra = full.get("context") or {}
+        for u in extra.get("uploads") or []:
+            none = False
+            print(f"{event_id}: {clean(str(u.get('name', '')))} in luch-files ({clean(str(u.get('title', '')))}, "
+                  f"{u.get('bytes')} bytes): luch-files/fetch.py {event_id}")
+        for a in extra.get("attachments") or []:
+            none = False
+            write(number, event_id, out, extra, a)
+    if none:
+        print(f"{number}: no files in this report")
 
+
+def write(number, event_id, out, extra, a):
+    name = clean(os.path.basename(str(a.get("name", "file")))) or "file"
+    key = a.get("key", "file:" + name)
+    if key not in extra:
+        print(f"{name}: listed, but not in the event (cut by the server?)", file=sys.stderr)
+        return
+    try:
+        data = base64.b64decode(extra[key], validate=True)
+    except (binascii.Error, ValueError) as e:
+        print(f"{name}: not base64 ({e})", file=sys.stderr)
+        return
+    if a.get("bytes") is not None and len(data) != int(a["bytes"]):
+        print(f"{name}: {len(data)} bytes, the report says {a['bytes']}: cut short", file=sys.stderr)
+    path = os.path.join(out, f"{number}-{event_id[:8]}-{name}")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.chmod(path, 0o600)
+    print(f"{path}: {clean(a.get('title', ''))}, {clean(a.get('mime', ''))}, {len(data)} bytes")
 
 if __name__ == "__main__":
     main()

@@ -1,0 +1,66 @@
+{
+ "about": "A TV telling a paired computer that a problem report started there (PROTOCOL.md 6d). From the TV's pairing (`paired`: its certificate is the one pinned under the message's id), whether this report id was taken before (`seen`), and how many seconds ago this TV's earlier report_started were taken (`earlier`): `want` is `notify` (the notification that opens the form) or `ignore` (closed, nothing shown, nothing kept). At most 5 per TV in 600 s.",
+ "cases": [
+  {
+   "id": "paired-notifies",
+   "paired": true,
+   "seen": false,
+   "earlier": [],
+   "want": "notify"
+  },
+  {
+   "id": "unpaired-ignored",
+   "paired": false,
+   "seen": false,
+   "earlier": [],
+   "want": "ignore"
+  },
+  {
+   "id": "same-report-once",
+   "paired": true,
+   "seen": true,
+   "earlier": [
+    30
+   ],
+   "want": "ignore"
+  },
+  {
+   "id": "five-in-ten-minutes",
+   "paired": true,
+   "seen": false,
+   "earlier": [
+    10,
+    100,
+    200,
+    300,
+    400
+   ],
+   "want": "ignore"
+  },
+  {
+   "id": "fifth-is-old-enough",
+   "paired": true,
+   "seen": false,
+   "earlier": [
+    10,
+    100,
+    200,
+    300,
+    600
+   ],
+   "want": "notify"
+  },
+  {
+   "id": "four-earlier-notifies",
+   "paired": true,
+   "seen": false,
+   "earlier": [
+    10,
+    20,
+    30,
+    40
+   ],
+   "want": "notify"
+  }
+ ]
+}

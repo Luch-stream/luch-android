@@ -217,6 +217,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="report_save">Salva</string>
     <string name="report_sending">Invio…</string>
     <string name="report_sent">Inviato. Numero della segnalazione: %s. Citalo se ci scrivi in chat.</string>
+    <string name="report_files_not_sent">Questi file non sono partiti con il rapporto: %s</string>
     <string name="report_copy">Copia</string>
     <string name="report_copied">Copiato: %s</string>
     <string name="report_not_sent">Non inviato: %s.

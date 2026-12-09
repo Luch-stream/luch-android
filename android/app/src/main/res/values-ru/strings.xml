@@ -216,6 +216,7 @@
     <string name="report_save">Сохранить</string>
     <string name="report_sending">Отправка…</string>
     <string name="report_sent">Отправлено. Номер отчёта %s — назовите его, если напишете нам в чат.</string>
+    <string name="report_files_not_sent">Эти файлы не ушли с ним: %s</string>
     <string name="report_copy">Копировать</string>
     <string name="report_copied">Скопировано: %s</string>
     <string name="report_not_sent">Не отправлено: %s.\n\nФайл остался: им можно поделиться или сохранить его.</string>

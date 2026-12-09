@@ -1,0 +1,661 @@
+{
+ "about": "A problem report's files (PROTOCOL.md 6b). `plan`: the files in order (name as the person or the device named it, bytes) and where each goes: `inline` (base64 in the event, while the inline ones stay within 286720 bytes), `upload` (luch-files after the event: each at most 200 MiB, at most 12 and 400 MiB per event) or `left_out`; `name` is the safe name it gets. `answers`: one upload's server answers in order (status, error code, Retry-After, whether the 409's sha256 is the file's) and the outcome: `done` or `failed`, the pauses between attempts in seconds, and whether the event's other files are left out after it (`stop_rest`). Names: each character (code point) outside [A-Za-z0-9._-] becomes '-', leading dots are dropped (nothing left: 'file'), a name over 80 characters keeps its last 80 (leading dots dropped again), a name already taken in the event gets -2, -3... before its extension (the part from its last dot).",
+ "plan": [
+  {
+   "id": "voice-inline",
+   "files": [
+    [
+     "voice.m4a",
+     204800
+    ]
+   ],
+   "want": [
+    [
+     "inline",
+     "voice.m4a"
+    ]
+   ]
+  },
+  {
+   "id": "exactly-the-budget",
+   "files": [
+    [
+     "a.txt",
+     286720
+    ]
+   ],
+   "want": [
+    [
+     "inline",
+     "a.txt"
+    ]
+   ]
+  },
+  {
+   "id": "one-byte-over",
+   "files": [
+    [
+     "a.txt",
+     286721
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "a.txt"
+    ]
+   ]
+  },
+  {
+   "id": "order-decides",
+   "files": [
+    [
+     "voice.m4a",
+     204800
+    ],
+    [
+     "logs.zip",
+     102400
+    ],
+    [
+     "note.txt",
+     10240
+    ]
+   ],
+   "want": [
+    [
+     "inline",
+     "voice.m4a"
+    ],
+    [
+     "upload",
+     "logs.zip"
+    ],
+    [
+     "inline",
+     "note.txt"
+    ]
+   ]
+  },
+  {
+   "id": "video-uploads",
+   "files": [
+    [
+     "phone.mp4",
+     52428800
+    ],
+    [
+     "voice.m4a",
+     102400
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "phone.mp4"
+    ],
+    [
+     "inline",
+     "voice.m4a"
+    ]
+   ]
+  },
+  {
+   "id": "over-200-mib-left-out",
+   "files": [
+    [
+     "big.mp4",
+     209715201
+    ],
+    [
+     "ok.mp4",
+     209715200
+    ]
+   ],
+   "want": [
+    [
+     "left_out",
+     "big.mp4"
+    ],
+    [
+     "upload",
+     "ok.mp4"
+    ]
+   ]
+  },
+  {
+   "id": "event-400-mib",
+   "files": [
+    [
+     "a.mp4",
+     157286400
+    ],
+    [
+     "b.mp4",
+     157286400
+    ],
+    [
+     "c.mp4",
+     157286400
+    ],
+    [
+     "d.mp4",
+     104857600
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "a.mp4"
+    ],
+    [
+     "upload",
+     "b.mp4"
+    ],
+    [
+     "left_out",
+     "c.mp4"
+    ],
+    [
+     "upload",
+     "d.mp4"
+    ]
+   ]
+  },
+  {
+   "id": "twelve-uploads",
+   "files": [
+    [
+     "v0.mp4",
+     1048576
+    ],
+    [
+     "v1.mp4",
+     1048576
+    ],
+    [
+     "v2.mp4",
+     1048576
+    ],
+    [
+     "v3.mp4",
+     1048576
+    ],
+    [
+     "v4.mp4",
+     1048576
+    ],
+    [
+     "v5.mp4",
+     1048576
+    ],
+    [
+     "v6.mp4",
+     1048576
+    ],
+    [
+     "v7.mp4",
+     1048576
+    ],
+    [
+     "v8.mp4",
+     1048576
+    ],
+    [
+     "v9.mp4",
+     1048576
+    ],
+    [
+     "v10.mp4",
+     1048576
+    ],
+    [
+     "v11.mp4",
+     1048576
+    ],
+    [
+     "v12.mp4",
+     1048576
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "v0.mp4"
+    ],
+    [
+     "upload",
+     "v1.mp4"
+    ],
+    [
+     "upload",
+     "v2.mp4"
+    ],
+    [
+     "upload",
+     "v3.mp4"
+    ],
+    [
+     "upload",
+     "v4.mp4"
+    ],
+    [
+     "upload",
+     "v5.mp4"
+    ],
+    [
+     "upload",
+     "v6.mp4"
+    ],
+    [
+     "upload",
+     "v7.mp4"
+    ],
+    [
+     "upload",
+     "v8.mp4"
+    ],
+    [
+     "upload",
+     "v9.mp4"
+    ],
+    [
+     "upload",
+     "v10.mp4"
+    ],
+    [
+     "upload",
+     "v11.mp4"
+    ],
+    [
+     "left_out",
+     "v12.mp4"
+    ]
+   ]
+  },
+  {
+   "id": "names-made-safe",
+   "files": [
+    [
+     "Снимок экрана 1.png",
+     1048576
+    ],
+    [
+     ".hidden.png",
+     1048576
+    ],
+    [
+     "a/b:c.png",
+     1048576
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "--------------1.png"
+    ],
+    [
+     "upload",
+     "hidden.png"
+    ],
+    [
+     "upload",
+     "a-b-c.png"
+    ]
+   ]
+  },
+  {
+   "id": "long-name-keeps-end",
+   "files": [
+    [
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mp4",
+     1048576
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.mp4"
+    ]
+   ]
+  },
+  {
+   "id": "same-name-numbered",
+   "files": [
+    [
+     "shot.png",
+     1048576
+    ],
+    [
+     "shot.png",
+     1048576
+    ],
+    [
+     "shot.png",
+     10
+    ]
+   ],
+   "want": [
+    [
+     "upload",
+     "shot.png"
+    ],
+    [
+     "upload",
+     "shot-2.png"
+    ],
+    [
+     "inline",
+     "shot-3.png"
+    ]
+   ]
+  }
+ ],
+ "answers": [
+  {
+   "id": "created",
+   "replies": [
+    [
+     201
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "network-then-created",
+   "replies": [
+    [
+     "network"
+    ],
+    [
+     201
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [
+     2
+    ],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "incomplete-retried",
+   "replies": [
+    [
+     400,
+     "incomplete"
+    ],
+    [
+     400,
+     "incomplete"
+    ],
+    [
+     201
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [
+     2,
+     4
+    ],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "rate-limited-retry-after",
+   "replies": [
+    [
+     429,
+     "rate_limited",
+     7
+    ],
+    [
+     201
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [
+     7
+    ],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "retry-after-capped",
+   "replies": [
+    [
+     503,
+     "busy",
+     600
+    ],
+    [
+     201
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [
+     60
+    ],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "busy-five-times-fails",
+   "replies": [
+    [
+     503,
+     "busy"
+    ],
+    [
+     503,
+     "busy"
+    ],
+    [
+     503,
+     "busy"
+    ],
+    [
+     503,
+     "busy"
+    ],
+    [
+     503,
+     "busy"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [
+     2,
+     4,
+     8,
+     16
+    ],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "event-unknown-waits-for-the-queue",
+   "replies": [
+    [
+     403,
+     "event_unknown"
+    ],
+    [
+     403,
+     "event_unknown"
+    ],
+    [
+     201
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [
+     5,
+     10
+    ],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "event-unknown-gives-up",
+   "replies": [
+    [
+     403,
+     "event_unknown"
+    ],
+    [
+     403,
+     "event_unknown"
+    ],
+    [
+     403,
+     "event_unknown"
+    ],
+    [
+     403,
+     "event_unknown"
+    ],
+    [
+     403,
+     "event_unknown"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [
+     5,
+     10,
+     20,
+     40
+    ],
+    "stop_rest": true
+   }
+  },
+  {
+   "id": "exists-same-sha-done",
+   "replies": [
+    [
+     409,
+     "exists",
+     null,
+     true
+    ]
+   ],
+   "want": {
+    "outcome": "done",
+    "pauses": [],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "exists-other-sha-fails",
+   "replies": [
+    [
+     409,
+     "exists",
+     null,
+     false
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "expired-stops",
+   "replies": [
+    [
+     403,
+     "event_expired"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": true
+   }
+  },
+  {
+   "id": "type-refused-only-this",
+   "replies": [
+    [
+     415,
+     "type_not_allowed"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "file-too-large-only-this",
+   "replies": [
+    [
+     413,
+     "file_too_large"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": false
+   }
+  },
+  {
+   "id": "too-many-files-stops",
+   "replies": [
+    [
+     413,
+     "too_many_files"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": true
+   }
+  },
+  {
+   "id": "storage-full-stops",
+   "replies": [
+    [
+     507,
+     "storage_full"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": true
+   }
+  },
+  {
+   "id": "bad-name-no-retry",
+   "replies": [
+    [
+     400,
+     "bad_name"
+    ]
+   ],
+   "want": {
+    "outcome": "failed",
+    "pauses": [],
+    "stop_rest": false
+   }
+  }
+ ]
+}

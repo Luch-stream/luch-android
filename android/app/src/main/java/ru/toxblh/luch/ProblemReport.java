@@ -169,6 +169,9 @@ final class ProblemReport {
     /** "Sent. Report number LUCH-…", with Copy: the number is how the person and we find the report again. */
     static void sent(Activity activity, ReportUpload.Sent sent) {
         String message = activity.getString(R.string.report_sent, sent.number);
+        if (!sent.notSent.isEmpty()) {
+            message += "\n\n" + activity.getString(R.string.report_files_not_sent, String.join("\n", sent.notSent));
+        }
         new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_problem)
                 .setMessage(message)

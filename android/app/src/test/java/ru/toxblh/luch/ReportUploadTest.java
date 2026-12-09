@@ -90,10 +90,12 @@ public class ReportUploadTest {
         }
         seen.add(s);
         Object[] a = answers.isEmpty() ? new Object[]{200, "{\"id\":\"" + EVENT_ID + "\"}"} : answers.remove(0);
+        if ("drop".equals(a[0])) return;   // the connection lost before an answer
         byte[] body = ((String) a[1]).getBytes(StandardCharsets.UTF_8);
         OutputStream out = c.getOutputStream();
         out.write(("HTTP/1.1 " + a[0] + " X\r\nContent-Type: application/json\r\nContent-Length: " + body.length
-                + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                + "\r\n" + (a.length > 2 ? a[2] + "\r\n" : "") + "Connection: close\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
         out.write(body);
         out.flush();
     }
@@ -281,18 +283,113 @@ public class ReportUploadTest {
                 LogShare.unbase64(e.getJSONObject("extra").getString(ReportUpload.FILE_PREFIX + "voice.m4a")));
     }
 
+    /** A file over the event's room, on disk as a phone's video would be. */
+    private static java.io.File video(int size) throws IOException {
+        java.io.File f = java.io.File.createTempFile("luch-video", ".mp4");
+        f.deleteOnExit();
+        java.nio.file.Files.write(f.toPath(), voice(size));
+        return f;
+    }
+
+    private final List<Long> slept = Collections.synchronizedList(new ArrayList<>());
+
+    private ReportUpload.Sent sendWithFiles(ReportUpload.Report r) throws ReportUpload.Failure {
+        ReportUpload up = new ReportUpload(ReportUpload.Dsn.parse(dsn()));
+        up.sleeper = slept::add;
+        return up.send(r, EVENT_ID, NOW, (d, t) -> { });
+    }
+
+    private static final String CREATED = "{\"name\":\"x\",\"size\":1}";
+
     @Test
-    public void filesTooBigAreRefusedHereNotDropped() {
+    public void filesOverTheEventsRoomGoToLuchFilesAfterTheEvent() throws Exception {
         ReportUpload.Report r = report();
-        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(ReportUpload.FILES_MAX),
-                "voice"));
-        r.attachments.add(new ReportUpload.Attachment("more.txt", "text/plain", new byte[1], "one byte too many"));
+        r.attachments.add(new ReportUpload.Attachment("voice.m4a", "audio/mp4", voice(150_000), "voice recording"));
+        java.io.File v = video(ReportUpload.FILES_MAX);
+        r.attachments.add(new ReportUpload.Attachment("Phone video.mp4", "video/mp4", v, "phone video"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+
+        assertEquals(2, seen.size());
+        assertEquals("the event first", "POST", seen.get(0).method);
+        JSONObject e = new JSONObject(new String(new Envelope(seen.get(0).body).payload, StandardCharsets.UTF_8));
+        JSONObject extra = e.getJSONObject("extra");
+        assertTrue("the voice is inside", extra.has(ReportUpload.FILE_PREFIX + "voice.m4a"));
+        assertFalse("the video is not", extra.has(ReportUpload.FILE_PREFIX + "Phone-video.mp4"));
+        JSONObject u = extra.getJSONArray("uploads").getJSONObject(0);
+        assertEquals("Phone-video.mp4", u.getString("name"));
+        assertEquals(ReportUpload.FILES_MAX, u.getLong("bytes"));
+        assertEquals("http://127.0.0.1:" + server.getLocalPort() + "/luch-files/" + EVENT_ID + "/Phone-video.mp4",
+                u.getString("url"));
+        assertEquals("1", e.getJSONObject("tags").getString("uploads"));
+        assertEquals(REPORT_ID, e.getJSONObject("tags").getString("report"));
+
+        Seen put = seen.get(1);
+        assertEquals("PUT", put.method);
+        assertEquals("/luch-files/" + EVENT_ID + "/Phone-video.mp4", put.path);
+        assertArrayEquals(java.nio.file.Files.readAllBytes(v.toPath()), put.body);
+        assertEquals(Collections.singletonList("Phone-video.mp4"), sent.uploaded);
+        assertTrue(sent.notSent.isEmpty());
+        assertTrue(slept.isEmpty());
+    }
+
+    @Test
+    public void anUploadIsTriedAgainWhileTheQueueCatchesUp() throws Exception {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("phone.mp4", "video/mp4", video(300_000), "video"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{503, "{\"error\":\"busy\"}", "Retry-After: 3"});
+        answers.add(new Object[]{"drop", ""});
+        answers.add(new Object[]{400, "{\"error\":\"incomplete\"}"});
+        answers.add(new Object[]{403, "{\"error\":\"event_unknown\"}"});
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals(6, seen.size());
+        assertEquals(java.util.Arrays.asList(3000L, 4000L, 8000L, 40000L), slept);
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+    }
+
+    @Test
+    public void anUploadThatAlreadyWentIsDone() throws Exception {
+        ReportUpload.Report r = report();
+        ReportUpload.Attachment a = new ReportUpload.Attachment("phone.mp4", "video/mp4", video(300_000), "video");
+        r.attachments.add(a);
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{409, "{\"error\":\"exists\",\"sha256\":\"" + ReportFiles.sha256(a) + "\"}"});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+        assertTrue(sent.notSent.isEmpty());
+    }
+
+    @Test
+    public void aRefusedFileDoesNotFailTheReportAnExpiredEventStopsTheRest() throws Exception {
+        ReportUpload.Report r = report();
+        for (String n : new String[]{"a.bin", "b.mp4", "c.mp4", "d.mp4"}) {
+            r.attachments.add(new ReportUpload.Attachment(n, "video/mp4", video(300_000), n));
+        }
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{415, "{\"error\":\"type_not_allowed\"}"});
+        answers.add(new Object[]{201, CREATED});
+        answers.add(new Object[]{403, "{\"error\":\"event_expired\"}"});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals("the event and three tries; d is not tried", 4, seen.size());
+        assertEquals(Collections.singletonList("b.mp4"), sent.uploaded);
+        assertEquals(java.util.Arrays.asList("a.bin: 415 type_not_allowed", "c.mp4: 403 event_expired",
+                "d.mp4: left out"), sent.notSent);
+    }
+
+    @Test
+    public void aRefusedEventSendsNoFile() throws Exception {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("phone.mp4", "video/mp4", video(300_000), "video"));
+        answers.add(new Object[]{429, "{}"});
         try {
-            new ReportUpload(ReportUpload.Dsn.parse(dsn())).send(r, EVENT_ID, NOW, (d, t) -> { });
-            fail("sent without its voice");
+            sendWithFiles(r);
+            fail("sent");
         } catch (ReportUpload.Failure f) {
-            assertEquals(ReportUpload.Why.TOO_BIG, f.why);
-            assertEquals("nothing went", 0, seen.size());
+            assertEquals(ReportUpload.Why.TOO_MANY, f.why);
+            assertEquals(1, seen.size());
         }
     }
 

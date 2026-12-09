@@ -33,8 +33,11 @@ final class ReportUpload {
     static final int LOG_TAIL = 64 * 1024;
     /** The event as a whole stays under what a Sentry-like server takes in one go. */
     static final int EVENT_MAX = 800 * 1024;
-    /** The report's files together, before base64: 60 s of voice and its container, with room to spare. */
-    static final int FILES_MAX = 280 * 1024;
+    /**
+     * The report's files inside the event together, before base64 (ReportFiles.INLINE_MAX, PROTOCOL.md 6b): 60 s of
+     * voice and its container, with room to spare. The others go to luch-files after the event.
+     */
+    static final int FILES_MAX = (int) ReportFiles.INLINE_MAX;
     /** Each file is in "extra" under this and its name; "attachments" lists them. */
     static final String FILE_PREFIX = "file:";
     private static final int TIMEOUT_MS = 20_000;
@@ -90,13 +93,45 @@ final class ReportUpload {
      */
     static final class Attachment {
         final String name, mime, title;
+        /** The bytes, for a small file made here (a voice); null for one read from {@link #file}. */
         final byte[] bytes;
+        /** A file kept on disk (a phone's video): read when it goes, never whole in memory unless it goes inline. */
+        final java.io.File file;
 
         Attachment(String name, String mime, byte[] bytes, String title) {
+            this(name, mime, bytes, null, title);
+        }
+
+        Attachment(String name, String mime, java.io.File file, String title) {
+            this(name, mime, null, file, title);
+        }
+
+        private Attachment(String name, String mime, byte[] bytes, java.io.File file, String title) {
             this.name = name;
             this.mime = mime;
             this.bytes = bytes;
+            this.file = file;
             this.title = title == null ? "" : title;
+        }
+
+        long size() {
+            return bytes != null ? bytes.length : file.length();
+        }
+
+        InputStream open() throws IOException {
+            return bytes != null ? new java.io.ByteArrayInputStream(bytes) : new java.io.FileInputStream(file);
+        }
+
+        /** All of it: only for one that goes inside the event (at most ReportFiles.INLINE_MAX). */
+        byte[] read() throws IOException {
+            if (bytes != null) return bytes;
+            try (InputStream in = open()) {
+                ByteArrayOutputStream b = new ByteArrayOutputStream((int) Math.min(size(), Integer.MAX_VALUE - 8));
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                return b.toByteArray();
+            }
         }
     }
 
@@ -107,8 +142,10 @@ final class ReportUpload {
         String id = "";
         /** reports.json: the crash and error reports kept here; empty for none. */
         String reports = "";
-        /** Files added to the report, in order; together at most FILES_MAX. */
+        /** Files added to the report, in order: inside the event while within FILES_MAX, else to luch-files (6b). */
         java.util.List<Attachment> attachments = new java.util.ArrayList<>();
+        /** Where the uploads go: ReportFiles.base of the DSN; send() fills it in. */
+        String filesBase = "";
         /** File name in the zip → its text: luch.log, receiver-1.log... */
         Map<String, String> logs = new java.util.LinkedHashMap<>();
         Map<String, String> tags = new java.util.LinkedHashMap<>();
@@ -116,7 +153,7 @@ final class ReportUpload {
 
         long filesSize() {
             long n = 0;
-            for (Attachment a : attachments) n += a.bytes.length;
+            for (Attachment a : attachments) n += a.size();
             return n;
         }
     }
@@ -124,6 +161,8 @@ final class ReportUpload {
     /** The outcome: the event that went, and the report's number to tell us. */
     static final class Sent {
         final String eventId, number;
+        /** The files that went to luch-files; those that did not ("name: why"), left out by the limits included. */
+        final java.util.List<String> uploaded = new java.util.ArrayList<>(), notSent = new java.util.ArrayList<>();
 
         Sent(String eventId, String reportId) {
             this.eventId = eventId;
@@ -136,6 +175,8 @@ final class ReportUpload {
     }
 
     private final Dsn dsn;
+    /** Waits between an upload's tries (the tests make it instant). */
+    ReportFiles.Sleeper sleeper = Thread::sleep;
     private volatile HttpURLConnection current;
     private volatile boolean cancelled;
 
@@ -160,22 +201,37 @@ final class ReportUpload {
      * Sends the report as one event. {@code eventId} is new for each attempt: GlitchTip takes the first event of an id
      * and answers 200 to a second one without keeping it, so a send again after a failure (or after the person added
      * to the report) must not reuse it. The report's own id, made when its form opened, goes in the "report" tag and
-     * is the number the person was shown; whatever joins the report later names that. Files over FILES_MAX are
-     * refused here, never sent without them.
+     * is the number the person was shown; whatever joins the report later names that. The files go by PROTOCOL.md 6b
+     * (ReportFiles): small ones inside the event, the rest to luch-files once the event is in; the event counts as
+     * sent even when a file did not go ({@link Sent#notSent} says which).
      */
     Sent send(Report r, String eventId, Date now, Progress progress) throws Failure {
-        if (r.filesSize() > FILES_MAX) throw new Failure(Why.TOO_BIG, 0, r.filesSize() + " bytes of files");
+        if (r.filesBase.isEmpty()) r.filesBase = ReportFiles.base(dsn);
+        java.util.List<ReportFiles.Placed> placed = ReportFiles.plan(r.attachments);
         byte[] body;
         try {
-            byte[] event = event(r, eventId, now).toString().getBytes(StandardCharsets.UTF_8);
+            byte[] event = event(r, eventId, now, placed).toString().getBytes(StandardCharsets.UTF_8);
             body = envelope(header(eventId, now), "{\"type\":\"event\",\"length\":" + event.length + "}", event);
         } catch (JSONException e) {
             throw new IllegalStateException(e);   // only strings and numbers go in
         }
-        long total = body.length;
+        long uploads = 0;
+        for (ReportFiles.Placed p : placed) if (p.where == ReportFiles.Where.UPLOAD) uploads += p.file.size();
+        long total = body.length + uploads;
         post(body, r.version, done -> progress.sent(done, total));
+        Sent sent = new Sent(eventId, r.id);
+        if (uploads > 0) {
+            long[] done = {body.length};
+            ReportFiles.Result up = ReportFiles.upload(r.filesBase, eventId, placed, "luch-android/" + r.version,
+                    sleeper, n -> progress.sent(done[0] += n, Math.max(total, done[0])), this::cancelled);
+            sent.uploaded.addAll(up.uploaded);
+            sent.notSent.addAll(up.failed);
+        }
+        for (ReportFiles.Placed p : placed) {
+            if (p.where == ReportFiles.Where.LEFT_OUT) sent.notSent.add(p.name + ": too big");
+        }
         progress.sent(total, total);
-        return new Sent(eventId, r.id);
+        return sent;
     }
 
     /** One event made elsewhere (AutoReports: a crash or a failure), in one envelope; nothing attached. */
@@ -214,6 +270,11 @@ final class ReportUpload {
 
     /** The event: an "info" message with the report in tags, contexts and extra. */
     static JSONObject event(Report r, String eventId, Date now) throws JSONException {
+        return event(r, eventId, now, ReportFiles.plan(r.attachments));
+    }
+
+    static JSONObject event(Report r, String eventId, Date now, java.util.List<ReportFiles.Placed> placed)
+            throws JSONException {
         JSONObject tags = new JSONObject();
         for (Map.Entry<String, String> t : r.tags.entrySet()) {
             String v = t.getValue() == null ? "" : t.getValue().replace('\n', ' ').trim();
@@ -227,18 +288,46 @@ final class ReportUpload {
         // What the texts take once in JSON (a newline is two bytes there); 16 KB for the rest of the event. The files
         // first, whole: they are what the person gave; the logs' ends take what is left.
         int room = EVENT_MAX - 16 * 1024 - json(r.what) - tags.toString().length();
-        if (!r.attachments.isEmpty()) {
-            JSONArray list = new JSONArray();
-            for (Attachment a : r.attachments) {
-                String b64 = LogShare.base64(a.bytes, 0, a.bytes.length);
-                extra.put(FILE_PREFIX + a.name, b64);
-                room -= json(b64) + json(FILE_PREFIX + a.name) + 2;
-                list.put(new JSONObject().put("name", a.name).put("mime", a.mime).put("bytes", a.bytes.length)
-                        .put("title", a.title).put("key", FILE_PREFIX + a.name)
-                        .put("how", "base64 in extra; tools/report_files.py LUCH-… writes it out"));
+        JSONArray list = new JSONArray(), uploads = new JSONArray(), leftOut = new JSONArray();
+        for (ReportFiles.Placed p : placed) {
+            Attachment a = p.file;
+            if (p.where == ReportFiles.Where.UPLOAD) {
+                uploads.put(new JSONObject().put("name", p.name).put("mime", a.mime).put("bytes", a.size())
+                        .put("title", a.title).put("url", r.filesBase + eventId + "/" + p.name));
+                continue;
             }
+            byte[] bytes = null;
+            if (p.where == ReportFiles.Where.INLINE) {
+                try {
+                    bytes = a.read();
+                } catch (IOException e) {
+                    bytes = null;   // gone from the cache: said below as left out
+                }
+            }
+            if (bytes == null) {
+                leftOut.put(new JSONObject().put("name", p.name).put("mime", a.mime).put("bytes", a.size())
+                        .put("title", a.title).put("why", p.where == ReportFiles.Where.LEFT_OUT ? "too big" : "unreadable"));
+                continue;
+            }
+            String b64 = LogShare.base64(bytes, 0, bytes.length);
+            extra.put(FILE_PREFIX + p.name, b64);
+            room -= json(b64) + json(FILE_PREFIX + p.name) + 2;
+            list.put(new JSONObject().put("name", p.name).put("mime", a.mime).put("bytes", bytes.length)
+                    .put("title", a.title).put("key", FILE_PREFIX + p.name)
+                    .put("how", "base64 in extra; tools/report_files.py LUCH-… writes it out"));
+        }
+        if (list.length() > 0) {
             extra.put("attachments", list);
             room -= json(list.toString());
+        }
+        if (uploads.length() > 0) {
+            extra.put("uploads", uploads);
+            tags.put("uploads", String.valueOf(uploads.length()));
+            room -= json(uploads.toString());
+        }
+        if (leftOut.length() > 0) {
+            extra.put("left_out", leftOut);
+            room -= json(leftOut.toString());
         }
         String about = fit(r.about, room);
         extra.put("about.txt", about);

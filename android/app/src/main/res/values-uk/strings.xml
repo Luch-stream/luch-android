@@ -218,6 +218,7 @@
     <string name="report_save">Зберегти</string>
     <string name="report_sending">Надсилаю…</string>
     <string name="report_sent">Надіслано. Номер звіту: %s. Назвіть його, якщо напишете в чат.</string>
+    <string name="report_files_not_sent">Ці файли не пішли з ним: %s</string>
     <string name="report_copy">Скопіювати</string>
     <string name="report_copied">Скопійовано: %s</string>
     <string name="report_not_sent">Не надіслано: %s.\n\nФайл нікуди не зник: поділіться ним або збережіть його.</string>
