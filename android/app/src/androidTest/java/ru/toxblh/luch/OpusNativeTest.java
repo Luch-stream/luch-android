@@ -31,6 +31,8 @@ public class OpusNativeTest {
     @Test
     public void decodesAsMediaCodecDoes() throws Exception {
         assertTrue("libluchaudio with libopus", OpusNative.LOADED);
+        // Android's own Opus encoder makes the packets: from Android 10.
+        org.junit.Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 29);
         List<byte[]> packets = new ArrayList<>();
         byte[] head = encode(2_000, packets);
         assertTrue("packets: " + packets.size(), packets.size() > 50);
@@ -78,6 +80,8 @@ public class OpusNativeTest {
         try (OpusNative opus = OpusNative.open(head, RATE)) {
             assertNotNull(opus);
             assertNull("not Opus", opus.decode(new byte[]{(byte) 0xff, (byte) 0xff, (byte) 0xff}, 3));
+            assertNull("an empty packet is no loss to conceal", opus.decode(new byte[0], 0));
+            assertNull(opus.decode(new byte[4], 9));
         }
     }
 

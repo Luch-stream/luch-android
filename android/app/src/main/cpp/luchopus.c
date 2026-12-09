@@ -23,9 +23,14 @@ FN(jlong, create)(JNIEnv *env, jclass c, jint rate, jint channels, jint gain) {
     return (jlong) (intptr_t) d;
 }
 
-// Decodes `len` bytes of `data` into `pcm` (16-bit, interleaved): the samples per channel, or a libopus error (< 0).
-FN(jint, decode)(JNIEnv *env, jclass c, jlong h, jbyteArray data, jint len, jshortArray pcm, jint frames) {
+// Decodes `len` bytes of `data` into `pcm` (16-bit, interleaved, room for `frames` of `channels`, the decoder's):
+// the samples per channel, or a libopus error (< 0).
+FN(jint, decode)(JNIEnv *env, jclass c, jlong h, jbyteArray data, jint len, jshortArray pcm, jint frames,
+                 jint channels) {
     if (h == 0) return OPUS_INVALID_STATE;
+    // An empty packet would be a loss to conceal (120 ms of it): MediaCodec gives nothing for one.
+    if (len <= 0 || len > (*env)->GetArrayLength(env, data)) return OPUS_BAD_ARG;
+    if (frames <= 0 || channels <= 0 || frames > (*env)->GetArrayLength(env, pcm) / channels) return OPUS_BAD_ARG;
     jbyte *in = (*env)->GetPrimitiveArrayCritical(env, data, NULL);
     if (in == NULL) return OPUS_ALLOC_FAIL;
     jshort *out = (*env)->GetPrimitiveArrayCritical(env, pcm, NULL);

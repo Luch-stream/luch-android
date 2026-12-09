@@ -57,10 +57,10 @@ final class OpusNative implements AutoCloseable {
 
     /**
      * The sound of one packet, the pre-skip left out (so empty at the very start), or null when libopus cannot
-     * decode it.
+     * decode it (an empty packet included: libopus would conceal a loss for it, MediaCodec gives nothing).
      */
     short[] decode(byte[] data, int len) {
-        int n = decode(handle, data, len, pcm, MAX_FRAMES);
+        int n = decode(handle, data, len, pcm, MAX_FRAMES, channels);
         if (n < 0) return null;
         int drop = Math.min(skip, n);
         skip -= drop;
@@ -91,7 +91,7 @@ final class OpusNative implements AutoCloseable {
 
     private static native long create(int rate, int channels, int gain);
 
-    private static native int decode(long handle, byte[] data, int len, short[] pcm, int frames);
+    private static native int decode(long handle, byte[] data, int len, short[] pcm, int frames, int channels);
 
     private static native void destroy(long handle);
 }

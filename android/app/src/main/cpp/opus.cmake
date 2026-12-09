@@ -13,9 +13,12 @@ opus_list(silk_sources.mk SILK_SOURCES silk)
 opus_list(silk_sources.mk SILK_SOURCES_FIXED silk_fixed)
 opus_list(opus_sources.mk OPUS_SOURCES op)
 add_library(opus STATIC ${celt} ${silk} ${silk_fixed} ${op})
+# Not even its API is exported from libluchaudio.
+target_compile_definitions(opus PUBLIC "OPUS_EXPORT=")
 target_include_directories(opus PUBLIC opus/include
   PRIVATE opus opus/celt opus/silk opus/silk/fixed)
 # Hardening as upstream builds it by default.
 target_compile_definitions(opus PRIVATE OPUS_BUILD FIXED_POINT USE_ALLOCA HAVE_LRINT HAVE_LRINTF
   ENABLE_HARDENING)
-target_compile_options(opus PRIVATE -O2 -w)
+# Its symbols stay inside libluchaudio, which exports only its JNI functions.
+target_compile_options(opus PRIVATE -O2 -w -fvisibility=hidden)

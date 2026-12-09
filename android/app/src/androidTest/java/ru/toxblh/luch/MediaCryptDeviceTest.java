@@ -24,6 +24,10 @@ public class MediaCryptDeviceTest {
         for (int i = 0; i < 16; i++) key[i] = (byte) i;
         MediaCrypt c = new MediaCrypt(key);
         javax.crypto.spec.SecretKeySpec k = new javax.crypto.spec.SecretKeySpec(key, "AES");
+        // Bound at getInstance to the provider an init picks, not to the list (getProvider before an init is null).
+        javax.crypto.Cipher bound = MediaCrypt.bound(k);
+        org.junit.Assert.assertNotNull(bound.getProvider());
+        assertEquals("AndroidOpenSSL", bound.getProvider().getName());
         javax.crypto.Cipher plain = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
         byte[] text = "luch frame".getBytes(StandardCharsets.US_ASCII);
         byte[] aad = new byte[MirrorSession.HEADER];

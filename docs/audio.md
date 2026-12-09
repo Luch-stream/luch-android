@@ -257,10 +257,11 @@ moonlight-qt `a85f933` (clients), and ALVR `66ffca3` (PC to VR headset). Paths a
 Opus is decoded by libopus 1.5.2 in libluchaudio (`src/main/cpp/opus/`, Xiph's release less its build files and
 dnn/; fixed point and plain C, as Android's own libopus is built) on the audio thread, one call a packet
 (`OpusNative`). MediaCodec's decoder took, for every 5 ms packet, a queue and a dequeue on each side, its own looper
-and a binder call: in a sealed 1080p30 mirror on the TV emulator, most of the receiver's CPU. The sound is the same,
-sample for sample (`OpusNativeTest`: the same packets through both). MediaCodec stays for an APK without the library
-and for a stream libopus is not asked to decode (a head other than mono or stereo, or channels other than the
-session's).
+and a binder call: in a sealed 1080p30 mirror on the TV emulator, most of the receiver's CPU. The sound is the same
+(`OpusNativeTest`: the same packets through both; within 64 LSB, as an older Android's libopus may round otherwise;
+on the TV emulator sample for sample), and each chunk carries the packet's meta MediaCodec's output did. MediaCodec
+stays for an APK without the library and for a stream libopus is not asked to decode (a head other than mono or
+stereo, channels other than the session's, a rate other than 48 kHz, at which Android's decoder decodes anyway).
 
 ## Still to do
 

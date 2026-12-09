@@ -1362,8 +1362,9 @@ final class MirrorSession {
             if (data == null) return;   // forged or damaged: a moment of silence, nothing else
             boolean config = (flags & FLAG_CONFIG) != 0;
             if (config && !audioPcm && dec == null) {
-                OpusNative here = OpusNative.open(data, audioRate);
-                // The track is opened for the session's channels: a head with others stays MediaCodec's, as it was.
+                // Android's decoder decodes at 48 kHz whatever the rate asked for, and the track is opened for the
+                // session's channels: any other stream stays MediaCodec's, as it was.
+                OpusNative here = audioRate == 48000 ? OpusNative.open(data, audioRate) : null;
                 if (here != null && here.channels() != audioChannels) {
                     here.close();
                     here = null;
@@ -1641,12 +1642,16 @@ final class MirrorSession {
 
     /**
      * libopus on the audio thread (OpusNative): a packet is decoded as it is offered, in tens of microseconds, and
-     * its sound is there at once. A packet libopus cannot decode gives no sound (the playout stands in for it), as
-     * MediaCodec gives none.
+     * its sound is there at once. Each chunk takes the oldest packet's meta not yet taken, as OpusDecoding's do: a
+     * packet whose sound is all pre-skip gives MediaCodec no output, so the chunks after carry the meta of the packet
+     * before theirs, here as there. A packet libopus cannot decode gives no sound (the playout stands in for it); the
+     * first is reported, where MediaCodec's error ended its decoder.
      */
     private final class NativeDecoding implements SoundDecoder {
         private final OpusNative opus;
         private final java.util.ArrayDeque<Object[]> out = new java.util.ArrayDeque<>();
+        private final java.util.ArrayDeque<long[]> pending = new java.util.ArrayDeque<>();
+        private boolean reported;
 
         NativeDecoding(OpusNative opus) {
             this.opus = opus;
@@ -1658,9 +1663,20 @@ final class MirrorSession {
             byte[] data = (byte[]) job[1];
             long queued = System.nanoTime();
             short[] chunk = opus.decode(data, data.length);
-            if (chunk == null || chunk.length == 0) return true;
+            if (chunk == null) {
+                if (!reported) {
+                    reported = true;
+                    Log.w(LuchService.TAG, "audio decoder: a packet libopus cannot decode");
+                    report("audio", new IllegalStateException("libopus cannot decode a packet"));
+                }
+                return true;
+            }
+            pending.add(new long[]{meta[0], meta[1], meta[2], meta[3], queued});
+            if (pending.size() > 200) pending.poll();   // as OpusDecoding's
+            if (chunk.length == 0) return true;
+            long[] m = pending.poll();
             if (out.size() >= RX_SLOTS) return false;
-            out.add(new Object[]{new long[]{meta[0], meta[1], meta[2], meta[3], queued}, chunk});
+            out.add(new Object[]{m, chunk});
             return true;
         }
 
