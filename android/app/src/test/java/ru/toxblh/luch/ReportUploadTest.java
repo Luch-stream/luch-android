@@ -396,6 +396,50 @@ public class ReportUploadTest {
     }
 
     @Test
+    public void aYesOfAnyKindToTheQuestionIsNotTheFile() throws Exception {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("phone.mp4", "video/mp4",
+                video((int) ReportFiles.CHECK_OVER + 1), "video"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{200, "{}"});   // a proxy answering OPTIONS itself
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals("the PUT still goes", "PUT", seen.get(2).method);
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+    }
+
+    @Test
+    public void afterThePutsOwn429ItIsThePutAgain() throws Exception {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("phone.mp4", "video/mp4",
+                video((int) ReportFiles.CHECK_OVER + 1), "video"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{204, ""});
+        answers.add(new Object[]{429, "{\"error\":\"rate_limited\"}", "Retry-After: 20"});
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals(4, seen.size());
+        assertEquals("no second question", "PUT", seen.get(3).method);
+        assertEquals(Collections.singletonList(20000L), slept);
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+    }
+
+    @Test
+    public void aServiceThatDoesNotKnowTheQuestionIsAskedItOnce() throws Exception {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("a.mp4", "video/mp4", video((int) ReportFiles.CHECK_OVER + 1), "a"));
+        r.attachments.add(new ReportUpload.Attachment("b.mp4", "video/mp4", video((int) ReportFiles.CHECK_OVER + 1), "b"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{501, ""});
+        answers.add(new Object[]{201, CREATED});
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals(4, seen.size());
+        assertEquals("PUT", seen.get(3).method);
+        assertEquals(java.util.Arrays.asList("a.mp4", "b.mp4"), sent.uploaded);
+    }
+
+    @Test
     public void anUploadThatAlreadyWentIsDone() throws Exception {
         ReportUpload.Report r = report();
         ReportUpload.Attachment a = new ReportUpload.Attachment("phone.mp4", "video/mp4", video(300_000), "video");

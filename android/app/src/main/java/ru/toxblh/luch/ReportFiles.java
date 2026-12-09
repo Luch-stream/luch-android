@@ -216,6 +216,7 @@ final class ReportFiles {
             Progress progress, Cancelled cancelled) {
         Result r = new Result();
         boolean stopped = false;
+        boolean noCheck = false;   // the service does not know the question (405, 501): the PUT is it
         for (Placed p : placed) {
             if (p.where != Where.UPLOAD) continue;
             if (stopped || cancelled.now()) {
@@ -223,11 +224,18 @@ final class ReportFiles {
                 continue;
             }
             String sha = null;
+            boolean big = p.file.size() > CHECK_OVER, ask = big;
             for (int retries = 0; ; retries++) {
                 String url = base + eventId + "/" + p.name;
                 // A big file is asked about first: a refusal while its body goes is lost in a failed write.
-                Answer a = p.file.size() > CHECK_OVER ? check(url, p.file.size(), userAgent) : null;
-                if (a == null || a.status == 204 || a.status == 405) a = put(url, p.file, userAgent, progress, cancelled);
+                Answer a = ask && !noCheck ? check(url, p.file.size(), userAgent) : null;
+                if (a != null && (a.status == 405 || a.status == 501)) noCheck = true;
+                if (a == null || a.status / 100 == 2 || noCheck) {
+                    a = put(url, p.file, userAgent, progress, cancelled);
+                    // The PUT's own 429 or 503: the next try is the PUT again, a question would cost a second
+                    // request of the rate the 429 asked to wait for.
+                    ask = big && !(a.status == 429 || a.status == 503);
+                }
                 if (a.status == 409 && sha == null) sha = sha256(p.file);
                 Step s = next(retries, a.status, a.error, a.retryAfter, a.sha != null && a.sha.equals(sha));
                 if (s.done) {
