@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Luch</title>
+<style>
+body { font: 17px/1.4 system-ui, sans-serif; margin: 0; padding: 20px; background: #1d1916; color: #f3ece4; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+p { color: #b9aea3; margin: 4px 0 16px; }
+textarea { width: 100%; box-sizing: border-box; min-height: 110px; font: inherit; padding: 10px; border-radius: 10px;
+  border: 1px solid #5a4f45; background: #2a2420; color: inherit; }
+button, label.button { display: block; width: 100%; box-sizing: border-box; margin: 10px 0; padding: 14px; font: inherit;
+  font-weight: 600; text-align: center; border: 0; border-radius: 12px; background: #ffba5f; color: #1d1916; }
+button.second, label.second { background: #3a332d; color: #f3ece4; }
+input[type=file] { display: none; }
+#list div { padding: 6px 0; border-bottom: 1px solid #3a332d; }
+.err { color: #ff8a7a; }
+.ok { color: #9be39b; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1 data-t="title">Report a problem</h1>
+<p data-t="intro">What you add here joins the report on the TV. Send it from the TV when you are done.</p>
+<textarea id="text" data-ph="hint" placeholder="What went wrong?"></textarea>
+<button id="sendText" data-t="sendText">Add this text</button>
+<button id="rec" class="second" hidden data-t="record">Record your voice</button>
+<label id="recFile" class="button second" hidden><span data-t="record">Record your voice</span>
+  <input id="audio" type="file" accept="audio/*" capture></label>
+<label class="button second"><span data-t="media">Add photos or videos</span>
+  <input id="media" type="file" accept="image/*,video/*" multiple></label>
+<div id="list"></div>
+<script src="page.js"></script>
+</body>
+</html>

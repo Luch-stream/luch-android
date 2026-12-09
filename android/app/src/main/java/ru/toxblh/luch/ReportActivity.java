@@ -88,6 +88,94 @@ public final class ReportActivity extends Activity {
     private int readings;
     private final Runnable tick = this::tick;
 
+    /**
+     * The phone's page of each open report (PROTOCOL.md 6c), by the report's id: it lives over the form being made
+     * again (a turn) and closes with the form or once the report is in. The form that shows now hears what comes.
+     */
+    private static final java.util.Map<String, ReportPage> PAGES = new java.util.HashMap<>();
+    private static java.lang.ref.WeakReference<ReportActivity> shown = new java.lang.ref.WeakReference<>(null);
+    private ReportPage page;
+    private TextView phoneNote;
+    private LinearLayout phoneBox;
+
+    private static File pagesDir(Context c) {
+        return new File(c.getCacheDir(), "report-phone");
+    }
+
+    /** What the phone sent joins this form: its texts into the field, its files listed. */
+    private static void fromPhone() {
+        ReportActivity a = shown.get();
+        if (a != null) a.runOnUiThread(a::takeFromPhone);
+    }
+
+    private void takeFromPhone() {
+        if (page == null || isDestroyed()) return;
+        for (String t : page.takeTexts()) {
+            String now = what.getText().toString().trim();
+            what.setText(now.isEmpty() ? t : now + "\n" + t);
+        }
+        java.util.List<ReportPage.Item> files = page.files();
+        if (files.isEmpty()) return;
+        StringBuilder names = new StringBuilder();
+        for (ReportPage.Item i : files) names.append(names.length() > 0 ? ", " : "").append(i.name);
+        phoneNote.setText(getString(R.string.report_phone_added, names.toString()));
+    }
+
+    /** On a TV that sends reports: the page and its QR code. A phone's own form has its gallery at hand. */
+    private void openPage() {
+        if (!tv || dsn == null) return;
+        synchronized (PAGES) {
+            page = PAGES.get(form.id);
+            if (page == null) {
+                File[] old = pagesDir(this).listFiles();   // what a killed form left
+                for (int i = 0; old != null && i < old.length; i++) {
+                    if (!PAGES.containsKey(old[i].getName())) {
+                        File[] in = old[i].listFiles();
+                        for (int j = 0; in != null && j < in.length; j++) in[j].delete();
+                        old[i].delete();
+                    }
+                }
+                try {
+                    page = new ReportPage(new File(pagesDir(this), form.id), 0, ReportActivity::fromPhone);
+                    PAGES.put(form.id, page);
+                } catch (IOException e) {
+                    Log.w(LuchService.TAG, "report: no page for a phone: " + e);
+                    return;
+                }
+            }
+        }
+        String address = Compat.ipv4();
+        if (address.equals("?")) return;
+        String url = page.url(address);
+        QrView qr = new QrView(this);
+        qr.setPlain(true);
+        qr.setText(url);
+        phoneBox.addView(qr, new LinearLayout.LayoutParams(Ui.dp(this, 170), Ui.dp(this, 170)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(Ui.dp(this, 20), 0, 0, 0);
+        words.addView(Ui.text(this, getString(R.string.report_phone_scan), 18, Ui.TEXT, false));
+        words.addView(Ui.text(this, url, 15, Ui.MUTED, false), Ui.below(this, 6));
+        phoneNote = Ui.text(this, "", 16, Ui.TEXT, false);
+        words.addView(phoneNote, Ui.below(this, 8));
+        phoneBox.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        phoneBox.setVisibility(View.VISIBLE);
+        Log.i(LuchService.TAG, "report: a phone can add to it at port " + page.port());
+    }
+
+    /** The page is done with: the report is in, or the form closed. */
+    private void closePage() {
+        closePage(form.id);
+        page = null;
+    }
+
+    private static void closePage(String id) {
+        synchronized (PAGES) {
+            ReportPage p = PAGES.remove(id);
+            if (p != null) p.close();
+        }
+    }
+
     /** What a recording left in the cache: at the app's start (a killed form's), and when a form opens or closes. */
     static void clearVoice(Context c, File keep) {
         File[] old = voiceDir(c).listFiles();
@@ -138,6 +226,9 @@ public final class ReportActivity extends Activity {
             hide.setChecked(state.getBoolean("hide", true));
         }
         refresh();
+        shown = new java.lang.ref.WeakReference<>(this);
+        openPage();
+        takeFromPhone();
         if (kept != null) note(recordedNote(VoiceReport.Level.VOICE));
         else if (state != null && "voice".equals(form.input)) form.input = "typed";   // the recording is gone
         if (way != VoiceReport.Way.TYPE_ONLY) voice.requestFocus();
@@ -196,6 +287,12 @@ public final class ReportActivity extends Activity {
         TextView attached = Ui.text(this, getString(R.string.report_attached, ReportUpload.number(form.id)),
                 tv ? 16 : 14, Ui.MUTED, false);
         col.addView(attached, Ui.below(this, 8));
+
+        phoneBox = new LinearLayout(this);
+        phoneBox.setOrientation(LinearLayout.HORIZONTAL);
+        phoneBox.setGravity(Gravity.CENTER_VERTICAL);
+        phoneBox.setVisibility(View.GONE);
+        col.addView(phoneBox, Ui.below(this, 16));
 
         // The remote moves down the column as laid out: Say it, Delete the recording (when there is one), the
         // field, the box, then Send with Share beside it.
@@ -623,6 +720,11 @@ public final class ReportActivity extends Activity {
                 Log.w(LuchService.TAG, "report: the recording could not be read: " + e);
             }
         }
+        if (withFiles && page != null) {
+            takeFromPhone();
+            form.what = what.getText().toString();
+            form.files.addAll(page.attachments());   // to the developers only, as the voice
+        }
         return form;
     }
 
@@ -696,6 +798,7 @@ public final class ReportActivity extends Activity {
                 if (o.sent != null) {
                     drop();   // the report is in: no copy of the voice stays on the device
                     form.files.clear();
+                    closePage();   // nor of what the phone sent; its page is gone with it
                 }
                 busy(false);
                 ProblemReport.show(ReportActivity.this, o);
@@ -760,9 +863,23 @@ public final class ReportActivity extends Activity {
             recorder = null;
         }
         if (recording != null) recording.delete();
+        if (shown.get() == this) shown = new java.lang.ref.WeakReference<>(null);
         if (isFinishing()) {
             drop();
             clearVoice(this, null);
+            // A send on its way still reads the phone's files: the page goes when it ends.
+            String id = form.id;
+            boolean waits = ReportSends.flying(id) && ReportSends.watch(id, new ReportSends.Watcher() {
+                @Override
+                public void progress(long done, long total) {
+                }
+
+                @Override
+                public void done(ReportSends.Outcome o) {
+                    closePage(id);
+                }
+            });
+            if (!waits) closePage();
         }
     }
 }

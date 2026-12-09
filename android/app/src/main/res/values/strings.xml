@@ -220,6 +220,8 @@
     <string name="report_sending">Sending…</string>
     <string name="report_sent">Sent. Report number %s — tell it to us if you write in the chat.</string>
     <string name="report_files_not_sent">These files did not go with it: %s</string>
+    <string name="report_phone_scan">Add from your phone: scan this code. Text, your voice, photos and videos you add there go with this report.</string>
+    <string name="report_phone_added">From the phone: %s</string>
     <string name="report_copy">Copy</string>
     <string name="report_copied">Copied: %s</string>
     <string name="report_not_sent">Not sent: %s.\n\nThe file is still here: share it or save it.</string>

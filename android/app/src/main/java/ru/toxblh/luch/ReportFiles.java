@@ -181,6 +181,11 @@ final class ReportFiles {
         void sent(long bytes);
     }
 
+    /** Whether the person cancelled (java.util.function is Android 7). */
+    interface Cancelled {
+        boolean now();
+    }
+
     /** How the uploads went: the names that went, and those that did not with why. */
     static final class Result {
         final List<String> uploaded = new ArrayList<>();
@@ -205,12 +210,12 @@ final class ReportFiles {
      * Never throws: a file that did not go is in {@link Result#failed} ("name: why").
      */
     static Result upload(String base, String eventId, List<Placed> placed, String userAgent, Sleeper sleeper,
-            Progress progress, java.util.function.BooleanSupplier cancelled) {
+            Progress progress, Cancelled cancelled) {
         Result r = new Result();
         boolean stopped = false;
         for (Placed p : placed) {
             if (p.where != Where.UPLOAD) continue;
-            if (stopped || cancelled.getAsBoolean()) {
+            if (stopped || cancelled.now()) {
                 r.failed.add(p.name + ": " + (stopped ? "left out" : "cancelled"));
                 continue;
             }
@@ -223,7 +228,7 @@ final class ReportFiles {
                     r.uploaded.add(p.name);
                     break;
                 }
-                if (!s.retry || cancelled.getAsBoolean()) {
+                if (!s.retry || cancelled.now()) {
                     r.failed.add(p.name + ": " + (a.status == 0 ? "network" : a.status + " " + a.error));
                     stopped = s.stopRest;
                     break;
