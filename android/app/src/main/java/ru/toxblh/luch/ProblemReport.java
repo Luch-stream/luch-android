@@ -102,6 +102,11 @@ final class ProblemReport {
                     + " file(s)");
             made.zip.delete();   // the report is in; the file was only there in case it did not go
             ReportSends.end(form.id, ReportSends.Outcome.sent(sent));
+        } catch (RuntimeException e) {
+            // A bug of ours must still end the send, or the form waits for it for good.
+            Log.w(LuchService.TAG, "report not sent", e);
+            ReportSends.end(form.id, ReportSends.Outcome.failed(
+                    app.getString(R.string.report_failed, String.valueOf(e.getMessage()))));
         } catch (ReportUpload.Failure f) {
             Log.w(LuchService.TAG, "report not sent: " + f.getMessage());
             ReportSends.end(form.id, up.cancelled() ? ReportSends.Outcome.cancelled()

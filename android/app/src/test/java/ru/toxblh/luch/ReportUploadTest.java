@@ -94,7 +94,7 @@ public class ReportUploadTest {
         byte[] body = ((String) a[1]).getBytes(StandardCharsets.UTF_8);
         OutputStream out = c.getOutputStream();
         out.write(("HTTP/1.1 " + a[0] + " X\r\nContent-Type: application/json\r\nContent-Length: " + body.length
-                + "\r\n" + (a.length > 2 ? a[2] + "\r\n" : "") + "Connection: close\r\n\r\n")
+                + "\r\n" + (a.length > 2 && a[2] != null ? a[2] + "\r\n" : "") + "Connection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
         out.write(body);
         out.flush();

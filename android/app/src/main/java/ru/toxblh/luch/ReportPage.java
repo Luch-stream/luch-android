@@ -29,8 +29,9 @@ import java.util.Set;
  * report, and nothing else; the server is gone when the form closes. Plain Java, for the JVM tests.
  */
 final class ReportPage implements Closeable {
-    static final int TEXT_MAX = 16 * 1024;
-    private static final int HEAD_MAX = 8 * 1024, CONNECTIONS = 4, READ_MS = 30_000;
+    static final int TEXT_MAX = 16 * 1024, TEXTS_MAX = 64 * 1024;
+    /** The request's head must come within HEAD_MS: a slow stranger cannot hold the few connections. */
+    private static final int HEAD_MAX = 8 * 1024, CONNECTIONS = 4, READ_MS = 30_000, HEAD_MS = 10_000;
     /** Room the TV keeps for itself after a file. */
     private static final long KEEP_FREE = 256L << 20;
 
@@ -54,8 +55,9 @@ final class ReportPage implements Closeable {
     private final List<Item> files = new ArrayList<>();
     private final List<String> texts = new ArrayList<>();
     private final Set<String> names = new HashSet<>();
-    private long bytes;
+    private long bytes, textBytes;
     private int connections;
+    private final Set<Socket> open = new HashSet<>();
     private volatile boolean closed;
 
     /**
@@ -115,6 +117,7 @@ final class ReportPage implements Closeable {
             // closed already
         }
         synchronized (this) {
+            for (Socket s : open) closeQuietly(s);   // an upload under way ends now, its file is not kept
             File[] in = dir.listFiles();
             if (in != null) for (File f : in) f.delete();
             dir.delete();
@@ -144,10 +147,11 @@ final class ReportPage implements Closeable {
                     continue;
                 }
                 connections++;
+                open.add(c);
             }
             Thread t = new Thread(() -> {
                 try (Socket s = c) {
-                    s.setSoTimeout(READ_MS);
+                    s.setSoTimeout(HEAD_MS);
                     serve(s);
                     linger(s);
                 } catch (IOException | RuntimeException e) {
@@ -155,6 +159,7 @@ final class ReportPage implements Closeable {
                 } finally {
                     synchronized (ReportPage.this) {
                         connections--;
+                        open.remove(c);
                     }
                 }
             }, "luch-report-page-conn");
@@ -221,6 +226,7 @@ final class ReportPage implements Closeable {
                 }
             }
         }
+        s.setSoTimeout(READ_MS);   // the head is in: the body may take its time, a read at a time
         String method = request[0], target = request[1], query = "";
         int q = target.indexOf('?');
         if (q >= 0) {
@@ -272,6 +278,11 @@ final class ReportPage implements Closeable {
                 answer(out, 404, "not_found");
                 return;
             }
+            if (textBytes + b.length > TEXTS_MAX) {
+                answer(out, 413, "too_large");
+                return;
+            }
+            textBytes += b.length;
             texts.add(t);
         }
         changed.run();
@@ -318,6 +329,12 @@ final class ReportPage implements Closeable {
                 while (left > 0) {
                     int n = in.read(buf, 0, (int) Math.min(buf.length, left));
                     if (n < 0) throw new IOException("cut short");
+                    // What it is needs its first 16 bytes: a short first read waits for the rest of them.
+                    while (mime == null && n < 16 && n < left) {
+                        int more = in.read(buf, n, (int) Math.min(16 - n, left - n));
+                        if (more < 0) throw new IOException("cut short");
+                        n += more;
+                    }
                     if (mime == null) {
                         // The first bytes say what it is, as luch-files reads them: nothing else is kept.
                         mime = sniff(buf, n);
@@ -352,8 +369,9 @@ final class ReportPage implements Closeable {
     }
 
     /**
-     * What a file is from its first bytes, the kinds luch-files takes (its sniff.go): video MP4/QuickTime/WebM, audio
-     * M4A/Ogg/WAV (and 3GP/AMR-in-MP4 from a phone's recorder: ISO media), pictures PNG/JPEG/WebP/HEIC, ZIP, text.
+     * What a file is from its first bytes, of the kinds luch-files takes (its sniff.go, the same ISO brands): video
+     * MP4/QuickTime/WebM, audio M4A/Ogg/WAV (and a phone recorder's 3GP: ISO media), pictures PNG/JPEG/WebP/HEIC, ZIP.
+     * Not text: the page sends text as text.
      */
     static String sniff(byte[] b, int n) {
         if (n >= 8 && b[0] == (byte) 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "image/png";

@@ -116,6 +116,36 @@ public class ReportPageTest {
     }
 
     @Test
+    public void aFileWhoseFirstBytesComeApartIsStillKnown() throws Exception {
+        try (Socket s = new Socket(InetAddress.getByName("127.0.0.1"), page.port())) {
+            s.setTcpNoDelay(true);
+            OutputStream out = s.getOutputStream();
+            out.write(("PUT " + page.path() + "file?name=p.png HTTP/1.1\r\nContent-Length: " + PNG.length
+                    + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(PNG, 0, 3);
+            out.flush();
+            Thread.sleep(200);
+            out.write(PNG, 3, PNG.length - 3);
+            out.flush();
+            byte[] head = new byte[12];
+            int n = s.getInputStream().read(head);
+            assertEquals("HTTP/1.1 201", new String(head, 0, n, StandardCharsets.US_ASCII));
+        }
+    }
+
+    @Test
+    public void theTextsTogetherHaveALimit() throws IOException {
+        byte[] t = new byte[ReportPage.TEXT_MAX];
+        java.util.Arrays.fill(t, (byte) 'a');
+        for (int i = 0; i < ReportPage.TEXTS_MAX / ReportPage.TEXT_MAX; i++) {
+            assertEquals(201, request("POST " + page.path() + "text HTTP/1.1\r\nContent-Length: " + t.length
+                    + "\r\n\r\n", t)[0]);
+        }
+        assertEquals(413, request("POST " + page.path() + "text HTTP/1.1\r\nContent-Length: 1\r\n\r\n",
+                new byte[]{'b'})[0]);
+    }
+
+    @Test
     public void overTheLimitsIsRefusedBeforeTheBytes() throws IOException {
         Object[] r = request("PUT " + page.path() + "file?name=a.mp4 HTTP/1.1\r\nContent-Length: "
                 + (ReportFiles.UPLOAD_MAX + 1) + "\r\n\r\n", null);

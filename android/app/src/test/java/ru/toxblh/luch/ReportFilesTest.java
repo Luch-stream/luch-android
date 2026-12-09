@@ -89,6 +89,18 @@ public class ReportFilesTest {
     }
 
     @Test
+    public void aTakenNameWithAnOddExtensionStaysANameOf80() {
+        java.util.Set<String> taken = new java.util.HashSet<>();
+        StringBuilder ext = new StringBuilder("a.");
+        for (int i = 0; i < 78; i++) ext.append('x');
+        String first = ReportFiles.unique(ReportFiles.safeName(ext.toString()), taken);
+        String second = ReportFiles.unique(ReportFiles.safeName(ext.toString()), taken);
+        assertEquals(80, first.length());
+        org.junit.Assert.assertNotEquals(first, second);
+        org.junit.Assert.assertTrue(second, second.length() <= 80 && !second.startsWith("."));
+    }
+
+    @Test
     public void theBaseIsTheDsnsHost() {
         assertEquals("https://glitch.example.org/luch-files/",
                 ReportFiles.base(ReportUpload.Dsn.parse("https://k@glitch.example.org/1")));

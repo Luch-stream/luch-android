@@ -111,11 +111,11 @@ public final class ReportActivity extends Activity {
     private void takeFromPhone() {
         if (page == null || isDestroyed()) return;
         for (String t : page.takeTexts()) {
-            String now = what.getText().toString().trim();
-            what.setText(now.isEmpty() ? t : now + "\n" + t);
+            // Added at the end, where the person's own typing on the TV is not disturbed.
+            what.append(what.getText().toString().trim().isEmpty() ? t : "\n" + t);
         }
         java.util.List<ReportPage.Item> files = page.files();
-        if (files.isEmpty()) return;
+        if (files.isEmpty() || phoneNote == null) return;
         StringBuilder names = new StringBuilder();
         for (ReportPage.Item i : files) names.append(names.length() > 0 ? ", " : "").append(i.name);
         phoneNote.setText(getString(R.string.report_phone_added, names.toString()));
@@ -124,6 +124,8 @@ public final class ReportActivity extends Activity {
     /** On a TV that sends reports: the page and its QR code. A phone's own form has its gallery at hand. */
     private void openPage() {
         if (!tv || dsn == null) return;
+        String address = Compat.ipv4();
+        if (address.equals("?")) return;   // no network: no page nobody could reach
         synchronized (PAGES) {
             page = PAGES.get(form.id);
             if (page == null) {
@@ -144,8 +146,6 @@ public final class ReportActivity extends Activity {
                 }
             }
         }
-        String address = Compat.ipv4();
-        if (address.equals("?")) return;
         String url = page.url(address);
         QrView qr = new QrView(this);
         qr.setPlain(true);
@@ -161,6 +161,37 @@ public final class ReportActivity extends Activity {
         phoneBox.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         phoneBox.setVisibility(View.VISIBLE);
         Log.i(LuchService.TAG, "report: a phone can add to it at port " + page.port());
+    }
+
+    /** A form left (Home, another app) closes its page after this long away: nothing listens for a form not used. */
+    private static final long AWAY_MS = 15 * 60_000;
+    private static final Handler LATER = new Handler(Looper.getMainLooper());
+    private static final java.util.Map<String, Runnable> EXPIRES = new java.util.HashMap<>();
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Runnable r = EXPIRES.remove(form.id);
+        if (r != null) LATER.removeCallbacks(r);
+        synchronized (PAGES) {
+            if (page != null && PAGES.get(form.id) != page) {   // closed while away
+                page = null;
+                phoneBox.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (page == null || isChangingConfigurations() || isFinishing()) return;
+        String id = form.id;
+        Runnable r = () -> {
+            EXPIRES.remove(id);
+            if (!ReportSends.flying(id)) closePage(id);
+        };
+        EXPIRES.put(id, r);
+        LATER.postDelayed(r, AWAY_MS);
     }
 
     /** The page is done with: the report is in, or the form closed. */

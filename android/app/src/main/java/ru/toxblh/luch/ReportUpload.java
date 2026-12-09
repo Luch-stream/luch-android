@@ -176,7 +176,9 @@ final class ReportUpload {
 
     private final Dsn dsn;
     /** Waits between an upload's tries (the tests make it instant). */
-    ReportFiles.Sleeper sleeper = Thread::sleep;
+    ReportFiles.Sleeper sleeper = ms -> {
+        for (long left = ms; left > 0 && !this.cancelled; left -= 250) Thread.sleep(Math.min(250, left));   // Cancel ends it
+    };
     private volatile HttpURLConnection current;
     private volatile boolean cancelled;
 
@@ -229,6 +231,9 @@ final class ReportUpload {
         }
         for (ReportFiles.Placed p : placed) {
             if (p.where == ReportFiles.Where.LEFT_OUT) sent.notSent.add(p.name + ": too big");
+            if (p.where == ReportFiles.Where.INLINE && p.file.bytes == null && !p.file.file.canRead()) {
+                sent.notSent.add(p.name + ": unreadable");
+            }
         }
         progress.sent(total, total);
         return sent;

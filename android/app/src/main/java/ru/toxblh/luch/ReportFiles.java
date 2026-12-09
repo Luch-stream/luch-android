@@ -111,9 +111,10 @@ final class ReportFiles {
         String stem = dot > 0 ? name.substring(0, dot) : name, ext = dot > 0 ? name.substring(dot) : "";
         for (int k = 2; taken.contains(n); k++) {
             String suffix = "-" + k + ext;
-            String s = stem.length() + suffix.length() > NAME_MAX
-                    ? stem.substring(stem.length() + suffix.length() - NAME_MAX) : stem;
-            n = dropDots(s + suffix);
+            if (suffix.length() > NAME_MAX) suffix = suffix.substring(suffix.length() - NAME_MAX);   // an odd extension
+            int cut = Math.min(stem.length(), Math.max(0, stem.length() + suffix.length() - NAME_MAX));
+            n = dropDots(stem.substring(cut) + suffix);
+            if (n.isEmpty()) n = "file-" + k;
         }
         taken.add(n);
         return n;
@@ -221,7 +222,7 @@ final class ReportFiles {
             }
             String sha = null;
             for (int retries = 0; ; retries++) {
-                Answer a = put(base + eventId + "/" + p.name, p.file, userAgent, progress);
+                Answer a = put(base + eventId + "/" + p.name, p.file, userAgent, progress, cancelled);
                 if (a.status == 409 && sha == null) sha = sha256(p.file);
                 Step s = next(retries, a.status, a.error, a.retryAfter, a.sha != null && a.sha.equals(sha));
                 if (s.done) {
@@ -246,7 +247,8 @@ final class ReportFiles {
         return r;
     }
 
-    private static Answer put(String url, ReportUpload.Attachment f, String userAgent, Progress progress) {
+    private static Answer put(String url, ReportUpload.Attachment f, String userAgent, Progress progress,
+            Cancelled cancelled) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) URI.create(url).toURL().openConnection();
@@ -258,15 +260,27 @@ final class ReportFiles {
             c.setFixedLengthStreamingMode(f.size());
             c.setRequestProperty("Content-Type", "application/octet-stream");
             c.setRequestProperty("User-Agent", userAgent);
+            IOException cut = null;
             try (OutputStream out = c.getOutputStream(); InputStream in = f.open()) {
                 byte[] buf = new byte[64 * 1024];
                 int n;
                 while ((n = in.read(buf)) > 0) {
+                    if (cancelled.now()) return new Answer(0, "cancelled", null, null);
                     out.write(buf, 0, n);
                     progress.sent(n);
                 }
+            } catch (IOException e) {
+                cut = e;
             }
-            int status = c.getResponseCode();
+            int status;
+            try {
+                // luch-files may refuse before it reads the body (an event not in yet, a name taken): the write then
+                // fails, but its answer is often there to read, and says what to do better than "network".
+                status = c.getResponseCode();
+            } catch (IOException e) {
+                throw cut != null ? cut : e;
+            }
+            if (cut != null && status < 300) throw cut;
             String body = read(status < 400 ? c.getInputStream() : c.getErrorStream());
             String error = "", sha = null;
             try {
