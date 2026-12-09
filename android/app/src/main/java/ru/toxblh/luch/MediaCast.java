@@ -23,6 +23,8 @@ final class MediaCast {
     final boolean direct;
     final String url;
     final String title;
+    /** The sender's poster for the system's media controls (TvSession), a link checked as the media's; "" when none. */
+    final String poster;
     final Map<String, String> headers;
     final double start;
     final float rate;
@@ -47,12 +49,23 @@ final class MediaCast {
         this.direct = !"sender".equals(msg.optString("via", "direct"));
         this.url = url;
         this.title = msg.optString("title");
+        this.poster = poster(msg.optString("poster"), sender, direct);
         this.headers = MediaLink.headers(msg.optJSONObject("headers"));
         this.start = Math.max(0, msg.optDouble("start", 0));
         double r = msg.optDouble("rate", 1);
         this.rate = (float) (Double.isNaN(r) || r <= 0 ? 1 : Math.min(4, Math.max(0.25, r)));
         this.paused = msg.optBoolean("paused", false);
         this.nav = EpisodeNav.parse(msg.opt("nav"));
+    }
+
+    private static String poster(String url, String sender, boolean direct) {
+        if (url.isEmpty()) return "";
+        try {
+            MediaLink.check(url, sender, direct, MediaLink.SYSTEM_DNS);
+            return url;
+        } catch (MediaLink.BadLink | RuntimeException bad) {
+            return "";   // a poster that may not be fetched is not shown; the video still plays
+        }
     }
 
     /**

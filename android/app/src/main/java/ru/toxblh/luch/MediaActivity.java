@@ -78,6 +78,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     }
 
     private final BackGuard backGuard = new BackGuard();
+    /** The show for the system's media controls and Assistant (TvSession); null before onCreate made it. */
+    private TvSession tvSession;
     static final float[] RATES = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
     private static final long REPORT_MS = 5000, OSD_MS = 3000, LOAD_MS = 30_000;
 
@@ -243,6 +245,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
+        tvSession = new TvSession(this, this::sessionCommand);
         take(m);
         main.postDelayed(reporter, REPORT_MS);
         main.post(tickOsd);
@@ -826,8 +829,44 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         MediaCast m = cast;
         if (m == null) return;
         try {
-            m.state(stateJson(detail));
+            JSONObject s = stateJson(detail);
+            m.state(s);
+            if (tvSession != null) tvSession.show(ShowNow.media(s, m.title, m.nav, m.poster));
         } catch (JSONException ignored) {
+        }
+    }
+
+    /** What the system's media controls see changed without a media_state to the sender (the episodes' offer). */
+    private void sessionChanged() {
+        MediaCast m = cast;
+        if (m == null || tvSession == null) return;
+        try {
+            tvSession.show(ShowNow.media(stateJson(null), m.title, m.nav, m.poster));
+        } catch (JSONException ignored) {
+        }
+    }
+
+    /**
+     * A command of the system's media controls or Assistant (TvSession), as the remote's: media_cmd to the player,
+     * media_go for an episode, stop as Back without its second press.
+     */
+    private void sessionCommand(ShowNow n, JSONObject msg) {
+        MediaCast m = cast;
+        if (m == null || isFinishing()) return;
+        switch (msg.optString("t")) {
+            case "media_cmd":
+                command(msg, "receiver");
+                break;
+            case "media_go":
+                goEpisode(msg.optString("to"));
+                break;
+            case "stop":
+                m.endedHere("back");
+                cast = null;
+                finish();
+                break;
+            default:
+                break;
         }
     }
 
@@ -1356,6 +1395,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         if (m != cast) return;
         if (choices.isOpen()) showEpisodes();
         if (m.nav == null && ending.cardUp()) cancelCard();
+        sessionChanged();
     }
 
     /** nav_failed for media_go from {@code m}'s sender (MediaCast, on the UI thread). */
@@ -1427,6 +1467,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     protected void onDestroy() {
         if (shown == this) shown = null;
         main.removeCallbacksAndMessages(null);
+        if (tvSession != null) tvSession.release();
         if (menu != null) menu.dismiss();
         releasePlayer();
         MediaCast m = cast;

@@ -369,6 +369,11 @@ final class MirrorSession {
     final boolean audioOnly;
     /** The sender's name from its hello, for the plate and the toasts while the screen is not up. */
     private final String senderName;
+
+    /** The sender's name as it said it in start ("" when it did not). */
+    String senderName() {
+        return senderName;
+    }
     /** Whether the screen came up, and what to do while it has not (made at the start). */
     private volatile ScreenPlan screenPlan;
     /** The sync part of a group session (PROTOCOL.md 4k), null for a sender without it. */
@@ -2303,6 +2308,7 @@ final class MirrorSession {
         broadcast(context, false, false);
         // Only close the screen when nothing newer took over: on a codec switch the picture stays up.
         if (!replaced) {
+            Remote.nowPlaying = null;   // the next session's sender says its own
             MirrorActivity.sessionEnded();
             NowPlayingActivity.sessionEnded();
         }

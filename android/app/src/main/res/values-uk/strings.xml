@@ -107,6 +107,8 @@
     <string name="qr_scan">Відскануйте камерою іншого пристрою</string>
     <string name="qr_back">Торкніться, щоб повернутися</string>
     <string name="now_playing_sound">Звук із комп’ютера</string>
+    <string name="session_mirror">Повтор екрана</string>
+    <string name="session_mirror_from">Екран «%s»</string>
     <string name="media_loading">Завантаження…</string>
     <string name="media_failed">Не вдалося відтворити це відео</string>
     <string name="media_cannot_decode">Цей телевізор не може відтворити відео %1$s</string>
