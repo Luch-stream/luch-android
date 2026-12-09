@@ -1504,8 +1504,8 @@ the TV sends it with the report (6b), so the page never needs anything of the de
   other path or token is `404`, from an address that is not on the local network `403`.
 - `GET /r/<token>/` the page; `POST /r/<token>/text` (UTF-8, at most 16 KiB) adds to "what went wrong";
   `PUT /r/<token>/file?name=<name>` with `Content-Length` adds a file (6b's limits: 200 MiB each, 12 and 400 MiB
-  together; the TV keeps it in its cache until the form closes). `201` on success, else `400`, `413`, `415`
-  (types: as luch-files takes) with `{"error":...}`.
+  together; the TV keeps it in its cache until the form closes). `201` on success, else `400`, `411`, `413`, `415`
+  (types: as luch-files takes) or `507` (no room on the TV) with `{"error":...}`.
 - No other server is opened for it and nothing is listening once the form is gone.
 
 ## 6d. Computers joining a TV's report

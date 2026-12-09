@@ -228,6 +228,8 @@ public final class ReportActivity extends Activity {
         refresh();
         shown = new java.lang.ref.WeakReference<>(this);
         openPage();
+        // A new report (not this form made again): the computers paired with this TV may add to it (6d).
+        if (tv && state == null) ReportTell.all(this, form.id);
         takeFromPhone();
         if (kept != null) note(recordedNote(VoiceReport.Level.VOICE));
         else if (state != null && "voice".equals(form.input)) form.input = "typed";   // the recording is gone
