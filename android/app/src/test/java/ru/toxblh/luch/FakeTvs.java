@@ -230,6 +230,14 @@ final class FakeTvs {
                         launched = false;
                         answer = receiverStatus(id);
                         break;
+                    case "SET_VOLUME": {
+                        JSONObject v = b.getJSONObject("volume");
+                        if (v.has("level")) level = v.getDouble("level");
+                        if (v.has("muted")) muted = v.getBoolean("muted");
+                        log.add("SET_VOLUME " + v);
+                        answer = receiverStatus(id);
+                        break;
+                    }
                     case "LOAD":
                         app = out;
                         appPeer = m.source;
@@ -447,6 +455,8 @@ final class FakeTvs {
                         outArgs.append("<TrackDuration>0:00:10</TrackDuration><RelTime>0:00:01</RelTime><TrackURI>")
                                 .append(TvXml.escape(uri)).append("</TrackURI>");
                         break;
+                    case "SetVolume": volume = Integer.parseInt(TvXml.text(body, "DesiredVolume")); break;
+                    case "SetMute": muted = "1".equals(TvXml.text(body, "DesiredMute")); break;
                     case "GetVolume": outArgs.append("<CurrentVolume>").append(volume).append("</CurrentVolume>"); break;
                     case "GetMute": outArgs.append("<CurrentMute>").append(muted ? 1 : 0).append("</CurrentMute>"); break;
                     default: break;

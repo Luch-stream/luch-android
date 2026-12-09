@@ -598,6 +598,26 @@ final class CastV2 implements Closeable {
             }
         }
 
+        /** RECEIVER's SET_VOLUME (level 0..1, or muted: one per message, as the senders' SDK sends it). */
+        @Override
+        public JSONObject setVolume(Integer level, Boolean muted) throws IOException {
+            CastV2 c = ch;
+            if (c == null) throw new IOException("not connected");
+            JSONObject status = null;
+            try {
+                if (level != null) {
+                    status = c.ask(PLATFORM, NS_RECEIVER, obj("type", "SET_VOLUME",
+                            "volume", obj("level", level / 100.0)), 3000);
+                }
+                if (muted != null) {
+                    status = c.ask(PLATFORM, NS_RECEIVER, obj("type", "SET_VOLUME", "volume", obj("muted", muted)), 3000);
+                }
+            } catch (RuntimeException e) {
+                throw new IOException(e);
+            }
+            return status == null ? null : volume(status.optJSONObject("status"));
+        }
+
         @Override
         public void stop() throws IOException {
             if (ch == null || session == null) return;

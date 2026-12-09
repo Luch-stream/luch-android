@@ -35,6 +35,15 @@ sides together.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
     port and known there as its Bluetooth device), `DirectGroup` (the Wi-Fi Direct group), `Direct` (the answers,
     names and passphrases, the group's lifetime, who is asked; plain Java with a JVM test).
+  - The system's media controls (Google TV's "Now playing", Assistant's "pause", "next", "rewind 30 seconds", the
+    remote's media keys when the show's screen does not take them): every show screen (`MediaActivity`,
+    `PhotoActivity`, `DocActivity`, `MirrorActivity`, `NowPlayingActivity`) has a `TvSession` (Android's own
+    `MediaSession`, the video's too: Media3's would drive ExoPlayer past `MediaActivity.command`), one active at a
+    time. `ShowNow` (plain Java, JVM test) says what each show looks like (title, the small line, art, state,
+    position, actions) and turns each command into the message the remote's would be: `media_cmd` (seek, skip ±10 s),
+    episodes' `media_go`, `photo_index`, `doc_page`; a mirror or sound only sends `media_key` to the sender's player
+    (4d: pause pauses that player, never the stream; no absolute seek there, so no seek bar); stop ends any show as
+    Back does. `ShowSessionTest` drives them through a MediaController and `cmd media_session dispatch`.
   - `DeviceState`: battery, cable, heat for `hw.device` and `stats`; its `Tell` says when `{"t":"device"}` goes to the
     connected senders (PROTOCOL.md 4e; the schema of that message is `protocol/schema/device.json`).
   - What cast media plays here (PROTOCOL.md 5, `hw.play`): `PlayCaps` (per codec the largest size at each rate,
@@ -81,7 +90,11 @@ sides together.
     once, the last used on top; `ReceiverBrowse` when the receiver is off), `SharePlan` (what was shared → photo,
     media, doc, open_app, or the screen with the file opened here for office files), `ShareServer` (the files over
     HTTP with Range, to that receiver only), `CastService` (the show, its notification: photos and pages turned,
-    pause, stop). `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
+    pause, stop; a `MediaStyle` notification with a media session, so the lock screen and the system's media
+    controls show it too: `CastNow`, JVM-tested, builds the same `ShowNow` as the TV's session; its `VolumeProvider` is
+    the TV's volume once the TV told a level, so the phone's volume keys turn the TV's: `volume` to a receiver, and
+    through `OtherLink` Cast's `SET_VOLUME` and DLNA's `SetVolume`/`SetMute`, AirPlay answers `no_volume`).
+    `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
     sound's format (`AudioFeed`: Opus, or raw PCM in 5 ms frames). `Link`, `SharePlan`, `ShareServer`,
     `ReceiverChoice`, `Sender.frame`, `Sender.accessUnit`, `Sender.chooseCodec` and `Sender.chooseSound` have JVM tests.
   - TVs without Luch (as luchd reaches them, luch-linux docs/other-tvs.md): `OtherDiscovery` finds Google Cast and

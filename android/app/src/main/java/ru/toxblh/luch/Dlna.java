@@ -321,6 +321,21 @@ final class Dlna {
             av("Stop", "InstanceID", "0");
         }
 
+        /** RenderingControl's SetVolume and SetMute on channel Master. */
+        @Override
+        public org.json.JSONObject setVolume(Integer level, Boolean muted) throws IOException {
+            if (tv.rendering == null) throw new IOException("no RenderingControl");
+            if (level != null) {
+                call(tv.rendering, tv.renderingType, TIMEOUT_MS, "SetVolume", "InstanceID", "0", "Channel", "Master",
+                        "DesiredVolume", Integer.toString(level));
+            }
+            if (muted != null) {
+                call(tv.rendering, tv.renderingType, TIMEOUT_MS, "SetMute", "InstanceID", "0", "Channel", "Master",
+                        "DesiredMute", muted ? "1" : "0");
+            }
+            return null;   // as asked: a renderer answers nothing more
+        }
+
         @Override
         public void close() {
             // plain HTTP requests: nothing stays open
