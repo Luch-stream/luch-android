@@ -295,8 +295,9 @@ final class ControlServer {
                         MirrorSession.Control ctl = control;
                         Luch.Peer peer = new Luch.Peer(peerId, peerName, address);
                         boolean quiet = onlyReport;
-                        // A paired one watches the show: show_state from now on (4o), a quiet "control" one too.
-                        boolean watches = secure && (!quiet || wants(msg, "control"));
+                        // A paired one that asks watches the show: show_state from now on (4o). Only on asking: an
+                        // older sender takes the line after its media or start for the answer.
+                        boolean watches = secure && (wants(msg, "show") || wants(msg, "control"));
                         Runnable letIn = () -> {
                             allowed.set(true);
                             if (watches) ShowWatch.joined(ctl);
@@ -643,7 +644,7 @@ final class ControlServer {
      * would fill the log. Nothing is lost: the line was only news.
      */
     static boolean unheardPush(JSONObject error) {
-        return "device".equals(error.optString("for"));
+        return "device".equals(error.optString("for")) || "show_state".equals(error.optString("for"));
     }
 
     // ---- who may come in (PROTOCOL.md, section 3a) ----

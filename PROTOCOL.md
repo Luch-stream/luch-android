@@ -1281,10 +1281,11 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
   0). `can`: what `media_cmd` does on it now, for anyone paired (below). Every field but `kind` may be missing.
 - **Who is told what.** A paired sender (TLS, section 3a) gets the whole `show` in its welcome, a probe's too: the
   short query of 4e, which every sender makes when its menu opens, on the TLS port with its pin for a paired TV, so
-  the list shows the show with the volume and nothing new is asked. Every paired connection that is let in then gets
-  `show_state` whenever anything in it but `pos` changes, and when `pos` jumps (a seek: more than 2 s away from where
+  the list shows the show with the volume and nothing new is asked. Every paired connection that is let in and lists
+  `show` or `control` in its hello's `want` then gets `show_state` whenever anything in it but `pos` changes, and when `pos` jumps (a seek: more than 2 s away from where
   `rate` × the time since would put it); never on a timer: between them a sender moves `pos` on by `rate` while
-  `playing`. The plain port's welcome (an older or unpaired sender) says only `{"kind":"busy"}` or `{"kind":"none"}`,
+  `playing`. Only those that ask: an older sender reads the line after its `media` or `start` as the answer, and a
+  `show_state` comes just then. The plain port's welcome (an older or unpaired sender) says only `{"kind":"busy"}` or `{"kind":"none"}`,
   and gets no `show_state`.
 - **Staying subscribed.** A sender that wants the pushes without showing anything (a phone's notification, a menu
   kept open) says hello on the TLS port with `"want":["control"]`: it is let in as any paired sender, but quietly, as
