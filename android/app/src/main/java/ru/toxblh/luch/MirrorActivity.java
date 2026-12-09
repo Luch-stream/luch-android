@@ -34,6 +34,8 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
 
     private final BackGuard backGuard = new BackGuard();
     private static volatile MirrorActivity shown;
+    /** The mirror for the system's media controls and Assistant: the sender's player (PROTOCOL.md 4d), stop. */
+    private TvSession tvSession;
     /** What the picture is actually being rendered into, for the stats overlay. */
     private static volatile String surfaceInfo = "?";
     /** Always-visible "the device is hot" badge, independent of the debug overlay. */
@@ -78,6 +80,11 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         }
         // A sender may start while the TV's screen is asleep (issue #1): come up over it and turn it on.
         comeUp(this);
+        // all of a mirror's commands are the sender's player's (ShowNow): Back ends the mirror
+        tvSession = new TvSession(this, (n, msg) -> {
+            if ("media_key".equals(msg.optString("t"))) Remote.sendKey(msg.optString("key"));
+        });
+        sessionNow();
         // Ask the display for its game mode: the least picture processing, the least delay (Moonlight does the same).
         if (Build.VERSION.SDK_INT >= 30) getWindow().setPreferMinimalPostProcessing(true);
         // Never chosen on this screen: a phone running Luch (a gallery on its side has black bars of its own) is shown
@@ -498,6 +505,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         super.onNewIntent(intent);
         setIntent(intent);
         bindSession();
+        if (tvSession != null) sessionNow();   // another session's sender
     }
 
     /** Points this screen at the current session and hands it the surface again after a rebuild. */
@@ -564,8 +572,25 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
+    /** What the sender plays now (its now_playing), else its name, for the system's controls. */
+    private void sessionNow() {
+        MirrorSession s = MirrorSession.current;
+        String who = s == null ? "" : s.senderName();
+        tvSession.show(ShowNow.remote(false, Remote.nowPlaying,
+                who.isEmpty() ? getString(R.string.session_mirror) : getString(R.string.session_mirror_from, who)));
+    }
+
+    /** A now_playing came (Remote). */
+    static void nowPlayingChanged() {
+        MirrorActivity a = shown;
+        if (a != null) a.runOnUiThread(() -> {
+            if (a.tvSession != null) a.sessionNow();
+        });
+    }
+
     @Override
     protected void onDestroy() {
+        if (tvSession != null) tvSession.release();
         cropHandler.removeCallbacksAndMessages(null);
         if (cropAnim != null) cropAnim.cancel();
         handler.removeCallbacks(closeIfStillStopped);

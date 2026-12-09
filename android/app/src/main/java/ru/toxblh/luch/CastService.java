@@ -538,6 +538,23 @@ public class CastService extends Service {
         private final Runnable slide = this::slideOn;
         /** One thread sends the gallery's turns, in order. */
         private final java.util.concurrent.ExecutorService sends = java.util.concurrent.Executors.newSingleThreadExecutor();
+        /**
+         * The show for the media notification, the lock screen and the system's media controls (CastNow); made on the
+         * main thread, active while the TV shows the thing. Its VolumeProvider is the TV's volume (PROTOCOL.md 4e),
+         * once the TV told a level: the phone's volume keys then turn the TV's.
+         */
+        private final android.media.session.MediaSession media;
+        private ShowNow mediaNow;
+        private android.media.VolumeProvider volumeKeys;
+        /** The TV's volume as last heard (welcome, volume lines), -1 before; read and written on the main thread. */
+        private int volumeLevel = -1;
+        private boolean volumeMuted;
+        /** The volume asked and not sent yet (level -1: none), held: this; and the thread that sends it. */
+        private int volumeWantedLevel = -1, volumeWantedSteps;
+        private Boolean volumeWantedMuted;
+        private boolean volumeQueued;
+        private final java.util.concurrent.ExecutorService volumes = java.util.concurrent.Executors.newSingleThreadExecutor();
+        private static final String STOP_ACTION = "stop";
 
         Session(CastService service, Luch.Receiver to, List<Uri> uris, String text) {
             this.service = service;
@@ -545,6 +562,195 @@ public class CastService extends Service {
             this.uris = uris;
             this.text = text;
             status = service.getString(R.string.cast_connecting, to.name);
+            media = new android.media.session.MediaSession(service, "Luch cast");
+            //noinspection deprecation: needed up to Android 7.1, always on later
+            media.setFlags(android.media.session.MediaSession.FLAG_HANDLES_MEDIA_BUTTONS
+                    | android.media.session.MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+            media.setSessionActivity(PendingIntent.getActivity(service, 0,
+                    new Intent(service, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+            media.setCallback(new android.media.session.MediaSession.Callback() {
+                @Override
+                public void onPlay() {
+                    command(ShowNow.Cmd.PLAY, 0);
+                }
+
+                @Override
+                public void onPause() {
+                    command(ShowNow.Cmd.PAUSE, 0);
+                }
+
+                @Override
+                public void onSeekTo(long pos) {
+                    command(ShowNow.Cmd.SEEK, pos);
+                }
+
+                @Override
+                public void onFastForward() {
+                    command(ShowNow.Cmd.FORWARD, 0);
+                }
+
+                @Override
+                public void onRewind() {
+                    command(ShowNow.Cmd.BACK, 0);
+                }
+
+                @Override
+                public void onSkipToNext() {
+                    command(ShowNow.Cmd.NEXT, 0);
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    command(ShowNow.Cmd.PREV, 0);
+                }
+
+                @Override
+                public void onStop() {
+                    command(ShowNow.Cmd.STOP, 0);
+                }
+
+                /** "Stop sending": Android 13+ draws a media notification's buttons from the session, not its actions. */
+                @Override
+                public void onCustomAction(String action, android.os.Bundle extras) {
+                    if (STOP_ACTION.equals(action)) stop();
+                }
+            }, main);
+        }
+
+        /** A command of the notification, the lock screen or the system's controls (on the main thread). */
+        private void command(ShowNow.Cmd cmd, long pos) {
+            ShowNow n = mediaNow;
+            JSONObject m = n == null || !showing || ended ? null : n.message(cmd, pos);
+            if (m == null) return;
+            switch (m.optString("t")) {
+                case "media_cmd": {
+                    String what = m.optString("do");
+                    media(what, "seek".equals(what) ? m.optDouble("pos") : "skip".equals(what) ? m.optDouble("by") : 0, null);
+                    break;
+                }
+                case "photo_index":
+                case "doc_page": {
+                    int to = m.optInt("photo_index".equals(m.optString("t")) ? "index" : "page");
+                    button(to > n.index ? ACTION_NEXT : ACTION_PREV);
+                    break;
+                }
+                case "stop":
+                    stop();
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        /** The TV's volume heard ({@code volume} line or the welcome's); from any thread. */
+        private void heardVolume(JSONObject v) {
+            if (v == null) return;
+            double level = v.optDouble("level", Double.NaN);
+            Object muted = v.opt("muted");
+            main.post(() -> {
+                if (!Double.isNaN(level)) volumeLevel = (int) Math.max(0, Math.min(100, Math.round(level)));
+                if (muted instanceof Boolean) volumeMuted = (Boolean) muted;
+                if (ended || volumeLevel < 0) return;
+                if (volumeKeys == null) {
+                    volumeKeys = new android.media.VolumeProvider(android.media.VolumeProvider.VOLUME_CONTROL_ABSOLUTE,
+                            100, volumeLevel) {
+                        @Override
+                        public void onSetVolumeTo(int volume) {
+                            setCurrentVolume(volume);
+                            sendVolume(CastNow.volumeTo(volume));
+                        }
+
+                        @Override
+                        public void onAdjustVolume(int direction) {
+                            sendVolume(CastNow.volumeKey(direction, volumeMuted));
+                        }
+                    };
+                    media.setPlaybackToRemote(volumeKeys);
+                } else {
+                    volumeKeys.setCurrentVolume(volumeLevel);
+                }
+            });
+        }
+
+        /**
+         * On a thread of its own, so the gallery's turns never wait behind a Cast or DLNA TV's answer. A dragged bar
+         * asks many levels: only the last goes. Key presses add up (each step is sent) and a mute is kept apart.
+         */
+        private void sendVolume(JSONObject m) {
+            if (m == null) return;
+            synchronized (this) {
+                if (m.has("level")) volumeWantedLevel = m.optInt("level");
+                if (m.has("step")) volumeWantedSteps += Integer.signum(m.optInt("step"));
+                if (m.has("muted")) volumeWantedMuted = m.optBoolean("muted");
+                if (volumeQueued) return;
+                volumeQueued = true;
+            }
+            try {
+                volumes.execute(this::sendVolumes);
+            } catch (java.util.concurrent.RejectedExecutionException over) {
+                // the show has ended
+            }
+        }
+
+        /** What was asked since the last send: the mute, the level, then each step. On {@link #volumes}. */
+        private void sendVolumes() {
+            Boolean muted;
+            int level, steps;
+            synchronized (this) {
+                muted = volumeWantedMuted;
+                level = volumeWantedLevel;
+                steps = volumeWantedSteps;
+                volumeWantedMuted = null;
+                volumeWantedLevel = -1;
+                volumeWantedSteps = 0;
+                volumeQueued = false;
+            }
+            try {
+                if (link == null || ended) return;
+                if (muted != null) link.send(new JSONObject().put("t", "volume").put("muted", muted));
+                if (level >= 0) link.send(new JSONObject().put("t", "volume").put("level", level));
+                for (int i = 0; i < Math.abs(steps) && !ended; i++) {
+                    link.send(new JSONObject().put("t", "volume").put("step", Integer.signum(steps)));
+                }
+            } catch (IOException | JSONException e) {
+                Log.i(TAG, "cast volume: " + e);
+            }
+        }
+
+        /** The media session says what is up now (on the main thread). */
+        private void mediaSessionNow() {
+            SharePlan p = plan;
+            if (!showing || p == null || p.things.isEmpty() || ended) {
+                if (media.isActive()) media.setActive(false);
+                return;
+            }
+            int i = p.kind == SharePlan.Kind.PHOTOS ? Math.max(0, Math.min(index, p.things.size() - 1)) : 0;
+            String name = p.things.get(i).name;
+            String position = p.kind == SharePlan.Kind.DOC
+                    ? (count > 0 ? service.getString(R.string.cast_page_of, index + 1, count)
+                            : service.getString(R.string.cast_page, index + 1))
+                    : service.getString(R.string.cast_photo_of, index + 1, Math.max(1, count));
+            boolean moving = "playing".equals(mediaState) && !paused;
+            double at = moving ? pos + rate * (SystemClock.elapsedRealtime() - posAt) / 1000.0 : pos;
+            if (dur > 0) at = Math.min(at, dur);
+            ShowNow n = CastNow.show(p.kind, index, count, mediaState, paused, at, dur, rate, name, position,
+                    service.getString(R.string.cast_notification, to.name));
+            mediaNow = n;
+            media.setMetadata(new android.media.MediaMetadata.Builder()
+                    .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, n.title)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_TITLE, n.title)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, n.subtitle)
+                    .putString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, n.subtitle)
+                    .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, n.durMs)
+                    .build());
+            media.setPlaybackState(new android.media.session.PlaybackState.Builder()
+                    .setActions(n.actions)
+                    .setState(n.state, n.posMs, n.speed, SystemClock.elapsedRealtime())
+                    .addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(STOP_ACTION,
+                            service.getString(R.string.action_stop_send), R.drawable.ic_stop).build())
+                    .build());
+            if (!media.isActive()) media.setActive(true);
         }
 
         void run() {
@@ -569,6 +775,7 @@ public class CastService extends Service {
                         : shared != null ? Link.helloFrom(service, "photo", "media", "show")
                         : Link.helloFrom(service, mode, "show"),
                         to.id, Link.pins(service), this);
+                heardVolume(welcome.optJSONObject("volume"));
                 SharePlan.Problem p = plan.check(welcome);
                 if (p != SharePlan.Problem.NONE) {
                     fail(problem(p), false);
@@ -661,6 +868,7 @@ public class CastService extends Service {
                     break;
                 }
                 TvLevels.heard(to.id, m);   // the TVs page shows its volume and battery (4e)
+                if ("volume".equals(m.optString("t"))) heardVolume(m);   // the volume keys' level
                 switch (m.optString("t")) {
                     case "photo_index": {
                         PhotoTurns.Heard heard = turns.heard(m.optInt("index"), SystemClock.uptimeMillis());
@@ -1002,6 +1210,7 @@ public class CastService extends Service {
             main.post(() -> {
                 if (current != this) return;
                 for (Watcher w : WATCHERS) w.changed();
+                mediaSessionNow();
                 Notification n = notification();
                 if (Build.VERSION.SDK_INT >= 34) {
                     service.startForeground(NOTIFICATION, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -1011,8 +1220,15 @@ public class CastService extends Service {
             });
         }
 
-        @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
         private Notification notification() {
+            Notification n = notification(false);
+            // On a locked screen that hides private content: the controls and the TV, not the file's name.
+            n.publicVersion = notification(true);
+            return n;
+        }
+
+        @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
+        private Notification notification(boolean hidden) {
             Notification.Builder b;
             if (Build.VERSION.SDK_INT >= 26) {
                 ((NotificationManager) service.getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(
@@ -1023,9 +1239,12 @@ public class CastService extends Service {
                 b = new Notification.Builder(service);
             }
             b.setSmallIcon(R.drawable.ic_luch).setOngoing(true).setOnlyAlertOnce(true)
-                    .setContentTitle(service.getString(R.string.cast_notification, to.name));
+                    .setContentTitle(service.getString(R.string.cast_notification, to.name))
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)   // its public version on the lock screen
+                    .setCategory(Notification.CATEGORY_TRANSPORT);
             String line = status;
-            if (line == null && plan != null) {
+            if (hidden) line = null;
+            else if (line == null && plan != null) {
                 if (plan.kind == SharePlan.Kind.PHOTOS && count > 1) {
                     line = service.getString(R.string.cast_photo_of, index + 1, count);
                 } else if (plan.kind == SharePlan.Kind.DOC) {
@@ -1047,6 +1266,19 @@ public class CastService extends Service {
             }
             b.addAction(android.R.drawable.ic_menu_close_clear_cancel, service.getString(R.string.action_stop_send),
                     action(ACTION_STOP));
+            int actions = 1 + (showing && plan != null ? (plan.kind == SharePlan.Kind.MEDIA ? 1 : 0)
+                    + (plan.kind == SharePlan.Kind.DOC || plan.kind == SharePlan.Kind.PHOTOS && count > 1 ? 2 : 0) : 0);
+            Notification.MediaStyle style = new Notification.MediaStyle();
+            if (media.isActive()) {
+                // What plays and its controls from the session (Android 11+ draws its media player from it); the
+                // title line is the thing, the TV after it.
+                style.setMediaSession(media.getSessionToken());
+                ShowNow n = mediaNow;
+                if (n != null && status == null && !hidden) b.setContentTitle(n.title).setContentText(n.subtitle);
+            }
+            int[] compact = new int[Math.min(3, actions)];
+            for (int i = 0; i < compact.length; i++) compact[i] = i;
+            b.setStyle(style.setShowActionsInCompactView(compact));
             return b.build();
         }
 
@@ -1108,8 +1340,11 @@ public class CastService extends Service {
             if (l != null) l.close();
             if (server != null) server.close();
             sends.shutdown();
+            volumes.shutdown();
             main.removeCallbacks(slide);
             main.post(() -> {
+                media.setActive(false);
+                media.release();
                 if (current != this) return;
                 current = null;
                 for (Watcher w : WATCHERS) w.changed();

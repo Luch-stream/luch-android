@@ -109,6 +109,8 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="qr_scan">Inquadralo con la fotocamera di un altro dispositivo</string>
     <string name="qr_back">Tocca per tornare indietro</string>
     <string name="now_playing_sound">Audio dal computer</string>
+    <string name="session_mirror">Duplicazione dello schermo</string>
+    <string name="session_mirror_from">Schermo di “%s”</string>
     <string name="media_loading">Caricamento…</string>
     <string name="media_failed">Impossibile riprodurre questo video</string>
     <string name="media_cannot_decode">Questo TV non può riprodurre video %1$s</string>

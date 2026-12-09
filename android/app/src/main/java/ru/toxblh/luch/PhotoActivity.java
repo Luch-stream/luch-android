@@ -36,6 +36,8 @@ public class PhotoActivity extends Activity {
     private final BackGuard backGuard = new BackGuard();
     private static final long MAX_BYTES = 80L * 1024 * 1024;
     private static PhotoActivity instance;
+    /** The photos for the system's media controls and Assistant ("next", "previous", "stop"). */
+    private TvSession tvSession;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService loader = Executors.newSingleThreadExecutor();
@@ -90,6 +92,7 @@ public class PhotoActivity extends Activity {
         super.onCreate(state);
         Ui.theme(this, true);   // over a picture: always dark
         instance = this;
+        tvSession = new TvSession(this, this::sessionCommand);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
@@ -194,6 +197,7 @@ public class PhotoActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (instance == this) instance = null;
+        tvSession.release();
         loader.shutdownNow();
         super.onDestroy();
     }
@@ -250,6 +254,20 @@ public class PhotoActivity extends Activity {
         return super.onKeyDown(key, e);
     }
 
+    /** A command of the system's media controls (TvSession): a turn as the remote's, or stop as Back's. */
+    private void sessionCommand(ShowNow n, org.json.JSONObject msg) {
+        PhotoSession s = PhotoSession.current;
+        if (s == null || isFinishing()) return;
+        if ("photo_index".equals(msg.optString("t"))) {
+            int to = s.index + (msg.optInt("index", n.index) - n.index);   // one turn from the photo up now
+            if (to >= 0 && to < s.items.size()) show(to);
+        } else if ("stop".equals(msg.optString("t"))) {
+            s.control.send(PhotoSession.stop("back"));
+            PhotoSession.current = null;
+            finish();
+        }
+    }
+
     /** The remote moved the view: drawn, and said to the sender, whose phone follows. */
     private void look(PhotoView v) {
         PhotoView was = zoom.view();
@@ -303,6 +321,9 @@ public class PhotoActivity extends Activity {
         if (index == shown) return;
         shown = index;
         wanted = index;
+        String name = s.items.get(index).name;
+        tvSession.show(ShowNow.photo(index, s.items.size(), name,
+                getString(R.string.cast_photo_of, index + 1, s.items.size())));
         // the sender follows, as for a document's page (a phone's notification says which one is up)
         try {
             s.control.send(new org.json.JSONObject().put("t", "photo_index").put("index", index));

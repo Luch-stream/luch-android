@@ -38,6 +38,8 @@ final class ReportFiles {
     private static final Set<String> STOP_REST = new HashSet<>(Arrays.asList(
             "event_unknown", "event_expired", "event_too_large", "too_many_files", "storage_full"));
     private static final int CONNECT_MS = 20_000, READ_MS = 60_000;
+    /** Files over this are asked about with luch-files' pre-check (OPTIONS ...?size=N) before their body goes. */
+    static final long CHECK_OVER = 1 << 20;
 
     enum Where { INLINE, UPLOAD, LEFT_OUT }
 
@@ -214,6 +216,7 @@ final class ReportFiles {
             Progress progress, Cancelled cancelled) {
         Result r = new Result();
         boolean stopped = false;
+        boolean noCheck = false;   // the service does not know the question (405, 501): the PUT is it
         for (Placed p : placed) {
             if (p.where != Where.UPLOAD) continue;
             if (stopped || cancelled.now()) {
@@ -221,8 +224,18 @@ final class ReportFiles {
                 continue;
             }
             String sha = null;
+            boolean big = p.file.size() > CHECK_OVER, ask = big;
             for (int retries = 0; ; retries++) {
-                Answer a = put(base + eventId + "/" + p.name, p.file, userAgent, progress, cancelled);
+                String url = base + eventId + "/" + p.name;
+                // A big file is asked about first: a refusal while its body goes is lost in a failed write.
+                Answer a = ask && !noCheck ? check(url, p.file.size(), userAgent) : null;
+                if (a != null && (a.status == 405 || a.status == 501)) noCheck = true;
+                if (a == null || a.status / 100 == 2 || noCheck) {
+                    a = put(url, p.file, userAgent, progress, cancelled);
+                    // The PUT's own 429 or 503: the next try is the PUT again, a question would cost a second
+                    // request of the rate the 429 asked to wait for.
+                    ask = big && !(a.status == 429 || a.status == 503);
+                }
                 if (a.status == 409 && sha == null) sha = sha256(p.file);
                 Step s = next(retries, a.status, a.error, a.retryAfter, a.sha != null && a.sha.equals(sha));
                 if (s.done) {
@@ -245,6 +258,40 @@ final class ReportFiles {
             }
         }
         return r;
+    }
+
+    /**
+     * luch-files' pre-check: 204 when a PUT of {@code size} bytes would be taken now, else the refusal the PUT would
+     * get (405 from a service without it: then the PUT is the question).
+     */
+    private static Answer check(String url, long size, String userAgent) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) URI.create(url + "?size=" + size).toURL().openConnection();
+            c.setConnectTimeout(CONNECT_MS);
+            c.setReadTimeout(READ_MS);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod("OPTIONS");
+            c.setRequestProperty("User-Agent", userAgent);
+            return answer(c, c.getResponseCode());
+        } catch (IOException e) {
+            return new Answer(0, "network", null, null);
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private static Answer answer(HttpURLConnection c, int status) throws IOException {
+        String body = read(status < 400 ? c.getInputStream() : c.getErrorStream());
+        String error = "", sha = null;
+        try {
+            JSONObject o = new JSONObject(body);
+            error = o.optString("error", "");
+            sha = o.has("sha256") ? o.optString("sha256") : null;
+        } catch (JSONException notJson) {
+            // empty (204) or a proxy's page
+        }
+        return new Answer(status, error, sha, c.getHeaderField("Retry-After"));
     }
 
     private static Answer put(String url, ReportUpload.Attachment f, String userAgent, Progress progress,
@@ -281,16 +328,7 @@ final class ReportFiles {
                 throw cut != null ? cut : e;
             }
             if (cut != null && status < 300) throw cut;
-            String body = read(status < 400 ? c.getInputStream() : c.getErrorStream());
-            String error = "", sha = null;
-            try {
-                JSONObject o = new JSONObject(body);
-                error = o.optString("error", "");
-                sha = o.has("sha256") ? o.optString("sha256") : null;
-            } catch (JSONException notJson) {
-                // a proxy's page
-            }
-            return new Answer(status, error, sha, c.getHeaderField("Retry-After"));
+            return answer(c, status);
         } catch (IOException e) {
             return new Answer(0, "network", null, null);
         } finally {

@@ -430,6 +430,55 @@ public class OtherLinkTest {
         }
     }
 
+    /** The phone's volume keys on a show to a Cast TV (its media session's VolumeProvider): RECEIVER's SET_VOLUME. */
+    @Test
+    public void castVolumeIsSetVolume() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("film"), "video/mp4", "Holiday.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            assertEquals(35.0, until(l, "volume", 2000, null).getDouble("level"), 0.001);
+            l.request(media(url, "video/mp4"), "media_ready", null);
+            l.send(new JSONObject().put("t", "volume").put("level", 60));
+            assertEquals(60.0, until(l, "volume", 3000, null).getDouble("level"), 0.001);
+            assertEquals(0.6, tv.level, 0.001);
+            l.send(new JSONObject().put("t", "volume").put("step", -1));   // 5 points from the last level heard
+            assertEquals(55.0, until(l, "volume", 3000, null).getDouble("level"), 0.001);
+            l.send(new JSONObject().put("t", "volume").put("muted", true));
+            assertTrue(until(l, "volume", 3000, null).getBoolean("muted"));
+            assertTrue(tv.muted);
+            l.close();
+        }
+    }
+
+    @Test
+    public void dlnaVolumeIsSetVolumeAndSetMute() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer()) {
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            l.send(new JSONObject().put("t", "volume").put("level", 42));
+            assertEquals(42.0, until(l, "volume", 3000, null).getDouble("level"), 0.001);
+            assertEquals(42, tv.volume);
+            l.send(new JSONObject().put("t", "volume").put("muted", true));
+            until(l, "volume", 3000, null);
+            assertTrue(tv.muted);
+            l.close();
+        }
+    }
+
+    @Test
+    public void anAirPlayTvHasNoVolume() throws Exception {
+        try (FakeTvs.AirPlay tv = new FakeTvs.AirPlay()) {
+            OtherLink l = OtherLink.open(tv.tv("0x527FFFF7,0x1E"));
+            l.hello(new JSONObject(), "x", null, null);
+            l.send(new JSONObject().put("t", "volume").put("level", 42));
+            JSONObject e = until(l, "error", 2000, null);
+            assertEquals("no_volume", e.getString("code"));
+            assertEquals("volume", e.getString("for"));
+            l.close();
+        }
+    }
+
     @Test
     public void anAppleTv3TellsItsStateAndItsEnd() throws Exception {
         try (FakeTvs.AirPlay tv = new FakeTvs.AirPlay()) {

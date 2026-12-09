@@ -33,7 +33,7 @@ the camera: a sender climbs to them only when its person asked it to look harder
 | Who | Service type | Port | TXT |
 |---|---|---|---|
 | Receiver | `_luch._tcp` | its plain control port (default 47800) | `v=0`, `id=<uuid>`, `name=<display name>`, `model=<model>`, `dec=avc,hevc`, `tls=<TLS port>` (default 47802) |
-| Sender | `_luchsrc._tcp` | its control port (0 = not listening; still announced so receivers can list it) | `v=0`, `id=<uuid>`, `name=<host name>`, `ask=<TLS port>` when it takes a TV's request for its screen (4n) |
+| Sender | `_luchsrc._tcp` | its control port (0 = not listening; still announced so receivers can list it) | `v=0`, `id=<uuid>`, `name=<host name>`, `ask=<TLS port>` when it takes a TV's request for its screen (4n) or its `report_started` (6d); `asks=report` when that port takes only `report_started` (absent: both) |
 
 - `id` is a random UUID made once and kept; names may change, `id` doesn't.
 - Both sides browse the other's type, so each can show who is around.
@@ -1550,6 +1550,12 @@ another way, the same on every device:
   again), a name already taken in the event gets `-2`, `-3`... before its extension (from its last dot). The same
   name in `extra.attachments` and `extra.uploads`. The tables for all of this are luch-parity's
   `spec/report_files.json`.
+- **Asked first**: before each file over 1 MiB the sender asks luch-files `OPTIONS <same address>?size=<bytes>`
+  (no body): any `2xx` means send it now; `405` or `501` (a service or proxy without it): send, and ask no more in
+  this report; any other answer is taken as that file's answer below, as if the PUT had got it. After the PUT's own
+  `429` or `503` its retry is the PUT again, with no question (each costs a request of the rate). Files of 1 MiB or
+  less are never asked about. A refusal comes before luch-files reads a body, but a sender already
+  writing a big one often cannot read it and sees a network error instead.
 - **Retries**, per file: a network error, `400 incomplete`, `429` and `503` are sent again up to 4 times, after
   `Retry-After` (at most 60 s) or else 2, 4, 8 and 16 s; `403 event_unknown` (GlitchTip's queue has not taken the
   event yet) up to 4 times after 5, 10, 20 and 40 s; `409 exists` with the file's own `sha256` is done. Anything else
@@ -1585,7 +1591,8 @@ checked as there), the first and only line:
 receiver → {"t":"report_started","id":"<receiver uuid>","name":"Living room TV","report":"<report id>","app":"luch-android/0.6.3"}
 ```
 
-The sender answers nothing and closes. It takes it only from a receiver whose certificate it pinned under that `id`
+A sender whose ask port takes nothing else says `asks=report` in its TXT (1a): the TV lists it for no
+screen request. The sender answers nothing and closes. It takes it only from a receiver whose certificate it pinned under that `id`
 (else it closes, shows nothing and keeps nothing), once per report id, at most 5 per TV in 10 minutes, and shows a
 notification that opens a small form: what went wrong (text) and files to attach. Nothing leaves the computer
 without the person sending that form. Sent, it is the computer's own event (6b: its own event id, its own logs and

@@ -77,6 +77,8 @@ public class DocActivity extends Activity {
 
     static volatile Doc current;
     private static volatile DocActivity instance;
+    /** The document for the system's media controls and Assistant ("next", "previous", "stop"). */
+    private TvSession tvSession;
 
     /**
      * Checks the link (on the sender only) and makes it the show, loaded at once by a screen up already; the caller
@@ -132,6 +134,7 @@ public class DocActivity extends Activity {
         super.onCreate(saved);
         Ui.theme(this, true);   // over a picture: always dark
         instance = this;
+        tvSession = new TvSession(this, this::sessionCommand);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
         FrameLayout root = new FrameLayout(this);
@@ -358,12 +361,26 @@ public class DocActivity extends Activity {
         scroll.scrollTo(0, 0);
         ink.setPage(p);
         badge.setText((p + 1) + " / " + pages);
+        tvSession.show(ShowNow.doc(p, pages, d.name, getString(R.string.cast_page_of, p + 1, pages)));
         badge.animate().cancel();
         badge.setAlpha(1f);
         badge.animate().alpha(0f).setStartDelay(1800).setDuration(500).start();
         try {
             d.say(new JSONObject().put("t", "doc_page").put("page", p));
         } catch (JSONException ignored) {
+        }
+    }
+
+    /** A command of the system's media controls (TvSession): a page turned as the remote's, or stop as Back's. */
+    private void sessionCommand(ShowNow n, JSONObject msg) {
+        Doc d = current;
+        if (d == null || isFinishing()) return;
+        if ("doc_page".equals(msg.optString("t"))) {
+            show(shown + (msg.optInt("page", n.index) - n.index));   // one turn from the page up now
+        } else if ("stop".equals(msg.optString("t"))) {
+            d.control.send(PhotoSession.stop("back"));
+            current = null;
+            finish();
         }
     }
 
@@ -479,6 +496,7 @@ public class DocActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (instance == this) instance = null;
+        tvSession.release();
         // The renderer is the worker's: closed there, after the page it may be rendering; nothing new is taken.
         closeLater(renderer, fd);
         renderer = null;

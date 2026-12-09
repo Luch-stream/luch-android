@@ -167,7 +167,7 @@ final class ScreenAsk {
 
     /** {@code paired}: the ids of the senders this TV paired with (Gate). */
     static Can can(Luch.Peer p, List<String> paired) {
-        if (p.askPort <= 0) return Can.NO;
+        if (p.askPort <= 0 || !p.screen) return Can.NO;
         return paired.contains(p.id) ? Can.ASK : Can.PAIR_FIRST;
     }
 

@@ -41,6 +41,14 @@ final class OtherLink implements TvLink {
         /** Stops what it shows (the TV back to its home); the connection stays until {@link #close}. */
         void stop() throws IOException;
 
+        /**
+         * Sets the TV's volume: {@code level} 0..100 and/or {@code muted} (null: left as it is); returns the volume
+         * after it as Luch's {level, muted} when the TV tells it, else null. A way without volume control throws.
+         */
+        default JSONObject setVolume(Integer level, Boolean muted) throws IOException {
+            throw new IOException("no volume control on this TV");
+        }
+
         void close();
     }
 
@@ -129,6 +137,39 @@ final class OtherLink implements TvLink {
         }
     }
 
+    /** The TV's volume as last heard (welcome, polls), 0..100, or -1; for a {@code step}. */
+    private volatile int knownLevel = -1;
+
+    /**
+     * A {@code volume} as a receiver takes it (PROTOCOL.md 4e): {@code level}, {@code step} ±1 (5 points from the
+     * last level heard) or {@code muted}; answered with the volume after it, or {@code no_volume} as a receiver
+     * that cannot set it.
+     */
+    private void volumeAsked(JSONObject m) throws JSONException {
+        Integer level = null;
+        if (m.has("level")) level = Math.max(0, Math.min(100, (int) Math.round(m.optDouble("level", 0))));
+        else if (m.has("step") && knownLevel >= 0) level = Math.max(0, Math.min(100, knownLevel + 5 * Integer.signum(m.optInt("step"))));
+        Boolean muted = m.has("muted") ? m.optBoolean("muted") : null;
+        if (level == null && muted == null) return;
+        try {
+            JSONObject after = player.setVolume(level, muted);
+            if (after == null) {
+                after = new JSONObject();
+                if (level != null) after.put("level", level);
+                if (muted != null) after.put("muted", muted);
+            }
+            heardVolume(after);
+            inbox.add(new JSONObject(after.toString()).put("t", "volume"));
+        } catch (IOException no) {
+            inbox.add(new JSONObject().put("t", "error").put("code", "no_volume").put("for", "volume"));
+        }
+    }
+
+    private void heardVolume(JSONObject v) {
+        double l = v.optDouble("level", Double.NaN);
+        if (!Double.isNaN(l)) knownLevel = (int) Math.round(l);
+    }
+
     // ---- TvLink ----
 
     /** Connects and answers as a receiver's welcome: what this way does (modes), the pictures the TV shows as they are. */
@@ -140,6 +181,7 @@ final class OtherLink implements TvLink {
         JSONObject w = new JSONObject().put("t", "welcome").put("id", tv.id).put("name", tv.name).put("model", tv.model)
                 .put("way", tv.way).put("modes", modes).put("image_types", new JSONArray(tv.imageTypes()));
         if (volume != null) {
+            heardVolume(volume);
             w.put("volume", volume);
             inbox.add(new JSONObject(volume.toString()).put("t", "volume"));
         }
@@ -190,6 +232,9 @@ final class OtherLink implements TvLink {
                 case "stop":
                     stopped = true;
                     player.stop();
+                    break;
+                case "volume":
+                    volumeAsked(m);
                     break;
                 case "photo_view":
                 case "doc_page":
@@ -365,6 +410,7 @@ final class OtherLink implements TvLink {
                     JSONObject v = new JSONObject().put("t", "volume");
                     if (s.level != null) v.put("level", s.level);
                     if (s.muted != null) v.put("muted", s.muted);
+                    heardVolume(v);
                     inbox.add(v);
                 }
                 if (s.state == null) continue;

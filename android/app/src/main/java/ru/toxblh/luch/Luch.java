@@ -33,29 +33,46 @@ final class Luch {
         final String address;
         /** Its ask port from the TXT "ask" (PROTOCOL.md 4n): where this TV may ask for its screen; 0 for none. */
         final int askPort;
+        /**
+         * Whether that port takes a request for the screen: the TXT "asks" lists what it takes ("report" alone on a
+         * sender that only joins reports, 6d); without it, everything (4n, 6d).
+         */
+        final boolean screen;
 
         Peer(String id, String name, String address) {
             this(id, name, address, 0);
         }
 
         Peer(String id, String name, String address, int askPort) {
+            this(id, name, address, askPort, true);
+        }
+
+        Peer(String id, String name, String address, int askPort, boolean screen) {
             this.id = id;
             this.name = name;
             this.address = address;
             this.askPort = askPort;
+            this.screen = screen;
+        }
+
+        /** The TXT "asks": absent or listing "screen", the screen can be asked for. */
+        static boolean asksScreen(String asks) {
+            if (asks == null || asks.trim().isEmpty()) return true;
+            for (String a : asks.split(",")) if (a.trim().equals("screen")) return true;
+            return false;
         }
 
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof Peer)) return false;
             Peer p = (Peer) o;
-            return askPort == p.askPort && java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
+            return askPort == p.askPort && screen == p.screen && java.util.Objects.equals(id, p.id) && java.util.Objects.equals(name, p.name)
                     && java.util.Objects.equals(address, p.address);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(id, name, address, askPort);
+            return java.util.Objects.hash(id, name, address, askPort, screen);
         }
     }
 

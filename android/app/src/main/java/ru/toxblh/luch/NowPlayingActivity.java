@@ -38,6 +38,8 @@ public class NowPlayingActivity extends Activity {
     private final BackGuard backGuard = new BackGuard();
     private static final long DIM_MS = 15_000;
     private static volatile NowPlayingActivity instance;
+    /** The sound for the system's media controls and Assistant: the sender's player (PROTOCOL.md 4d), stop. */
+    private TvSession tvSession;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private ImageView art;
@@ -82,6 +84,10 @@ public class NowPlayingActivity extends Activity {
         instance = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
+        // all of its commands are the sender's player's (ShowNow): Back ends the sound
+        tvSession = new TvSession(this, (n, msg) -> {
+            if ("media_key".equals(msg.optString("t"))) Remote.sendKey(msg.optString("key"));
+        });
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
         box = new LinearLayout(this);
@@ -235,6 +241,7 @@ public class NowPlayingActivity extends Activity {
         }
         progress();
         wake();
+        tvSession.show(ShowNow.remote(true, n, getString(R.string.now_playing_sound)));
     }
 
     private static void enable(android.view.View v, boolean on) {
@@ -339,6 +346,7 @@ public class NowPlayingActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (instance == this) instance = null;
+        tvSession.release();
         main.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

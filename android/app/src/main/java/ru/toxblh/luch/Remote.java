@@ -29,6 +29,7 @@ final class Remote {
     static void nowPlaying(JSONObject msg) {
         nowPlaying = msg;
         NowPlayingActivity.refresh();
+        MirrorActivity.nowPlayingChanged();
     }
 
     /** The {@code media_key} name for a key of the remote, or null when it is not a media key. */
