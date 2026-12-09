@@ -152,13 +152,23 @@ final class MediaCast {
     static void command(MirrorSession.Control from, JSONObject cmd) {
         MediaCast m = current;
         if (m == null || m.control != from) return;
-        synchronized (m) {
-            MediaActivity a = m.player;
+        m.give(cmd, "sender");
+    }
+
+    /** Another paired device's {@code media_cmd} (PROTOCOL.md 4o): the sender's media_state says "by":"receiver". */
+    static void commandFromElsewhere(JSONObject cmd) {
+        MediaCast m = current;
+        if (m != null) m.give(cmd, "receiver");
+    }
+
+    private void give(JSONObject cmd, String by) {
+        synchronized (this) {
+            MediaActivity a = player;
             if (a == null) {
-                m.early.add(cmd);
+                early.add(cmd);
                 return;
             }
-            a.runOnUiThread(() -> a.command(cmd, "sender"));
+            a.runOnUiThread(() -> a.command(cmd, by));
         }
     }
 
@@ -207,8 +217,15 @@ final class MediaCast {
     }
 
     void state(JSONObject s) {
+        lastState = s;
+        lastStateAt = android.os.SystemClock.elapsedRealtime();
         if (!held.hold(s)) control.send(s);
+        ShowWatch.tell();
     }
+
+    /** The player's last media_state and when (elapsedRealtime): what other devices see of it (PROTOCOL.md 4o). */
+    volatile JSONObject lastState;
+    volatile long lastStateAt;
 
     /** The player is in front (ScreenOpener): media_ready, then what it said meanwhile. */
     void ready() {

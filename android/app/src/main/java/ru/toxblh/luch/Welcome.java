@@ -29,6 +29,8 @@ final class Welcome {
     String sleep;
     /** The music volume, or null when apps may not set it: then the welcome leaves it out (PROTOCOL.md 4e). */
     JSONObject volume;
+    /** What is shown now (PROTOCOL.md 4o): in full to a paired sender, else only none or busy; null leaves it out. */
+    JSONObject show;
     int sdk;
     JSONObject limits;
     JSONObject sync;
@@ -60,6 +62,7 @@ final class Welcome {
                 .put("sleep", sleep);
         // The music volume, when apps may set it (4e).
         if (volume != null) w.put("volume", volume);
+        if (show != null) w.put("show", show);
         return w
                 // Android version, and what works worse on it than on 8.0+ (PROTOCOL.md, section 5).
                 .put("sdk", sdk)

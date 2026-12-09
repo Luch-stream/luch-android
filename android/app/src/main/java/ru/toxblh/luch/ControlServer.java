@@ -177,7 +177,8 @@ final class ControlServer {
         if (want == null || want.length() == 0) return false;
         for (int i = 0; i < want.length(); i++) {
             String w = want.optString(i);
-            if (!w.equals(LogShare.MODE) && !w.equals("reports")) return false;
+            // "control" (PROTOCOL.md 4o): a paired device that only watches and controls the show.
+            if (!w.equals(LogShare.MODE) && !w.equals("reports") && !w.equals("control")) return false;
         }
         return true;
     }
@@ -268,7 +269,9 @@ final class ControlServer {
                         String token = Card.Pairing.check(msg.optString("token", null), probe);
                         Arrival how = arrival(msg, secure, ble != null, token != null);
                         if (how == Arrival.PROBE) {
-                            JSONObject w = welcome(secure).put("probe", true);
+                            // The show in full only to a paired sender's probe (its menu's query, 4e, 4o).
+                            boolean paired = secure && gate(context).isPaired(Pairing.hex(fp));
+                            JSONObject w = welcome(secure, paired).put("probe", true);
                             if (token != null) w.put("token", token);
                             send(out, w);
                             break;
@@ -276,6 +279,7 @@ final class ControlServer {
                         peerId = msg.optString("id", address);
                         if (control != null) SENDER_IDS.put(control, peerId);
                         peerName = msg.optString("name", address);
+                        ShowWatch.named(control, peerName);
                         peerApp = msg.optString("app");
                         peerInput = wants(msg, "input");
                         onlyReport = onlyReport(msg);
@@ -284,14 +288,18 @@ final class ControlServer {
                         boolean known = secure && !pairAgain && gate(context).isPaired(Pairing.hex(fp));
                         if (secure && !admit(s, in, out, fp, peerId, peerName, address, pairAgain)) return;
                         freshPair = secure && !known;
-                        JSONObject w = welcome(secure);
+                        // Past admit a TLS sender is paired: it sees the show in full (4o).
+                        JSONObject w = welcome(secure, secure);
                         if (token != null) w.put("token", token);
                         send(out, w);
                         MirrorSession.Control ctl = control;
                         Luch.Peer peer = new Luch.Peer(peerId, peerName, address);
                         boolean quiet = onlyReport;
+                        // A paired one watches the show: show_state from now on (4o), a quiet "control" one too.
+                        boolean watches = secure && (!quiet || wants(msg, "control"));
                         Runnable letIn = () -> {
                             allowed.set(true);
+                            if (watches) ShowWatch.joined(ctl);
                             if (quiet) return;   // no toast, no bench, not in the list: nothing on the TV
                             SENDERS.add(ctl);
                             Bench.autoRun(context, ControlServer::broadcastBench);
@@ -404,9 +412,12 @@ final class ControlServer {
                         takeScreen(out, control, askingTakeover, peerName, "media", msg, m -> playMedia(out, c, address, name, m));
                         break;
                     }
-                    case "media_cmd":
-                        MediaCast.command(control, msg);
+                    case "media_cmd": {
+                        // The show's own sender as in 4b; any other paired device by the show's can (4o).
+                        JSONObject no = ShowWatch.command(control, secure && allowed.get(), peerName, msg);
+                        if (no != null) send(out, no);
                         break;
+                    }
                     case "media_nav":
                         MediaCast.nav(control, msg);
                         break;
@@ -422,6 +433,7 @@ final class ControlServer {
                             }
                         }
                         Remote.nowPlaying(msg);
+                        ShowWatch.heardNowPlaying(control, msg);
                         break;
                     }
                     case "volume": {
@@ -592,6 +604,7 @@ final class ControlServer {
             closeQuietly(s);
             if (control != null) {
                 SENDERS.remove(control);
+                ShowWatch.left(control);
                 MirrorSession.stopFromSender(control);
                 PhotoSession.closeFrom(control);
                 MediaCast.closeFrom(control);
@@ -977,7 +990,7 @@ final class ControlServer {
     static void broadcastVolume(JSONObject v) {
         try {
             JSONObject msg = new JSONObject(v.toString()).put("t", "volume");
-            for (MirrorSession.Control c : SENDERS) c.send(msg);
+            for (MirrorSession.Control c : listening()) c.send(msg);
         } catch (JSONException ignored) {
         }
     }
@@ -986,7 +999,7 @@ final class ControlServer {
     private void watchVolume() {
         volumeTell = () -> {
             JSONObject v = Remote.volume(context);
-            if (v != null && !SENDERS.isEmpty()) broadcastVolume(v);
+            if (v != null && !listening().isEmpty()) broadcastVolume(v);
         };
         android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
             @Override
@@ -1006,7 +1019,14 @@ final class ControlServer {
 
     /** The battery's percent or cable changed: every connected sender shows it next to the TV (4e). */
     static void broadcastDevice(JSONObject device) {
-        for (MirrorSession.Control c : SENDERS) c.send(device);
+        for (MirrorSession.Control c : listening()) c.send(device);
+    }
+
+    /** Who hears the TV's levels (4e): the connected senders, and quiet paired ones that watch the show (4o). */
+    private static Set<MirrorSession.Control> listening() {
+        Set<MirrorSession.Control> all = new java.util.LinkedHashSet<>(SENDERS);
+        all.addAll(ShowWatch.PAIRED);
+        return all;
     }
 
     /** A finished bench goes to every connected sender. */
@@ -1018,7 +1038,8 @@ final class ControlServer {
         }
     }
 
-    private JSONObject welcome(boolean secure) throws JSONException {
+    /** The welcome; {@code paired}: the sender's certificate is pinned here, it sees the show in full (4o). */
+    private JSONObject welcome(boolean secure, boolean paired) throws JSONException {
         Welcome w = new Welcome();
         w.secure = secure;
         w.tlsPort = tlsPort;
@@ -1036,6 +1057,7 @@ final class ControlServer {
         w.imageTypes = ImageProbe.types(context);
         w.sleep = SleepService.state(context);
         w.volume = Remote.volume(context);
+        w.show = ShowWatch.show(paired);
         w.sdk = android.os.Build.VERSION.SDK_INT;
         w.limits = Caps.limits();
         w.sync = SyncSession.capabilities();
@@ -1188,6 +1210,11 @@ final class ControlServer {
         if (PhotoSession.current != null) return "photo";
         if (MediaCast.current != null) return "media";
         return DocActivity.current != null ? "doc" : null;
+    }
+
+    /** The hello id behind a connection, or null. */
+    static String senderId(MirrorSession.Control c) {
+        return SENDER_IDS.get(c);
     }
 
     /** Whether two connections are the same computer's. */

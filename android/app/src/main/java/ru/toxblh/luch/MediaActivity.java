@@ -641,6 +641,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             case "sub":
                 selectSub(c.isNull("id") ? null : c.optString("id"));
                 break;
+            case "next":
+            case "prev":
+                // Another device's Next or Previous (PROTOCOL.md 4o): as the episode row's buttons.
+                goEpisode(what);
+                break;
 
             default:
                 Log.i(LuchService.TAG, "media_cmd ignored: " + what);
