@@ -351,6 +351,51 @@ public class ReportUploadTest {
     }
 
     @Test
+    public void aBigFileIsAskedAboutBeforeItsBodyGoes() throws Exception {
+        ReportUpload.Report r = report();
+        java.io.File v = video((int) ReportFiles.CHECK_OVER + 1);
+        r.attachments.add(new ReportUpload.Attachment("phone.mp4", "video/mp4", v, "video"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{403, "{\"error\":\"event_unknown\"}"});
+        answers.add(new Object[]{204, ""});
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals(4, seen.size());
+        assertEquals("OPTIONS", seen.get(1).method);
+        assertEquals("/luch-files/" + EVENT_ID + "/phone.mp4?size=" + v.length(), seen.get(1).path);
+        assertEquals("OPTIONS", seen.get(2).method);
+        assertEquals("PUT", seen.get(3).method);
+        assertEquals("the queue's pause, heard from the question", Collections.singletonList(5000L), slept);
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+    }
+
+    @Test
+    public void aBigFileTakenAlreadyIsNotSentAgain() throws Exception {
+        ReportUpload.Report r = report();
+        ReportUpload.Attachment a = new ReportUpload.Attachment("phone.mp4", "video/mp4",
+                video((int) ReportFiles.CHECK_OVER + 1), "video");
+        r.attachments.add(a);
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{409, "{\"error\":\"exists\",\"sha256\":\"" + ReportFiles.sha256(a) + "\"}"});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals("the event and the question: no body", 2, seen.size());
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+    }
+
+    @Test
+    public void aServiceWithoutTheQuestionIsJustSentTo() throws Exception {
+        ReportUpload.Report r = report();
+        r.attachments.add(new ReportUpload.Attachment("phone.mp4", "video/mp4",
+                video((int) ReportFiles.CHECK_OVER + 1), "video"));
+        answers.add(new Object[]{200, "{}"});
+        answers.add(new Object[]{405, "{\"error\":\"method_not_allowed\"}"});
+        answers.add(new Object[]{201, CREATED});
+        ReportUpload.Sent sent = sendWithFiles(r);
+        assertEquals("PUT", seen.get(2).method);
+        assertEquals(Collections.singletonList("phone.mp4"), sent.uploaded);
+    }
+
+    @Test
     public void anUploadThatAlreadyWentIsDone() throws Exception {
         ReportUpload.Report r = report();
         ReportUpload.Attachment a = new ReportUpload.Attachment("phone.mp4", "video/mp4", video(300_000), "video");
