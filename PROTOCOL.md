@@ -594,9 +594,9 @@ receiver → {"t":"media_state","state":"loading"|"playing"|"paused"|"ended"|"er
             "tracks":{"audio":[{"id":"a0","lang":"en","label":"..."}],"sub":[{"id":"s1","lang":"en","label":"English"}]},
             "sel":{"audio":"a0","sub":null},"detail":"<on error>",
             "why":"cannot_decode","format":{"codec":"video/x-vnd.on2.vp9","w":3840,"h":2160,"fps":30}}   on that error
-sender   → {"t":"media_cmd","do":"play"|"pause"|"toggle"|"seek"|"skip"|"rate"|"audio"|"sub"|"state",
+sender   → {"t":"media_cmd","do":"play"|"pause"|"toggle"|"seek"|"skip"|"rate"|"audio"|"sub"|"state"|"next"|"prev"|"stop",
             "pos":<s, seek>,"by":<s, skip, may be negative>,"rate":<rate>,"id":<track id, audio/sub; null = subtitles off>}
-either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back"|"ended"|"screen_not_shown" when it ends by itself
+either   → {"t":"stop"}                   receiver adds "by":"receiver","reason":"back"|"ended"|"screen_not_shown"|"stopped_elsewhere" when it ends by itself
 ```
 
 - **What is played.** `welcome` lists the MIME types `media` plays in `media_types`; a receiver that plays DASH lists
@@ -1255,6 +1255,70 @@ sender   → {"t":"screen_answer","answer":"yes"}                    or "yes" wi
 
 Which senders take requests is in `luch-parity` (`spec/screen_request.json`: the answers to every setting, limit
 and pairing, the same on every sender).
+
+## 4o. Every paired device sees and controls the show
+
+What the TV shows is not only its sender's business: anyone at home with a paired phone or computer sees in its list
+that the TV is showing something, what and from whom, and can pause it, turn to the next one or stop it, as with the
+remote. A device that is not paired learns only that the TV is busy, as before, and controls nothing.
+
+```
+receiver → welcome.show = {"kind":...,...}                    to a paired sender: what is shown now
+receiver → {"t":"show_state","show":{"kind":"media","from":{"id":"<sender id>","name":"Linux Laptop"},
+            "title":"Big Buck Bunny","state":"playing","pos":12.5,"dur":596.5,"rate":1.0,"live":false,
+            "at":2,"of":12,"can":["play","pause","toggle","seek","skip","next","prev","stop"]}}
+sender   → {"t":"media_cmd","do":"play"|"pause"|"toggle"|"seek"|"skip"|"next"|"prev"|"stop","pos":<s>,"by":<s>}
+receiver → (nothing: the next show_state says it)  or {"t":"error","code":"not_allowed"|"nothing_shown"|"cannot","for":"media_cmd"}
+receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Phone"}   to the show's sender, when another stopped it
+```
+
+- **`show`** (`protocol/schema/common.json`, `show`). `kind`: `none`, `mirror` (a screen), `audio` (sound only, 4d),
+  `media` (4b), `photo` (4a), `doc` (4g); `busy` only to a sender that may not know more. `from`: the `id` and `name`
+  of the hello of the sender whose show it is (a sender finds its own by its `id`). `title`: the media's title, the
+  `now_playing` title of a mirror or sound (with its artist after ` — `), the document's name, the photo's name.
+  `state`, `pos`, `dur`, `rate`, `live`: as in `media_state` (4b), for media, and from `now_playing` (4d) for a mirror
+  or sound when its sender tells them. `at` and `of`: the photo shown and how many, the page shown and how many (from
+  0). `can`: what `media_cmd` does on it now, for anyone paired (below). Every field but `kind` may be missing.
+- **Who is told what.** A paired sender (TLS, section 3a) gets the whole `show` in its welcome, a probe's too: the
+  short query of 4e, which every sender makes when its menu opens, on the TLS port with its pin for a paired TV, so
+  the list shows the show with the volume and nothing new is asked. Every paired connection that is let in then gets
+  `show_state` whenever anything in it but `pos` changes, and when `pos` jumps (a seek: more than 2 s away from where
+  `rate` × the time since would put it); never on a timer: between them a sender moves `pos` on by `rate` while
+  `playing`. The plain port's welcome (an older or unpaired sender) says only `{"kind":"busy"}` or `{"kind":"none"}`,
+  and gets no `show_state`.
+- **Staying subscribed.** A sender that wants the pushes without showing anything (a phone's notification, a menu
+  kept open) says hello on the TLS port with `"want":["control"]`: it is let in as any paired sender, but quietly, as
+  one that wants only `logs` or `reports` (6a): no toast, no bench, not listed as connected. It gets the welcome,
+  `show_state`, `volume` and `device` (4e), and may send `media_cmd` and `volume`. A sender that only sends one
+  command may do the same and say `bye` after it.
+- **`can`**, by kind. Media: `play`, `pause`, `toggle`, `stop`, and `seek`, `skip` unless live; `next` and `prev`
+  when its `nav` has that episode (4b). A mirror or sound: `stop`, and from its sender's last `now_playing.can`:
+  `play_pause` gives `play`, `pause` and `toggle`; `next` gives `next`; `previous` gives `prev`; `seek` gives `skip`.
+  Photos: `next` unless the last one is shown, `prev` unless the first, `stop`. A document: the same by page, `stop`.
+- **What the TV does.** Media: `play`, `pause`, `toggle`, `seek`, `skip` go to its player, `next` and `prev` to its
+  sender as `media_go` (4b); the sender's `media_state` says `"by":"receiver"` for a change another device made. A
+  mirror or sound: the command goes to its sender as the `media_key` the remote would send (4d): `toggle`
+  `play_pause`, `play`, `pause`, `next`, `prev` `previous`, `skip` `seek_forward` or `seek_back` by the sign of `by`.
+  Photos and documents turn to the next or previous one; their sender hears `photo_index` or `doc_page` as after the
+  remote. `stop` ends the show: its sender gets `{"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"<name>"}`
+  (the hello name of whoever stopped it) and tells its person who stopped it, in words; the screen goes back as after
+  Back.
+- **Who may.** The show's sender, as before, everything of 4b on the connection that started it, and `next`, `prev`
+  and `stop` too. Any other sender paired over TLS and let in (the same computer's other connection too): only what is
+  in `can`. Refused: a sender on the plain port that is not the show's (`not_allowed`, "only a paired device controls
+  another's show"), nothing shown (`nothing_shown`), a `do` not in `can` (`cannot`). Two devices at once: the last
+  command wins; everyone hears the result in the next `show_state`, the show's sender in its own messages too.
+- **What every sender shows** (luch-parity's `spec/show.json` holds them to it). Next to the TV's name, after its
+  levels (4e), one line: `▶ showing <what> from <who>`, or `⏸ paused <what> from <who>` when `state` is `paused`;
+  `▶ busy` for `busy`; nothing for `none`, an unknown `kind` or no `show`. `<what>` is the `title` cleaned by the
+  text rule of `nav` (4b) and cut to 60 code points with `…` added when cut; without one `screen`, `sound`, `video`,
+  `photos` or `document` by kind; photos and documents add ` <at + 1>/<of>` when both are numbers. `<who>` is `this
+  device` when `from.id` is the sender's own id, else `from.name` cleaned the same way, else `another device`. The
+  TV's menu then offers, in this order and only what `can` has: Previous (`prev`), Play (when `paused`) or Pause
+  (sent as `play` or `pause` when `can` has it, else as `toggle`), Back 10 s and Forward 10 s (`skip` by −10 and 10), Next (`next`), Stop the show (`stop`). The
+  volume stays as 4e has it (`volume`, which any let-in sender may set).
+- An older receiver sends no `show`: a sender shows nothing and offers no controls for it. A sender may still send
+  `media_cmd` for its own show, as before.
 
 ## 5. What the receiver can do (`hw`, `bench` in welcome)
 
