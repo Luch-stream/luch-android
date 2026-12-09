@@ -707,6 +707,13 @@ public class CastService extends Service {
                             replacing = false;   // the old list (or video), ended by the next one
                             break;
                         }
+                        if ("stopped_elsewhere".equals(m.optString("reason"))) {
+                            // Another paired device stopped it (PROTOCOL.md 4o): the person is told who.
+                            String who = m.optString("who");
+                            fail(service.getString(R.string.cast_stopped_elsewhere,
+                                    who.isEmpty() ? "Another device" : who), false);
+                            return;
+                        }
                         end();
                         return;
                     case "error": {

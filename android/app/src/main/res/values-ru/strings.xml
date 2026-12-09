@@ -251,6 +251,9 @@
     <string name="cast_screen_not_shown">ТВ не открыл плеер. Откройте Луч на ТВ — показ откроется сам (ждёт минуту). Чтобы открывалось без этого: на ТВ Луч → Настройки → «%s».</string>
     <string name="cast_screen_never">Никто не открыл Луч на «%s»: показ закончен</string>
     <string name="cast_replaced">«%s» показывает другое: место занял другой отправитель</string>
+    <string name="cast_stopped_elsewhere">%s остановил показ</string>
+    <string name="show_controls_title">На «%s»</string>
+    <string name="show_control_failed">Телевизор не сделал этого: %s</string>
     <string name="sender_capture_refused">Android не дал Лучу снять экран: попробуйте ещё раз</string>
     <string name="cast_vpn">Включён VPN, и он уводит локальный трафик телефона в туннель, поэтому до ТВ не достучаться. В приложении VPN исключите Луч (в списке приложений он называется Luch; в WireGuard это «Исключённые приложения») или пропустите локальную сеть мимо туннеля и попробуйте снова.</string>
     <string name="cast_no_link">Нечего показать: ни файла, ни ссылки</string>

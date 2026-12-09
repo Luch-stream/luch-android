@@ -132,7 +132,7 @@ final class EpisodeNav {
     }
 
     /** The text rule: {@link #oneLine}, cut to {@code max} code points (a surrogate pair whole), trimmed again. */
-    private static String text(String s, int max) {
+    static String text(String s, int max) {
         String t = oneLine(s);
         return t.codePointCount(0, t.length()) > max ? t.substring(0, t.offsetByCodePoints(0, max)).trim() : t;
     }

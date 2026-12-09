@@ -2120,8 +2120,35 @@ public class StatusActivity extends Activity {
         TextView v = levelViews.get(receiverId);
         if (v == null) return;
         String text = TvLevels.text(receiverId);
+        // What the TV shows, from whom (PROTOCOL.md 4o), on its own line; a tap offers its controls.
+        String show = TvLevels.showText(receiverId, Luch.id(this));
+        if (!show.isEmpty()) text = text.isEmpty() ? show : text + "\n" + show;
         v.setText(text);
         v.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean controls = !TvLevels.buttons(receiverId).isEmpty();
+        v.setClickable(controls);
+        v.setOnClickListener(controls ? x -> showControls(receiverId) : null);
+    }
+
+    /** The TV's show's controls (4o): each press goes on a connection of its own, off the main thread. */
+    private void showControls(String receiverId) {
+        Luch.Receiver to = null;
+        for (Luch.Receiver r : Luch.receivers()) if (r.id.equals(receiverId)) to = r;
+        java.util.List<TvShow.Button> buttons = TvLevels.buttons(receiverId);
+        if (to == null || buttons.isEmpty()) return;
+        String[] labels = new String[buttons.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = buttons.get(i).label;
+        Luch.Receiver tv = to;
+        new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(getString(R.string.show_controls_title, tv.name))
+                .setItems(labels, (d, i) -> new Thread(() -> {
+                    String no = ShowControl.press(getApplicationContext(), tv, buttons.get(i));
+                    if (no != null) {
+                        runOnUiThread(() -> android.widget.Toast.makeText(this,
+                                getString(R.string.show_control_failed, no), android.widget.Toast.LENGTH_LONG).show());
+                    }
+                }, "luch-show-control").start())
+                .show();
     }
 
     /** One TV: its name and address, its photos (the gallery, on it), its screen button, and the way to it. */

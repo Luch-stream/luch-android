@@ -154,6 +154,8 @@ final class TvLevels {
     /** One TV as the phone knows it; read and changed only while holding {@link #KNOWN}. */
     private static final class Tv {
         final TvLevels levels = new TvLevels();
+        /** What it shows (PROTOCOL.md 4o), from the same welcomes and pushes. */
+        final TvShow show = new TvShow();
         /** When its values were last heard, and when it was last asked (ms on {@link #clock()}); null: never. */
         Long heardAt, askedAt;
         /** Its last welcome carried tls_port: it speaks the probe. */
@@ -198,17 +200,41 @@ final class TvLevels {
         }
     }
 
-    /** A show to this TV heard a line: its volume, battery and stats keep the TVs page current. */
+    /** What a TV shows as {@code ownId} sees it (PROTOCOL.md 4o): its line, "" when nothing is known. */
+    static String showText(String receiverId, String ownId) {
+        synchronized (KNOWN) {
+            Tv t = KNOWN.get(receiverId);
+            return t == null ? "" : t.show.text(ownId);
+        }
+    }
+
+    /** The controls a TV's show offers now; empty when none. */
+    static java.util.List<TvShow.Button> buttons(String receiverId) {
+        synchronized (KNOWN) {
+            Tv t = KNOWN.get(receiverId);
+            return t == null ? new java.util.ArrayList<>() : t.show.buttons();
+        }
+    }
+
+    /** Both lines of a TV as they read now, to tell whether a line changed anything. */
+    private static String said(Tv t) {
+        return t.levels.text() + "\n" + t.show.text("") + t.show.buttons().size();
+    }
+
+    /** A show to this TV heard a line: its volume, battery, stats and show keep the TVs page current. */
     static void heard(String receiverId, JSONObject m) {
         String type = m.optString("t");
-        if (!"volume".equals(type) && !"device".equals(type) && !"stats".equals(type)) return;
+        if (!"volume".equals(type) && !"device".equals(type) && !"stats".equals(type) && !"show_state".equals(type)) {
+            return;
+        }
         boolean differs;
         synchronized (KNOWN) {
             Tv t = tv(receiverId);
-            String before = t.levels.text();
+            String before = said(t);
             t.levels.heard(m);
+            t.show.heard(m);
             t.heardAt = clock();
-            differs = !before.equals(t.levels.text());
+            differs = !before.equals(said(t));
         }
         if (differs) tell(receiverId);
     }
@@ -255,20 +281,24 @@ final class TvLevels {
                 continue;
             }
             ASKS.execute(() -> {
-                JSONObject w = Link.probe(context, r, ASK_MS);
+                // A paired TV over TLS with this phone's key: its welcome says what it shows (4o).
+                JSONObject w = Link.query(context, r, ASK_MS);
                 boolean ok = w != null && "welcome".equals(w.optString("t"));
                 boolean differs;
                 synchronized (KNOWN) {
                     Tv t = tv(r.id);
-                    String before = t.levels.text();
+                    String before = said(t);
                     if (ok) {
                         t.levels.welcome(w);
+                        t.show.welcome(w);
                         t.heardAt = clock();
                         t.tls = w.optInt("tls_port") > 0;
                     } else {
-                        t.levels.probeFailed(t.heardAt == null ? Long.MAX_VALUE : clock() - t.heardAt);
+                        long ago = t.heardAt == null ? Long.MAX_VALUE : clock() - t.heardAt;
+                        t.levels.probeFailed(ago);
+                        t.show.probeFailed(ago);
                     }
-                    differs = !before.equals(t.levels.text());
+                    differs = !before.equals(said(t));
                 }
                 if (differs) tell(r.id);
             });

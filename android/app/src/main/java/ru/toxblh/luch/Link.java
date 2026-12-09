@@ -401,6 +401,12 @@ final class Link implements TvLink {
 
     @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint in hello(), as Identity says
     private static Link tls(Context context, String host, int port) throws IOException, GeneralSecurityException {
+        return tls(context, host, port, 4000);
+    }
+
+    @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint by the callers
+    private static Link tls(Context context, String host, int port, int connectMs)
+            throws IOException, GeneralSecurityException {
         Identity me = Identity.load(context, ALIAS);
         byte[][] seen = new byte[1][];
         TrustManager pin = new Identity.AnyCertificate() {
@@ -417,16 +423,40 @@ final class Link implements TvLink {
         InetSocketAddress at = new InetSocketAddress(host, port);
         boolean vpn = LanRoute.bind(context, raw, at.getAddress());
         try {
-            raw.connect(at, 4000);
+            raw.connect(at, connectMs);
         } catch (IOException e) {
             raw.close();
             throw LanRoute.explain(context, e, vpn);
         }
         SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(raw, host, port, true);
-        s.setSoTimeout(8000);
+        s.setSoTimeout(Math.max(connectMs, 8000));
         s.startHandshake();
         if (seen[0] == null) throw new IOException("no certificate from the receiver");
         return new Link(s, me.fingerprint, seen[0]);
+    }
+
+    /**
+     * The short query (PROTOCOL.md 4e) of a TV: on its TLS port with this phone's key when it is paired and its TLS
+     * port is known, so that its welcome says what it shows in full (4o); else the plain port's probe. Null when no
+     * welcome came within {@code ms} in all, or the certificate is not the pinned one.
+     */
+    static JSONObject query(Context context, Luch.Receiver to, int ms) {
+        String pin = pins(context).get(to.id);
+        if (pin == null || to.tlsPort <= 0) return probe(context, to, ms);
+        long until = System.currentTimeMillis() + ms;
+        Link l = null;
+        try {
+            l = tls(context, to.address, to.tlsPort, ms);
+            if (!pin.equals(Pairing.hex(l.peerFp))) return null;   // not the TV paired with: tell it nothing
+            long left = until - System.currentTimeMillis();
+            if (left <= 0) return null;
+            l.send(helloFrom(context).put("v", Luch.VERSION_TLS).put("probe", true));
+            return l.next(left);
+        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException e) {
+            return null;
+        } finally {
+            if (l != null) l.close();
+        }
     }
 
     /** The receiver's TLS port from its welcome to a probe (PROTOCOL.md 1b): 0 for an older one, or none answering. */
