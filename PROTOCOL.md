@@ -1479,9 +1479,11 @@ another way, the same on every device:
   they are (`luch-files/README.md`, "Client contract"). The event lists them before they go, in `extra.uploads`:
   `{"name","mime","bytes","title","url"}`, and the tag `uploads` says how many. Each at most 200 MiB, at most 12 of
   them and 400 MiB per event; a file beyond that is left out and the person told which.
-- **Names**: `[A-Za-z0-9._-]`, 1 to 80, not starting with a dot: any other character becomes `-`, a leading dot is
-  dropped, a longer name keeps its end (the extension), a name taken in the event gets `-2`, `-3` before the
-  extension. The same name in `extra.attachments` and `extra.uploads`.
+- **Names**: `[A-Za-z0-9._-]`, 1 to 80, not starting with a dot: any other character (code point) becomes `-`,
+  leading dots are dropped (nothing left: `file`), a longer name keeps its last 80 characters (leading dots dropped
+  again), a name already taken in the event gets `-2`, `-3`... before its extension (from its last dot). The same
+  name in `extra.attachments` and `extra.uploads`. The tables for all of this are luch-parity's
+  `spec/report_files.json`.
 - **Retries**, per file: a network error, `400 incomplete`, `429` and `503` are sent again up to 4 times, after
   `Retry-After` (at most 60 s) or else 2, 4, 8 and 16 s; `403 event_unknown` (GlitchTip's queue has not taken the
   event yet) up to 4 times after 5, 10, 20 and 40 s; `409 exists` with the file's own `sha256` is done. Anything else
