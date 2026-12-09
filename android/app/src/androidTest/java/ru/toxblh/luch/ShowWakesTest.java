@@ -91,7 +91,7 @@ public class ShowWakesTest {
     @Test
     public void aPhotoWakesASleepingTv() throws Exception {
         sleep();
-        int was = Wake.count;
+        int was = Wake.count.get();
         sender.send(photo());
         awake("photo");
         woke(was);
@@ -101,7 +101,7 @@ public class ShowWakesTest {
     @Test
     public void aVideoWakesASleepingTv() throws Exception {
         sleep();
-        int was = Wake.count;
+        int was = Wake.count.get();
         sender.send(media());
         awake("media");
         woke(was);
@@ -111,7 +111,7 @@ public class ShowWakesTest {
     @Test
     public void aPhotoEndsTheScreensaver() throws Exception {
         dream();
-        int was = Wake.count;
+        int was = Wake.count.get();
         sender.send(photo());
         awake("photo over a dream");
         woke(was);
@@ -121,7 +121,7 @@ public class ShowWakesTest {
     @Test
     public void aDocumentWakesASleepingTv() throws Exception {
         sleep();
-        int was = Wake.count;
+        int was = Wake.count.get();
         sender.send(new JSONObject().put("t", "doc").put("url", http.url("one.pdf")).put("mime", "application/pdf")
                 .put("name", "One").put("page", 0));
         awake("doc");
@@ -133,7 +133,7 @@ public class ShowWakesTest {
     public void anAppWakesASleepingTv() throws Exception {
         assumeTrue("YouTube installed", Remote.installed(context, Remote.YOUTUBE) != null);
         sleep();
-        int was = Wake.count;
+        int was = Wake.count.get();
         sender.send(new JSONObject().put("t", "open_app").put("app", "youtube").put("id", "aqz-KE-bpKQ"));
         awake("open_app");
         woke(was);
@@ -152,17 +152,17 @@ public class ShowWakesTest {
         assertTrue("the photo screen in front", ScreenOpener.inFront(PhotoActivity.class));
         SystemClock.sleep(1_500);   // its own turn-on is spent: a sleep before it is undone by it
         sleep();
-        int was = Wake.count;
+        int was = Wake.count.get();
         sender.send(new JSONObject().put("t", "photo_index").put("index", 1));
         SystemClock.sleep(3_000);
-        assertEquals("a turn asks for no wake-up", was, Wake.count);
+        assertEquals("a turn asks for no wake-up", was, Wake.count.get());
         assertTrue("the person put it to sleep: " + wakefulness(), asleep(wakefulness()));
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------
 
     private void woke(int was) {
-        assertTrue("the show asked for no wake-up", Wake.count > was);
+        assertTrue("the show asked for no wake-up", Wake.count.get() > was);
     }
 
     /** Asleep, or Dozing on an image with an always-on display. */

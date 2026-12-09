@@ -7,7 +7,7 @@ import android.os.PowerManager;
 /**
  * A show wakes the TV, as a press of its remote would: from sleep, and from its screensaver too. Every show's start
  * asks (mirroring and sound in MirrorSession, media, photo, doc and open_app in ScreenOpener), and so does a question
- * on the TV (PairPrompt); a turn within a show, or the sender's own later start in the same session, does not, so a
+ * to a sender already let in (PairPrompt.ask: takeover, direct; not a stranger's pairing card); a turn within a show, or the sender's own later start in the same session, does not, so a
  * TV the person put to sleep stays asleep until something new comes.
  *
  * <p>The new screen coming up does neither by itself: before Android 8.1 FLAG_TURN_SCREEN_ON only works for a window
@@ -26,14 +26,14 @@ final class Wake {
     }
 
     /** How many wake-ups were asked for, for the on-device test. */
-    static volatile int count;
+    static final java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
 
     @SuppressWarnings("deprecation")   // SCREEN_BRIGHT_WAKE_LOCK and ACQUIRE_CAUSES_WAKEUP: no other way for an app
     static void screen(Context context) {
         PowerManager pm = Compat.service(context, PowerManager.class);
         if (pm == null) return;
         boolean asleep = !pm.isInteractive();
-        count++;
+        count.incrementAndGet();
         pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "luch:start")
                 .acquire(3_000);   // released by itself
         if (asleep) Log.i(LuchService.TAG, "woke the screen");

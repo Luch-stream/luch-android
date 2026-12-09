@@ -168,7 +168,7 @@ sides together.
   `MirrorActivity` gives a stopped screen a second to come back before the session counts as closed, and
   `MirrorSession` makes the decoder again on a new surface.
 - A show's start wakes the TV (`Wake`, from `MirrorSession` (not a later start on the same connection),
-  `ScreenOpener.begin` and `PairPrompt`'s cards): a wake lock with
+  `ScreenOpener.begin` and `PairPrompt.ask`'s questions; not a stranger's pairing card): a wake lock with
   `ACQUIRE_CAUSES_WAKEUP`, since a screen's `setTurnScreenOn` leaves a dream over it on some TVs, does nothing before
   8.1 and an `open_app` has no screen of ours. On a box on a TV's HDMI input the wake-up from sleep is what makes the
   system send CEC One Touch Play (AOSP from 12, vendors before; an awake or dreaming box sends none); an app cannot send CEC (`HDMI_CEC` is signature). `HdmiCec` (JVM

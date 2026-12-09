@@ -79,7 +79,6 @@ final class PairPrompt {
     /** Shows the card; {@code code} null asks "allow?" first. Returns once it is up (any thread). */
     static PairPrompt show(Context context, String name, boolean unencrypted, String code, Answer answer) {
         PairPrompt p = new PairPrompt(context, name, unencrypted, code, answer);
-        Wake.screen(context);   // a card on a dark TV is never answered
         onMain(p::attach);
         current = p;
         Luch.notifyListeners();
@@ -90,6 +89,8 @@ final class PairPrompt {
     static PairPrompt ask(Context context, String name, String question, Answer answer) {
         PairPrompt p = new PairPrompt(context, name, true, null, answer);
         p.question = question;
+        // A card on a dark TV is never answered. Only for these questions, to senders already let in: a stranger's
+        // pairing card does not wake the TV (nor, on a box, turn the TV on over CEC) at any hour.
         Wake.screen(context);
         onMain(p::attach);
         current = p;
