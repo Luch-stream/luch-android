@@ -54,6 +54,8 @@
     <string name="sleep_ask_message">A computer with Luch can put this TV to sleep when you are done, and turn it back on. For the first part, Android asks you to turn on Luch in Accessibility once.\n\nLuch uses that access only to put the TV to sleep: it does not read the screen or what you type.</string>
     <string name="sleep_ask_open">Open settings</string>
     <string name="sleep_ask_later">Not now</string>
+    <string name="cec_hint_title">Turn the TV on with a show?</string>
+    <string name="cec_hint_message">When a show comes, this box wakes up, but the TV stays off or on another input: HDMI-CEC is off here.\n\nTurn on HDMI-CEC in Settings, under Inputs or Display &amp; Sound (it may be called “HDMI control” or “Consumer Electronic Control”), and on the TV too (Anynet+, Bravia Sync, SimpLink, EasyLink…). Then a show turns the TV on and switches it to this box.</string>
     <string name="setting_sleep">Turn off from a computer</string>
     <string name="setting_sleep_set_up">Set up</string>
     <string name="setting_sleep_on">On</string>

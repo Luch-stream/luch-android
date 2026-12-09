@@ -221,7 +221,7 @@ public class StatusActivity extends Activity {
         backFromAllow();
         render();
         stir();
-        if (!SleepService.returnedTooSoon(this)) askSleepOnce();
+        if (SleepService.returnedTooSoon(this) || !askSleepOnce()) hintCecOnce();
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
         // Back from Android's page for "display over other apps" still without it: the adb way.
         ScreenOpener.afterAsking(this);
@@ -255,15 +255,39 @@ public class StatusActivity extends Activity {
      * On a TV, once: offer to turn on the accessibility service that lets a computer put the TV to sleep, saying
      * what it is for before Android's own warning does.
      */
-    private void askSleepOnce() {
-        if (!tvMode || !SleepService.supported() || SleepService.enabled(this)) return;
+    private boolean askSleepOnce() {
+        if (!tvMode || !SleepService.supported() || SleepService.enabled(this)) return false;
         android.content.SharedPreferences prefs = getSharedPreferences("luch", MODE_PRIVATE);
-        if (prefs.getBoolean("sleep_asked", false) || getIntent().getBooleanExtra("demo", false)) return;
+        if (prefs.getBoolean("sleep_asked", false) || getIntent().getBooleanExtra("demo", false)) return false;
         prefs.edit().putBoolean("sleep_asked", true).apply();
         new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.sleep_ask_title)
                 .setMessage(R.string.sleep_ask_message)
                 .setPositiveButton(R.string.sleep_ask_open, (d, w) -> SleepService.openSettings(this))
+                .setNegativeButton(R.string.sleep_ask_later, null)
+                .show();
+        return true;
+    }
+
+    /**
+     * On a box on a TV's HDMI input whose HDMI-CEC is off (HdmiCec), once: a show wakes the box but leaves the TV off
+     * or on another input, so say where CEC is turned on. Not where the setting cannot be read (Android 13+).
+     */
+    private void hintCecOnce() {
+        if (!tvMode || getIntent().getBooleanExtra("demo", false)) return;
+        android.content.SharedPreferences prefs = getSharedPreferences("luch", MODE_PRIVATE);
+        if (!HdmiCec.hint(HdmiCec.source(), HdmiCec.enabled(this), prefs.getBoolean(HdmiCec.PREF_HINTED, false))) return;
+        prefs.edit().putBoolean(HdmiCec.PREF_HINTED, true).apply();
+        new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(R.string.cec_hint_title)
+                .setMessage(R.string.cec_hint_message)
+                .setPositiveButton(R.string.sleep_ask_open, (d, w) -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS));
+                    } catch (RuntimeException ignored) {
+                        // no settings app to open: the message said where
+                    }
+                })
                 .setNegativeButton(R.string.sleep_ask_later, null)
                 .show();
     }

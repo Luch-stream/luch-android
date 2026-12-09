@@ -10,7 +10,7 @@ Nobody on the project has such hardware: everything below is checked on emulator
 |---|---|---|---|
 | Android 11 (30) | `KEY_LOW_LATENCY`, `setPreferMinimalPostProcessing`, `Surface.setFrameRate` | not asked for | `decoder_low_latency`, `game_mode`: a few ms more, the TV may process the picture |
 | Android 10 (29) | `WIFI_MODE_FULL_LOW_LATENCY` | `WIFI_MODE_FULL_HIGH_PERF` | `wifi_low_latency` |
-| Android 8.1 (27) | `setTurnScreenOn`, `setShowWhenLocked` | window flags plus a `SCREEN_BRIGHT_WAKE_LOCK \| ACQUIRE_CAUSES_WAKEUP` lock for 3 s at `start` (the flags alone do not wake a sleeping screen there) | none |
+| Android 8.1 (27) | `setTurnScreenOn`, `setShowWhenLocked` | window flags plus a `SCREEN_BRIGHT_WAKE_LOCK \| ACQUIRE_CAUSES_WAKEUP` lock for 3 s at every show's start (`Wake`; the flags alone do not wake a sleeping screen there) | none |
 | Android 8.0 (26) | `startForegroundService`, notification channels, `AudioTrack` performance mode, `canRequestPackageInstalls`, `java.nio.file` | `startService`, `PRIORITY_MIN`, plain track, the system-wide "unknown sources" switch, `Compat.readFile` | none |
 | Android 7.0 (24) | `AudioTrack.setBufferSizeInFrames` | none: the system's minimum buffer stays | **`audio_lag`**: the sound trails the picture by `audio_latency_ms` (46 ms on the emulator, often 100–150 ms on TVs). The sender chooses: no sound, lagging sound, or `"sync":true` (the receiver holds the picture back by that much) |
 | Android 7.0 (24) | `Display.getHdrCapabilities`, `java.util.function`, `ConcurrentHashMap.newKeySet` | HDR left empty, own interface, `Collections.newSetFromMap` | `hdr_info` |

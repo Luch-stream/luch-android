@@ -53,6 +53,8 @@
     <string name="sleep_ask_message">Комп’ютер із Luch може перевести цей телевізор у режим сну, коли ви закінчите, і ввімкнути його знову. Для переведення в сон Android просить один раз увімкнути Luch у розділі «Спеціальні можливості» («Доступність»).\n\nLuch використовує цей доступ лише для того, щоб переводити телевізор у режим сну: він не читає ні екран, ні те, що ви вводите.</string>
     <string name="sleep_ask_open">Відкрити налаштування</string>
     <string name="sleep_ask_later">Не зараз</string>
+    <string name="cec_hint_title">Вмикати телевізор разом із показом?</string>
+    <string name="cec_hint_message">Коли надходить показ, ця приставка прокидається, але телевізор лишається вимкненим або на іншому вході: тут вимкнено HDMI-CEC.\n\nУвімкніть HDMI-CEC у налаштуваннях, у розділі «Входи» або «Екран і звук» (він може називатися «Керування через HDMI» або «Consumer Electronic Control»), і на телевізорі теж (Anynet+, Bravia Sync, SimpLink, EasyLink…). Тоді показ вмикатиме телевізор і перемикатиме його на цю приставку.</string>
     <string name="setting_sleep">Вимкнення з комп’ютера</string>
     <string name="setting_sleep_set_up">Налаштувати</string>
     <string name="setting_sleep_on">Увімкнено</string>

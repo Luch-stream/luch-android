@@ -55,6 +55,8 @@
 Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo né ciò che digiti.</string>
     <string name="sleep_ask_open">Apri le impostazioni</string>
     <string name="sleep_ask_later">Non ora</string>
+    <string name="cec_hint_title">Accendere la TV con una proiezione?</string>
+    <string name="cec_hint_message">Quando arriva una proiezione questo box si sveglia, ma la TV resta spenta o su un altro ingresso: qui HDMI-CEC è disattivato.\n\nAttiva HDMI-CEC nelle Impostazioni, sotto Ingressi o Display e audio (può chiamarsi “Controllo HDMI” o “Consumer Electronic Control”), e anche sulla TV (Anynet+, Bravia Sync, SimpLink, EasyLink…). Così una proiezione accende la TV e la porta su questo box.</string>
     <string name="setting_sleep">Spegni da un computer</string>
     <string name="setting_sleep_set_up">Configura</string>
     <string name="setting_sleep_on">Attivo</string>

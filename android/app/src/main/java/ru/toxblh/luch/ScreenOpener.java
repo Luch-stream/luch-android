@@ -279,6 +279,7 @@ final class ScreenOpener {
     private static void begin(Cast cast) {
         Cast old = SLOTS.put(cast.isApp, cast);
         if (old != null) old.plan.cancel();
+        Wake.screen(cast.context);   // a show comes over the TV's sleep and screensaver, and brings the TV with a box
         launch(cast.context, cast.intent, plateText(cast.context, cast.what, cast.who), true);
         MAIN.postDelayed(cast, TICK_MS);
     }

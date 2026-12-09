@@ -336,7 +336,9 @@ picture stops for a moment and goes on in H.264.
 
 The receiver ends a session itself with `reason` `back` (Back on the remote) or `screen_closed` (Home, another app
 on top, or the screen staying off; on Android 8+ the session first goes on without the screen, muted, and ends with
-`away_timeout` after 15 minutes if the screen does not come back). A TV whose screen is asleep is woken by `start`; the picture may be stopped for a
+`away_timeout` after 15 minutes if the screen does not come back). A TV whose screen is asleep is woken by `start` (and by every other show: `media`, `photo`, `doc`, `open_app`;
+not by a turn within one). A box on a TV's HDMI input then turns the TV on and switches it to its input by itself
+(HDMI-CEC One Touch Play, when CEC is on in the box and the TV); a receiver cannot send CEC. The picture may be stopped for a
 moment while the TV wakes up, so a stopped screen gets a second to come back before the session counts as closed,
 and the receiver asks for a `keyframe` for the new surface. If the system will not open the screen at all (for 5 s
 after Home on older Android, or without the "display over other apps" permission), the receiver asks again each
