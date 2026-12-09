@@ -259,7 +259,7 @@ public class PhotoActivity extends Activity {
         PhotoSession s = PhotoSession.current;
         if (s == null || isFinishing()) return;
         if ("photo_index".equals(msg.optString("t"))) {
-            int to = msg.optInt("index", -1);
+            int to = s.index + (msg.optInt("index", n.index) - n.index);   // one turn from the photo up now
             if (to >= 0 && to < s.items.size()) show(to);
         } else if ("stop".equals(msg.optString("t"))) {
             s.control.send(PhotoSession.stop("back"));

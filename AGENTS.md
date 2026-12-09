@@ -42,8 +42,10 @@ sides together.
     time. `ShowNow` (plain Java, JVM test) says what each show looks like (title, the small line, art, state,
     position, actions) and turns each command into the message the remote's would be: `media_cmd` (seek, skip ±10 s),
     episodes' `media_go`, `photo_index`, `doc_page`; a mirror or sound only sends `media_key` to the sender's player
-    (4d: pause pauses that player, never the stream; no absolute seek there, so no seek bar); stop ends any show as
-    Back does. `ShowSessionTest` drives them through a MediaController and `cmd media_session dispatch`.
+    (4d: pause pauses that player, never the stream; no absolute seek there, so no seek bar; stop is its stop too,
+    as the remote's stop key there, Back ends the mirror); stop ends a video, photos or a document as Back does
+    (without Back's second press: the remote's stop key there reaches the session). Play/pause is a toggle
+    (`onMediaButtonEvent`). `ShowSessionTest` drives them through a MediaController and `cmd media_session dispatch`.
   - `DeviceState`: battery, cable, heat for `hw.device` and `stats`; its `Tell` says when `{"t":"device"}` goes to the
     connected senders (PROTOCOL.md 4e; the schema of that message is `protocol/schema/device.json`).
   - What cast media plays here (PROTOCOL.md 5, `hw.play`): `PlayCaps` (per codec the largest size at each rate,
@@ -92,7 +94,9 @@ sides together.
     HTTP with Range, to that receiver only), `CastService` (the show, its notification: photos and pages turned,
     pause, stop; a `MediaStyle` notification with a media session, so the lock screen and the system's media
     controls show it too: `CastNow`, JVM-tested, builds the same `ShowNow` as the TV's session; its `VolumeProvider` is
-    the TV's volume once the TV told a level, so the phone's volume keys turn the TV's: `volume` to a receiver, and
+    the TV's volume once the TV told a level (the last asked only, on a thread of its own), so the phone's volume keys
+    turn the TV's; Android 13+ draws the buttons from the session, so "Stop sending" is its custom action, and a
+    locked screen that hides private content gets a public version without the file's name: `volume` to a receiver, and
     through `OtherLink` Cast's `SET_VOLUME` and DLNA's `SetVolume`/`SetMute`, AirPlay answers `no_volume`).
     `Sender.chooseCodec` picks the codec (AV1 only with a hardware encoder), `Sender.chooseSound` the
     sound's format (`AudioFeed`: Opus, or raw PCM in 5 ms frames). `Link`, `SharePlan`, `ShareServer`,

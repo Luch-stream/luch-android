@@ -141,7 +141,7 @@ public class ShowSessionTest {
         waitFor(state(c, PlaybackState.STATE_PAUSED), 3_000, "paused in the session");
 
         // a media key the system routes to the session in front (as from a remote while another app is up)
-        shell("cmd media_session dispatch play");
+        shell("cmd media_session dispatch play-pause");   // a toggle (onMediaButtonEvent)
         until(m -> "media_state".equals(m.optString("t")) && "playing".equals(m.optString("state")), 5_000,
                 "playing again by the dispatched key");
 

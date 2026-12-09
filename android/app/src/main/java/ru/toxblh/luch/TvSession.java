@@ -103,6 +103,23 @@ final class TvSession {
             public void onStop() {
                 run(ShowNow.Cmd.STOP, 0);
             }
+
+            /**
+             * Play/pause as a toggle: the framework would pick play or pause by the state, and a mirror whose sender
+             * says nothing is always "playing" there, so its player could only be paused.
+             */
+            @Override
+            public boolean onMediaButtonEvent(Intent key) {
+                android.view.KeyEvent e = key.getParcelableExtra(Intent.EXTRA_KEY_EVENT);
+                if (e != null && (e.getKeyCode() == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                        || e.getKeyCode() == android.view.KeyEvent.KEYCODE_HEADSETHOOK)) {
+                    if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                        run(ShowNow.Cmd.TOGGLE, 0);
+                    }
+                    return true;
+                }
+                return super.onMediaButtonEvent(key);
+            }
         }, main);
         last = this;
     }
@@ -117,23 +134,27 @@ final class TvSession {
     /** The show now; from any thread. Nothing changes when the system would show the same. */
     void show(ShowNow n) {
         main.post(() -> {
-            if (released || n == null || n.same(now)) return;
+            if (released || n == null) return;
+            if (front != this) {   // the show that changed last is in front, even when nothing else changed
+                if (front != null && !front.released) front.session.setActive(false);
+                front = this;
+                if (n.same(now)) session.setActive(true);
+            }
+            if (n.same(now)) return;
             boolean newArt = !n.art.equals(artUrl);
+            boolean newText = now == null || !n.title.equals(now.title) || !n.subtitle.equals(now.subtitle)
+                    || n.durMs != now.durMs;
             now = n;
             if (newArt) {
                 artUrl = n.art;
                 art = null;
                 if (!n.art.isEmpty()) loadArt(n.art);
             }
-            metadata();
+            if (newArt || newText) metadata();   // the picture is not sent again with every position
             session.setPlaybackState(new PlaybackState.Builder()
                     .setActions(n.actions)
                     .setState(n.state, n.posMs, n.speed, SystemClock.elapsedRealtime())
                     .build());
-            if (front != this) {
-                if (front != null && !front.released) front.session.setActive(false);
-                front = this;
-            }
             if (!session.isActive()) session.setActive(true);
         });
     }

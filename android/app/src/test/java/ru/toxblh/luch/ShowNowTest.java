@@ -152,7 +152,8 @@ public class ShowNowTest {
         sameJson("{\"t\":\"media_key\",\"key\":\"play_pause\"}", quiet.message(ShowNow.Cmd.TOGGLE, 0));
         sameJson("{\"t\":\"media_key\",\"key\":\"next\"}", quiet.message(ShowNow.Cmd.NEXT, 0));
         sameJson("{\"t\":\"media_key\",\"key\":\"previous\"}", quiet.message(ShowNow.Cmd.PREV, 0));
-        sameJson("{\"t\":\"stop\"}", quiet.message(ShowNow.Cmd.STOP, 0));
+        // stop is the sender's player's, as the remote's stop key there: Back ends the mirror
+        sameJson("{\"t\":\"media_key\",\"key\":\"stop\"}", quiet.message(ShowNow.Cmd.STOP, 0));
         assertNull(quiet.message(ShowNow.Cmd.SEEK, 1000));
 
         ShowNow song = ShowNow.remote(true, j("{\"t\":\"now_playing\",\"title\":\"Song\",\"artist\":\"Band\","

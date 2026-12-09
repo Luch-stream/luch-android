@@ -549,6 +549,10 @@ public class CastService extends Service {
         /** The TV's volume as last heard (welcome, volume lines), -1 before; read and written on the main thread. */
         private int volumeLevel = -1;
         private boolean volumeMuted;
+        /** The volume to send next (only the last asked goes), and the thread that sends it. */
+        private JSONObject volumeWanted;
+        private final java.util.concurrent.ExecutorService volumes = java.util.concurrent.Executors.newSingleThreadExecutor();
+        private static final String STOP_ACTION = "stop";
 
         Session(CastService service, Luch.Receiver to, List<Uri> uris, String text) {
             this.service = service;
@@ -602,6 +606,12 @@ public class CastService extends Service {
                 @Override
                 public void onStop() {
                     command(ShowNow.Cmd.STOP, 0);
+                }
+
+                /** "Stop sending": Android 13+ draws a media notification's buttons from the session, not its actions. */
+                @Override
+                public void onCustomAction(String action, android.os.Bundle extras) {
+                    if (STOP_ACTION.equals(action)) stop();
                 }
             }, main);
         }
@@ -661,15 +671,33 @@ public class CastService extends Service {
             });
         }
 
+        /**
+         * On a thread of its own, the last asked only: a Cast or DLNA TV takes a moment to answer each, a dragged bar
+         * asks many times, and the gallery's turns must not wait behind them.
+         */
         private void sendVolume(JSONObject m) {
             if (m == null) return;
-            later(() -> {
-                try {
-                    if (link != null && !ended) link.send(m);
-                } catch (IOException e) {
-                    Log.i(TAG, "cast volume: " + e);
-                }
-            });
+            synchronized (this) {
+                boolean queued = volumeWanted != null;
+                volumeWanted = m;
+                if (queued) return;
+            }
+            try {
+                volumes.execute(() -> {
+                    JSONObject next;
+                    synchronized (this) {
+                        next = volumeWanted;
+                        volumeWanted = null;
+                    }
+                    try {
+                        if (next != null && link != null && !ended) link.send(next);
+                    } catch (IOException e) {
+                        Log.i(TAG, "cast volume: " + e);
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException over) {
+                // the show has ended
+            }
         }
 
         /** The media session says what is up now (on the main thread). */
@@ -701,6 +729,8 @@ public class CastService extends Service {
             media.setPlaybackState(new android.media.session.PlaybackState.Builder()
                     .setActions(n.actions)
                     .setState(n.state, n.posMs, n.speed, SystemClock.elapsedRealtime())
+                    .addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(STOP_ACTION,
+                            service.getString(R.string.action_stop_send), R.drawable.ic_stop).build())
                     .build());
             if (!media.isActive()) media.setActive(true);
         }
@@ -1163,8 +1193,15 @@ public class CastService extends Service {
             });
         }
 
-        @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
         private Notification notification() {
+            Notification n = notification(false);
+            // On a locked screen that hides private content: the controls and the TV, not the file's name.
+            if (Build.VERSION.SDK_INT >= 21) n.publicVersion = notification(true);
+            return n;
+        }
+
+        @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
+        private Notification notification(boolean hidden) {
             Notification.Builder b;
             if (Build.VERSION.SDK_INT >= 26) {
                 ((NotificationManager) service.getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(
@@ -1176,10 +1213,11 @@ public class CastService extends Service {
             }
             b.setSmallIcon(R.drawable.ic_luch).setOngoing(true).setOnlyAlertOnce(true)
                     .setContentTitle(service.getString(R.string.cast_notification, to.name))
-                    .setVisibility(Notification.VISIBILITY_PUBLIC)   // its controls on the lock screen
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)   // its public version on the lock screen
                     .setCategory(Notification.CATEGORY_TRANSPORT);
             String line = status;
-            if (line == null && plan != null) {
+            if (hidden) line = null;
+            else if (line == null && plan != null) {
                 if (plan.kind == SharePlan.Kind.PHOTOS && count > 1) {
                     line = service.getString(R.string.cast_photo_of, index + 1, count);
                 } else if (plan.kind == SharePlan.Kind.DOC) {
@@ -1209,7 +1247,7 @@ public class CastService extends Service {
                 // title line is the thing, the TV after it.
                 style.setMediaSession(media.getSessionToken());
                 ShowNow n = mediaNow;
-                if (n != null && status == null) b.setContentTitle(n.title).setContentText(n.subtitle);
+                if (n != null && status == null && !hidden) b.setContentTitle(n.title).setContentText(n.subtitle);
             }
             int[] compact = new int[Math.min(3, actions)];
             for (int i = 0; i < compact.length; i++) compact[i] = i;
@@ -1275,6 +1313,7 @@ public class CastService extends Service {
             if (l != null) l.close();
             if (server != null) server.close();
             sends.shutdown();
+            volumes.shutdown();
             main.removeCallbacks(slide);
             main.post(() -> {
                 media.setActive(false);

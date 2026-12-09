@@ -376,7 +376,7 @@ public class DocActivity extends Activity {
         Doc d = current;
         if (d == null || isFinishing()) return;
         if ("doc_page".equals(msg.optString("t"))) {
-            show(msg.optInt("page", shown));
+            show(shown + (msg.optInt("page", n.index) - n.index));   // one turn from the page up now
         } else if ("stop".equals(msg.optString("t"))) {
             d.control.send(PhotoSession.stop("back"));
             current = null;

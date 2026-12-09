@@ -21,7 +21,9 @@ import org.json.JSONObject;
  *       previous, seek_forward, seek_back), as the remote's media keys during a session. There is no absolute seek
  *       in 4d, so the system's seek bar is not offered; pause is the sender's player pausing, never the stream: the
  *       picture and the sound of the screen go on (a mirror shows the whole screen, not one player);</li>
- *   <li>stop, for every kind: the show ends, as Back on the remote ends it ({@code stop} to the sender).</li>
+ *   <li>stop: a video, photos or a document end, as Back ends them ({@code stop} to the sender); a mirror or sound
+ *       only sends {@code media_key} stop, as the remote's stop key there does: the sender's player stops, the
+ *       session goes on (Back ends it).</li>
  * </ul>
  * A still (a photo, a page, a mirror the sender says nothing about) counts as playing at speed 0: shown, not moving.
  */
@@ -187,7 +189,8 @@ final class ShowNow {
     JSONObject message(Cmd cmd, long posMs) {
         if (!takes(cmd)) return null;
         try {
-            if (cmd == Cmd.STOP) return new JSONObject().put("t", "stop");
+            boolean sendersPlayer = kind == Kind.MIRROR || kind == Kind.SOUND;
+            if (cmd == Cmd.STOP && !sendersPlayer) return new JSONObject().put("t", "stop");
             switch (kind) {
                 case MEDIA:
                     switch (cmd) {
@@ -218,6 +221,7 @@ final class ShowNow {
                         case PREV: key = "previous"; break;
                         case FORWARD: key = "seek_forward"; break;
                         case BACK: key = "seek_back"; break;
+                        case STOP: key = "stop"; break;
                         default: return null;
                     }
                     return new JSONObject().put("t", "media_key").put("key", key);
