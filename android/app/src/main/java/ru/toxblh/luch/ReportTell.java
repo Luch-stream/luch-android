@@ -75,7 +75,7 @@ final class ReportTell {
         List<Gate.Sender> paired = ControlServer.gate(app).paired();
         List<String> ids = ScreenAsk.ids(paired);
         for (Luch.Peer p : Luch.nearby()) {
-            if (ScreenAsk.can(p, ids) != ScreenAsk.Can.ASK) continue;
+            if (p.askPort <= 0 || !ids.contains(p.id)) continue;   // paired, with an ask port (for the screen or not)
             new Thread(() -> {
                 try {
                     Identity me = Identity.load(app, Identity.ALIAS);
