@@ -276,7 +276,10 @@ public class StatusActivity extends Activity {
     private void hintCecOnce() {
         if (!tvMode || getIntent().getBooleanExtra("demo", false)) return;
         android.content.SharedPreferences prefs = getSharedPreferences("luch", MODE_PRIVATE);
-        if (!HdmiCec.hint(HdmiCec.source(), HdmiCec.enabled(this), prefs.getBoolean(HdmiCec.PREF_HINTED, false))) return;
+        // Cheapest first: the properties are read by a process of their own, only where CEC is known off.
+        if (prefs.getBoolean(HdmiCec.PREF_HINTED, false)) return;
+        Boolean on = HdmiCec.enabled(this);
+        if (!Boolean.FALSE.equals(on) || !HdmiCec.hint(HdmiCec.source(), on, false)) return;
         prefs.edit().putBoolean(HdmiCec.PREF_HINTED, true).apply();
         new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.cec_hint_title)

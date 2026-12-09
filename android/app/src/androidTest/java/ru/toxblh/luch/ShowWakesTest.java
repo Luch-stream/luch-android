@@ -7,6 +7,7 @@ import static org.junit.Assume.assumeTrue;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.graphics.pdf.PdfDocument;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 
@@ -29,7 +30,8 @@ import java.util.regex.Pattern;
 /**
  * Every show wakes the TV (Wake): from sleep and from its screensaver, as mirroring always did. On a box on a TV's HDMI
  * input that wake-up is what makes the box turn the TV on and switch to it (HdmiCec). Presses the sleep key: an
- * emulator only, never a TV on Wi-Fi.
+ * emulator only, never a TV on Wi-Fi. The screensaver case needs {@code adb root} ("cmd dreams" is root's) and is
+ * skipped without it.
  */
 @RunWith(AndroidJUnit4.class)
 public class ShowWakesTest {
@@ -47,6 +49,7 @@ public class ShowWakesTest {
         shell("wm dismiss-keyguard");
         LuchService.start(context);
         http = new TestHttp(instrumentation.getContext().getAssets());
+        http.put("one.pdf", onePage());
         sender = TestSender.connect(10_000);
         sender.hello("media", "photo");
         shell("input keyevent KEYCODE_HOME");
@@ -73,36 +76,67 @@ public class ShowWakesTest {
                         .put("mime", "video/mp4").put("w", 480).put("h", 270).put("codec", "avc1.4d401e")));
     }
 
+    private static byte[] onePage() throws Exception {
+        PdfDocument pdf = new PdfDocument();
+        pdf.finishPage(pdf.startPage(new PdfDocument.PageInfo.Builder(400, 300, 1).create()));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        pdf.writeTo(out);
+        pdf.close();
+        return out.toByteArray();
+    }
+
+    // A show's own screen turns a dark screen on by itself from Android 8.1 (setTurnScreenOn): each case also checks
+    // that the show asked for the wake-up (Wake.count), which is what ends a dream and what an open_app has alone.
+
     @Test
     public void aPhotoWakesASleepingTv() throws Exception {
         sleep();
+        int was = Wake.count;
         sender.send(photo());
         awake("photo");
+        woke(was);
         until("photo_ready", 10_000);
     }
 
     @Test
     public void aVideoWakesASleepingTv() throws Exception {
         sleep();
+        int was = Wake.count;
         sender.send(media());
         awake("media");
+        woke(was);
         until("media_ready", 10_000);
     }
 
     @Test
     public void aPhotoEndsTheScreensaver() throws Exception {
         dream();
+        int was = Wake.count;
         sender.send(photo());
         awake("photo over a dream");
+        woke(was);
         until("photo_ready", 10_000);
+    }
+
+    @Test
+    public void aDocumentWakesASleepingTv() throws Exception {
+        sleep();
+        int was = Wake.count;
+        sender.send(new JSONObject().put("t", "doc").put("url", http.url("one.pdf")).put("mime", "application/pdf")
+                .put("name", "One").put("page", 0));
+        awake("doc");
+        woke(was);
+        until("doc_ready", 15_000);
     }
 
     @Test
     public void anAppWakesASleepingTv() throws Exception {
         assumeTrue("YouTube installed", Remote.installed(context, Remote.YOUTUBE) != null);
         sleep();
+        int was = Wake.count;
         sender.send(new JSONObject().put("t", "open_app").put("app", "youtube").put("id", "aqz-KE-bpKQ"));
         awake("open_app");
+        woke(was);
         shell("am force-stop " + Remote.installed(context, Remote.YOUTUBE));
     }
 
@@ -113,18 +147,34 @@ public class ShowWakesTest {
                 .put("name", "IMG_2"));
         sender.send(show);
         until("photo_ready", 10_000);
-        SystemClock.sleep(2_000);   // the screen's own turn-on is spent: a sleep before it is undone by it
+        long until = SystemClock.uptimeMillis() + 10_000;
+        while (!ScreenOpener.inFront(PhotoActivity.class) && SystemClock.uptimeMillis() < until) SystemClock.sleep(100);
+        assertTrue("the photo screen in front", ScreenOpener.inFront(PhotoActivity.class));
+        SystemClock.sleep(1_500);   // its own turn-on is spent: a sleep before it is undone by it
         sleep();
+        int was = Wake.count;
         sender.send(new JSONObject().put("t", "photo_index").put("index", 1));
         SystemClock.sleep(3_000);
-        assertEquals("the person put it to sleep", "Asleep", wakefulness());
+        assertEquals("a turn asks for no wake-up", was, Wake.count);
+        assertTrue("the person put it to sleep: " + wakefulness(), asleep(wakefulness()));
     }
 
     // ---- helpers ------------------------------------------------------------------------------------------------
 
+    private void woke(int was) {
+        assertTrue("the show asked for no wake-up", Wake.count > was);
+    }
+
+    /** Asleep, or Dozing on an image with an always-on display. */
+    private static boolean asleep(String state) {
+        return "Asleep".equals(state) || "Dozing".equals(state);
+    }
+
     private void sleep() throws Exception {
         shell("input keyevent KEYCODE_SLEEP");
-        waitFor("Asleep", 5_000, "did not go to sleep");
+        long until = SystemClock.uptimeMillis() + 5_000;
+        while (!asleep(wakefulness()) && SystemClock.uptimeMillis() < until) SystemClock.sleep(100);
+        assertTrue("did not go to sleep: " + wakefulness(), asleep(wakefulness()));
         SystemClock.sleep(1_000);   // the display finishes turning off, as on a TV left alone
     }
 

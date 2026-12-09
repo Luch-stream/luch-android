@@ -167,10 +167,11 @@ sides together.
 - The mirror screen can be stopped and started again by the system (the TV waking up, its lock screen passing):
   `MirrorActivity` gives a stopped screen a second to come back before the session counts as closed, and
   `MirrorSession` makes the decoder again on a new surface.
-- A show's start wakes the TV (`Wake`, from `MirrorSession` and `ScreenOpener.begin`): a wake lock with
+- A show's start wakes the TV (`Wake`, from `MirrorSession` (not a later start on the same connection),
+  `ScreenOpener.begin` and `PairPrompt`'s cards): a wake lock with
   `ACQUIRE_CAUSES_WAKEUP`, since a screen's `setTurnScreenOn` leaves a dream over it on some TVs, does nothing before
-  8.1 and an `open_app` has no screen of ours. On a box on a TV's HDMI input that wake-up is what makes the system send
-  CEC One Touch Play (AOSP from 12, vendors before); an app cannot send CEC (`HDMI_CEC` is signature). `HdmiCec` (JVM
+  8.1 and an `open_app` has no screen of ours. On a box on a TV's HDMI input the wake-up from sleep is what makes the
+  system send CEC One Touch Play (AOSP from 12, vendors before; an awake or dreaming box sends none); an app cannot send CEC (`HDMI_CEC` is signature). `HdmiCec` (JVM
   test) tells a box from a TV by `ro.hdmi.device_type`/`ro.hdmi.cec_device_types` and reads CEC's switch where an app
   can (`hdmi_control_enabled`, up to Android 12L); off: `StatusActivity` says once where to turn it on.
   `ShowWakesTest` presses the sleep key: emulators only.

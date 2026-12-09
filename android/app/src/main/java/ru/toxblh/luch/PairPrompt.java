@@ -79,6 +79,7 @@ final class PairPrompt {
     /** Shows the card; {@code code} null asks "allow?" first. Returns once it is up (any thread). */
     static PairPrompt show(Context context, String name, boolean unencrypted, String code, Answer answer) {
         PairPrompt p = new PairPrompt(context, name, unencrypted, code, answer);
+        Wake.screen(context);   // a card on a dark TV is never answered
         onMain(p::attach);
         current = p;
         Luch.notifyListeners();
@@ -89,6 +90,7 @@ final class PairPrompt {
     static PairPrompt ask(Context context, String name, String question, Answer answer) {
         PairPrompt p = new PairPrompt(context, name, true, null, answer);
         p.question = question;
+        Wake.screen(context);
         onMain(p::attach);
         current = p;
         Luch.notifyListeners();

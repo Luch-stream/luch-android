@@ -88,6 +88,10 @@ public class LuchService extends Service {
         Nearby.start(this);
         // After install or a firmware update there is no measurement yet: take it once things have settled.
         main.postDelayed(() -> Bench.autoRun(this, ControlServer::broadcastBench), 20_000);
+        // Whether a show's wake-up brings the TV along (a box on HDMI with CEC on), for the log; off the main thread.
+        Thread cec = new Thread(() -> Log.i(TAG, "hdmi: " + HdmiCec.describe(this)), "luch-cec");
+        cec.setDaemon(true);
+        cec.start();
         Updater.schedule(this, main);   // only in the GitHub build
     }
 

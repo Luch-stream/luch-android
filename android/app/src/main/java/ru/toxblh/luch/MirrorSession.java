@@ -389,10 +389,13 @@ final class MirrorSession {
             throw new IOException("no AES-GCM here", e);
         }
         MirrorSession old = current;
+        // A later start on the same connection is the sender's own (another codec or size), not a new show: a TV the
+        // person put to sleep meanwhile stays asleep.
+        boolean again = old != null && old.control == control;
         if (old != null) {
             // A later start on the same connection: the sender changed its codec or size (PROTOCOL.md 4, a later
             // start). The new session has its own decoder; the screen stays up for it.
-            if (old.control == control) Log.i(LuchService.TAG, againLine(started(lastStart), msg));
+            if (again) Log.i(LuchService.TAG, againLine(started(lastStart), msg));
             old.replaced = true;
             old.end(null);
         }
@@ -408,7 +411,7 @@ final class MirrorSession {
         lastStart = msg.toString();
         lastStats = null;
         broadcast(context, true, false);
-        Wake.screen(context);
+        if (!again) Wake.screen(context);
         if (!s.audioOnly) thread(s::videoLoop, "luch-video");
         if (s.audioRate > 0) {
             thread(s::audioReceive, "luch-audio-rx");

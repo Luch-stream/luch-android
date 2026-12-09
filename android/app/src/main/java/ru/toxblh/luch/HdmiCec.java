@@ -10,10 +10,11 @@ import android.provider.Settings;
  * its HDMI-CEC is on, so that a show turns the TV on and switches it to the box, as a Chromecast does.
  *
  * <p>An app cannot send CEC itself: HdmiControlManager and its One Touch Play need HDMI_CEC, a signature permission.
- * The box sends it on its own as it wakes: from Android 12 AOSP's playback device answers the screen coming on with
- * One Touch Play (Image View On and Active Source) when CEC is on (Android 14: unless its power control is "none");
- * before 12 that is the vendor's (Shield, Mi Box and Fire TV do). So a show only has to wake the device
- * ({@link Wake}), and this says when to tell the person their box will not bring the TV with it.
+ * The box sends it on its own as it wakes from sleep: from Android 12 AOSP's playback device answers the screen coming
+ * on from standby with One Touch Play (Image View On and Active Source) when CEC is on (Android 14: unless its power
+ * control is "none"); before 12 AOSP sends none and it is up to the vendor (boxes are said to, not checked here). A box
+ * that is awake or only dreaming sends nothing. So a show only has to wake the device ({@link Wake}), and this says
+ * when to tell the person their box will not bring the TV with it.
  *
  * <p>The setting is readable only where it is Settings.Global's {@code hdmi_control_enabled}: up to Android 12L. From
  * 13 the system keeps CEC's settings in its own files, and the state is unknown. The logic is plain Java, for JVM tests.
@@ -30,8 +31,8 @@ final class HdmiCec {
     static final String PREF_HINTED = "cec_hinted";
 
     /**
-     * A playback device and not a TV, from {@code ro.hdmi.device_type} (Android 9-11: logical types as numbers, 0 a
-     * TV, 4 playback) or {@code ro.hdmi.cec_device_types} (12+: by name). A TV with Android inside may list playback
+     * A playback device and not a TV, from {@code ro.hdmi.device_type} (logical types as numbers, 0 a TV, 4 playback;
+     * still read by 12+ where the next is unset) or {@code ro.hdmi.cec_device_types} (12+: by name). A TV with Android inside may list playback
      * too: it is still the screen itself.
      */
     static boolean source(String deviceType, String cecDeviceTypes) {
@@ -75,7 +76,7 @@ final class HdmiCec {
 
     // ---- this device ----
 
-    private static Boolean source;
+    private static volatile Boolean source;
 
     /** Whether this device is a box on a TV's HDMI input (read once: the properties are fixed). */
     static boolean source() {
@@ -95,9 +96,9 @@ final class HdmiCec {
         }
     }
 
-    /** "box, CEC on|off|unknown" or "no HDMI output", for the log. */
+    /** "box on HDMI, CEC on|off|unknown" or "not a box on HDMI", for the log (reads the properties: not on the main thread). */
     static String describe(Context c) {
-        if (!source()) return "no HDMI output";
+        if (!source()) return "not a box on HDMI";
         Boolean on = enabled(c);
         return "box on HDMI, CEC " + (on == null ? "unknown" : on ? "on" : "off");
     }
