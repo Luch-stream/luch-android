@@ -166,6 +166,9 @@ sides together.
   (`BuildConfig.SELF_UPDATE`; the install permissions are only in `src/github`). See [docs/updates.md](docs/updates.md).
 - `cd android && ./gradlew assembleFdroidRelease`: unsigned, as F-Droid builds it; `assembleGithubRelease
   -PluchDebugSign` signs with the debug key.
+- `tools/check_16kb.sh <apk>...`: every native library of every ABI loads with 16 KB pages (LOAD segments aligned to
+  16 KB, zipalign -P 16); both CIs run it on the release APKs. libluchaudio links with `-z max-page-size=16384`; a new
+  native dependency must be aligned too (CameraX 1.4+, the jellyfin FFmpeg decoder are).
 - `cd android && ./gradlew assembleGithubDevRelease -PluchDev`: the release as it ships (R8, not debuggable) but as
   `ru.toxblh.luch.dev`, signed with the debug key, so `adb install -r` puts it over the `-PluchDev` debug build
   (`app/build/outputs/apk/github/devRelease/`). Measure latency and CPU with it: on a slow TV the debuggable build

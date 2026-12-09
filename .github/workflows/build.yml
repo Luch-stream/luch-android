@@ -77,6 +77,11 @@ jobs:
           ./gradlew --no-daemon assembleFdroidRelease
           ./gradlew --no-daemon -PluchReportDsn="$REPORT_DSN" assembleGithubRelease
 
+      # Every native library loads on a device with 16 KB pages (Android 15+, required by Play): LOAD segments and
+      # the APK's zip alignment (tools/check_16kb.sh).
+      - name: 16 KB pages
+        run: ../tools/check_16kb.sh app/build/outputs/apk/*/release/*.apk
+
       - name: Name the APKs
         run: |
           mkdir -p ../dist

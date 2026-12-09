@@ -10,3 +10,6 @@ include(opus.cmake)
 add_library(luchaudio SHARED luchaudio.c luchopus.c)
 target_compile_options(luchaudio PRIVATE -Wall -Werror -O2)
 target_link_libraries(luchaudio opus dl log)
+# LOAD segments aligned to 16 KB, so that the library loads on a device with 16 KB pages (Android 15+), on every ABI;
+# build.gradle also sets ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES (NDK r27). tools/check_16kb.sh checks the APK.
+target_link_options(luchaudio PRIVATE -Wl,-z,max-page-size=16384)
