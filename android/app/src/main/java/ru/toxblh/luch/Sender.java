@@ -639,8 +639,10 @@ final class Sender {
 
         private void finish(String why) {
             Log.i(TAG, "sender ended: " + why);
+            ShowMove m = move;
             try {
-                send(new JSONObject().put("t", "stop"));
+                // a TV that refused a move's start never took it: a stop would end what it shows for someone else (4p)
+                if (m == null || m.requestTaken()) send(new JSONObject().put("t", "stop"));
                 send(new JSONObject().put("t", "bye"));
             } catch (JSONException | IOException ignored) {
             }
@@ -806,7 +808,9 @@ final class Sender {
             JSONObject ready = link.request(start, "ready", pairUi());
             VirtualDisplay taken = null;
             if (movedFrom != null) {
-                // the new TV accepted the start: the old session ends and its capture comes here (4p)
+                // the new TV accepted the start: from here it is told to stop if the move fails; the old session ends
+                // and its capture comes here (4p)
+                move.ready();
                 Session old = movedFrom;
                 taken = old.handOver(this);
                 move.oldGone();
@@ -815,7 +819,6 @@ final class Sender {
                 synchronized (Sender.class) {
                     if (current == old) current = this;
                 }
-                move.ready();
                 main.postDelayed(() -> {
                     ShowMove m = move;
                     if (m != null && !m.over()) {

@@ -149,11 +149,53 @@ public class ShowMoveTest {
         l.close();
     }
 
+    /**
+     * The new TV refused the request itself, before it took it: it is not told to stop (the stop would end whatever it
+     * shows for someone else), the words are said and the old show stays (4p).
+     */
     @Test
-    public void aRefusalStopsTheNewOneAndLeavesTheOld() throws Exception {
+    public void aRefusedRequestLeavesBothTvsAsTheyWere() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        List<JSONObject> after = Collections.synchronizedList(new ArrayList<>());
+        Link l = tv((in, out) -> {
+            read(in);
+            send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
+                    .put("detail", "this TV cannot decode VP9 2160p.").put("why", "cannot_decode"));
+            String line;
+            while ((line = in.readLine()) != null) after.add(new JSONObject(line));
+        }, failed);
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        assertNull(move.media(l, video(), Handover.plan(oldState(), "luch", 0), null, UI));
+        assertFalse(move.taken());
+        assertTrue(move.over());
+        assertEquals(Collections.singletonList(
+                "say:Could not move to Bedroom TV: this TV cannot decode VP9 2160p. Still on Living room."), did.did);
+        l.close();
+        Thread.sleep(200);
+        // the connection's own goodbye only: no stop
+        for (JSONObject m : after) assertFalse("a stop after the refusal: " + after, "stop".equals(m.optString("t")));
+    }
+
+    @Test
+    public void aRequestThatNeverReachedTheTvStopsNothing() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Link l = tv((in, out) -> read(in), failed);   // the TV goes before it answers
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        assertNull(move.media(l, video(), Handover.plan(oldState(), "luch", 0), null, UI));
+        assertFalse(move.taken());
+        assertEquals(Collections.singletonList(
+                "say:Could not move to Bedroom TV: it did not start. Still on Living room."), did.did);
+        l.close();
+    }
+
+    @Test
+    public void aRefusalAfterTheTvTookTheRequestStopsTheNewOne() throws Exception {
         AtomicReference<Throwable> failed = new AtomicReference<>();
         Link l = tv((in, out) -> {
             read(in);
+            send(out, new JSONObject().put("t", "media_ready"));
             send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
                     .put("detail", "this TV cannot decode VP9 2160p.").put("why", "cannot_decode"));
             Thread.sleep(200);
@@ -165,6 +207,32 @@ public class ShowMoveTest {
         assertEquals(java.util.Arrays.asList("stop_new",
                 "say:Could not move to Bedroom TV: this TV cannot decode VP9 2160p. Still on Living room."), did.did);
         l.close();
+    }
+
+    /** As the mirror runs it (Sender): the new TV is told to stop only once {@link ShowMove#ready} ran. */
+    @Test
+    public void stopNewOnlyOnceTheRequestWasTaken() {
+        Did refused = new Did();
+        ShowMove before = new ShowMove("Living room", "Bedroom TV", refused);
+        assertFalse(before.requestTaken());
+        before.failed("busy");
+        before.timeout();
+        assertFalse(before.taken());
+        assertEquals(Collections.singletonList("say:Could not move to Bedroom TV: busy. Still on Living room."),
+                refused.did);
+        Did late = new Did();
+        ShowMove after = new ShowMove("Living room", "Bedroom TV", late);
+        after.ready();
+        assertTrue(after.requestTaken());
+        after.failed("busy");
+        assertFalse(after.taken());
+        assertEquals(java.util.Arrays.asList("stop_new", "say:Could not move to Bedroom TV: busy. Still on Living room."),
+                late.did);
+        Did timedOut = new Did();
+        ShowMove slow = new ShowMove("Living room", "Bedroom TV", timedOut);
+        slow.ready();
+        slow.timeout();
+        assertEquals("stop_new", timedOut.did.get(0));
     }
 
     @Test
@@ -227,6 +295,7 @@ public class ShowMoveTest {
         assertEquals(Collections.singletonList("say:Moved to Bedroom TV"), did.did);
         Did did2 = new Did();
         ShowMove failing = new ShowMove("Living room", "Bedroom TV", did2);
+        failing.ready();
         failing.oldGone();
         failing.failed(null);
         failing.timeout();   // once over, nothing more
