@@ -21,12 +21,15 @@ import java.util.Map;
 final class Dlna {
     static final String AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:";
     static final String RENDERING = "urn:schemas-upnp-org:service:RenderingControl:";
+    static final String CONNECTION_MANAGER = "urn:schemas-upnp-org:service:ConnectionManager:";
     static final String RENDERER = "urn:schemas-upnp-org:device:MediaRenderer:1";
     static final String SSDP_HOST = "239.255.255.250";
     static final int SSDP_PORT = 1900;
     /** DLNA's flags for a file served whole or by ranges (seekable by bytes, streaming), and for a photo. */
     static final String DLNA_STREAM = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000";
     static final String DLNA_PHOTO = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00900000000000000000000000000000";
+    /** A converted playlist (PROTOCOL.md 4b): made by the phone, no byte seeks. */
+    static final String DLNA_PLAYLIST = "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
     private static final int MAX_DESCRIPTION = 256 * 1024;
 
     private Dlna() {
@@ -127,7 +130,7 @@ final class Dlna {
         String mime = item.mime.isEmpty() ? (item.photo ? "image/jpeg" : "video/mp4") : item.mime;
         String cls = item.photo ? "object.item.imageItem.photo"
                 : mime.startsWith("audio/") ? "object.item.audioItem.musicTrack" : "object.item.videoItem";
-        String features = item.photo ? DLNA_PHOTO : DLNA_STREAM;
+        String features = item.photo ? DLNA_PHOTO : item.playlist ? DLNA_PLAYLIST : DLNA_STREAM;
         return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
                 + "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">"
                 + "<item id=\"luch\" parentID=\"0\" restricted=\"1\"><dc:title>" + TvXml.escape(item.title.isEmpty() ? "Luch" : item.title)
@@ -151,6 +154,23 @@ final class Dlna {
     static String hms(double s) {
         long t = Math.max(0, Math.round(s));
         return String.format(Locale.ROOT, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60);
+    }
+
+    /**
+     * What a renderer says it plays: its ConnectionManager's GetProtocolInfo {@code Sink}, one protocolInfo each
+     * ("http-get:*:video/mp4:DLNA.ORG_PN=..."); empty when it has no ConnectionManager or does not answer.
+     */
+    static java.util.List<String> sink(OtherTv tv, int ms) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (tv.connectionManager == null) return out;
+        try {
+            String a = TvXml.text(call(tv.connectionManager, tv.connectionManagerType, ms, "GetProtocolInfo"), "Sink");
+            if (a == null) return out;
+            for (String p : TvXml.unescape(a).split(",")) if (!p.trim().isEmpty()) out.add(p.trim());
+        } catch (IOException e) {
+            // none said: taken as listing nothing
+        }
+        return out;
     }
 
     /** A renderer's GetVolume and GetMute answers ({@code CurrentVolume}, {@code CurrentMute}), both within {@code ms}. */

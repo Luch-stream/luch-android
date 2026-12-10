@@ -84,6 +84,11 @@ final class ShowMove {
         if (readyAt < 0) readyAt = clock();
     }
 
+    /** The media sent again converted (4b): its 30 s count from now. */
+    synchronized void sentAgain() {
+        readyAt = clock();
+    }
+
     /** Whether the new TV took the request ({@link #ready}): only then is it told to stop when the move fails. */
     synchronized boolean requestTaken() {
         return readyAt >= 0;
@@ -184,12 +189,36 @@ final class ShowMove {
      * A video's move over {@code link}, a TV that said its welcome: sends {@code media} (its start, rate and paused
      * those of {@code plan}) and waits for it to play. The new TV's last {@code media_state} once it has the show; null
      * when the move failed (the words said; the new TV told to stop once it had taken the request). Whatever else the TV said goes to {@code heard}.
-     * The phone converts nothing (4b): a {@code cannot_decode} is a refusal like any other. Tracks the new TV lists
-     * only after it plays are asked by the show's own reading of its states ({@link #state}, once).
+     * A {@code cannot_decode} is not yet a refusal (4b): {@code retry} sends it once more converted, and only that
+     * one's failure ends the move. Tracks the new TV lists only after it plays are asked by the show's own reading of
+     * its states ({@link #state}, once).
      */
     JSONObject media(TvLink link, JSONObject media, Handover.Plan plan, Heard heard, Link.Ui ui) {
+        return media(link, media, plan, heard, ui, null);
+    }
+
+    /** The same media converted after the new TV's {@code cannot_decode} (4b); null when it cannot be. */
+    interface Retry {
+        /** {@code sent} converted to fit {@code codec}, from {@code pos} s (below 0: its own start). */
+        JSONObject converted(JSONObject sent, String codec, double pos);
+    }
+
+    JSONObject media(TvLink link, JSONObject media, Handover.Plan plan, Heard heard, Link.Ui ui, Retry retry) {
+        JSONObject sent = media;
+        boolean retried = false;
         try {
-            link.request(media, "media_ready", ui);
+            while (true) {
+                try {
+                    link.request(sent, "media_ready", ui);
+                    break;
+                } catch (Link.Failure f) {
+                    String codec = f.cannotDecode();
+                    JSONObject again = codec != null && retry != null && !retried ? retry.converted(sent, codec, -1) : null;
+                    if (again == null) throw f;
+                    retried = true;
+                    sent = again;
+                }
+            }
         } catch (Link.Failure f) {
             failed(f.detail);
             return null;
@@ -221,6 +250,22 @@ final class ShowMove {
             }
             String t = m.optString("t");
             if ("media_state".equals(t)) {
+                if (!retried && retry != null && "error".equals(m.optString("state"))
+                        && "cannot_decode".equals(m.optString("why"))) {
+                    double at = m.optDouble("pos", -1);
+                    JSONObject again = retry.converted(sent, Convert.failedCodec(m), at > 0 ? at : -1);
+                    if (again != null) {
+                        retried = true;
+                        sent = again;
+                        try {
+                            link.send(again);
+                            sentAgain();
+                        } catch (IOException e) {
+                            failed(null);
+                        }
+                        continue;
+                    }
+                }
                 if (heard != null) heard.heard(m);
                 try {
                     for (JSONObject c : state(m, plan)) link.send(c);

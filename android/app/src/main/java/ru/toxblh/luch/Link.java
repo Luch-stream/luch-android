@@ -88,10 +88,27 @@ final class Link implements TvLink {
         /** The receiver's own words, null when it said none. */
         final String detail;
 
+        /** The receiver's error as it came (its {@code why} and {@code format}: a TV that cannot decode, 4b); may be null. */
+        final JSONObject said;
+
         Failure(String code, String detail) {
+            this(code, detail, null);
+        }
+
+        Failure(JSONObject m) {
+            this(m.optString("code"), m.optString("detail"), m);
+        }
+
+        private Failure(String code, String detail, JSONObject said) {
             super(detail == null || detail.isEmpty() ? code : code + ": " + detail);
             this.code = code;
             this.detail = detail == null || detail.isEmpty() ? null : detail;
+            this.said = said;
+        }
+
+        /** The codec the TV said it cannot decode ({@code "why":"cannot_decode"}), else null. */
+        String cannotDecode() {
+            return said != null && "cannot_decode".equals(said.optString("why")) ? Convert.failedCodec(said) : null;
         }
     }
 
@@ -267,7 +284,7 @@ final class Link implements TvLink {
                     again = System.currentTimeMillis() + 1000;
                     continue;
                 }
-                throw new Failure(m.optString("code"), m.optString("detail"));
+                throw new Failure(m);
             }
             others.add(m);
         }

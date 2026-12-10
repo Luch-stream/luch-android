@@ -33,13 +33,27 @@ final class ShareServer implements Closeable {
         InputStream open(long from) throws IOException;
     }
 
+    /**
+     * Files made as they are asked for, under one link: a conversion's playlists and pieces (PROTOCOL.md 4b) at
+     * {@code /<token>/<n>/<path>}.
+     */
+    interface Tree {
+        /** The file at {@code path} ("index.m3u8", "3.m4s", "a1/init.mp4"), made if need be. */
+        byte[] get(String path) throws IOException;
+
+        /** Its Content-Type. */
+        String type(String path);
+    }
+
     private static final class Entry {
         final Source source;
         final String mime;
+        final Tree tree;
 
-        Entry(Source source, String mime) {
+        Entry(Source source, String mime, Tree tree) {
             this.source = source;
             this.mime = mime;
+            this.tree = tree;
         }
     }
 
@@ -67,9 +81,19 @@ final class ShareServer implements Closeable {
 
     /** Offers {@code s}; the link the receiver fetches it at, on this phone's {@code host}. */
     String share(Source s, String mime, String name, String host) {
-        entries.add(new Entry(s, mime));
+        return base(new Entry(s, mime, null), host) + pathName(name);
+    }
+
+    /** Offers the files of {@code t}; the link of their folder (ending in /), on this phone's {@code host}. */
+    String share(Tree t, String host) {
+        return base(new Entry(null, null, t), host);
+    }
+
+    private synchronized String base(Entry e, String host) {
+        entries.add(e);
         int n = entries.size() - 1;
-        return "http://" + (host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host) + ":" + port() + "/" + token + "/" + n + "/" + pathName(name);
+        return "http://" + (host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host) + ":" + port()
+                + "/" + token + "/" + n + "/";
     }
 
     /** The name in a link: what the receiver may show, or guess the type from; nothing that breaks a URL. */
@@ -153,6 +177,7 @@ final class ShareServer implements Closeable {
             }
             boolean head = parts.length > 0 && parts[0].equals("HEAD");
             Entry e = parts.length > 1 && (head || parts[0].equals("GET")) ? find(parts[1]) : null;
+            if (e != null && e.tree != null) e = made(e.tree, parts[1]);
             if (e == null) {
                 out.write(status(404, "Not Found").append("Content-Length: 0\r\n\r\n").toString()
                         .getBytes(StandardCharsets.US_ASCII));
@@ -177,7 +202,8 @@ final class ShareServer implements Closeable {
             if (size >= 0) h.append("Accept-Ranges: bytes\r\nContent-Length: ").append(end - start + 1).append("\r\n");
             // DLNA TVs that ask (as luchd answers them): many will not play, or not seek, a link that does not say
             if (dlnaFeatures) {
-                h.append("contentFeatures.dlna.org: ").append(e.mime.startsWith("image/") ? DLNA_PHOTO : DLNA_STREAM)
+                h.append("contentFeatures.dlna.org: ").append(e.mime.startsWith("image/") ? DLNA_PHOTO
+                                : e.mime.toLowerCase(Locale.ROOT).contains("mpegurl") ? Dlna.DLNA_PLAYLIST : DLNA_STREAM)
                         .append("\r\n");
             }
             if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
@@ -203,6 +229,33 @@ final class ShareServer implements Closeable {
         } catch (IOException e) {
             // the receiver let go (a seek ends the request before): nothing to do
         }
+    }
+
+    /** The file of {@code tree} a request's path names, as an entry of its bytes; null when there is none. */
+    private static Entry made(Tree tree, String path) {
+        String[] p = path.split("\\?", 2)[0].split("/", 4);
+        if (p.length < 4 || p[3].isEmpty() || p[3].contains("..")) return null;
+        byte[] b;
+        try {
+            b = tree.get(p[3]);
+        } catch (IOException ex) {
+            return null;
+        }
+        if (b == null) return null;
+        Source s = new Source() {
+            @Override
+            public long length() {
+                return b.length;
+            }
+
+            @Override
+            public InputStream open(long from) {
+                java.io.ByteArrayInputStream in = new java.io.ByteArrayInputStream(b);
+                in.skip(from);
+                return in;
+            }
+        };
+        return new Entry(s, tree.type(p[3]), null);
     }
 
     /** The entry at {@code /<token>/<n>[/name]}, null for anything else. */
@@ -284,7 +337,12 @@ final class ShareServer implements Closeable {
             case "mp4": case "m4v": case "mov": return "video/mp4";
             case "mkv": return "video/x-matroska";
             case "webm": return "video/webm";
-            case "ts": case "m2ts": return "video/mp2t";
+            case "ts": case "m2ts": case "mts": return "video/mp2t";
+            case "avi": return "video/x-msvideo";
+            case "flv": return "video/x-flv";
+            case "wmv": case "asf": return "video/x-ms-asf";
+            case "mpg": case "mpeg": case "vob": return "video/mpeg";
+            case "ogv": return "video/ogg";
             case "3gp": return "video/3gpp";
             case "m3u8": return "application/vnd.apple.mpegurl";
             case "mpd": return "application/dash+xml";

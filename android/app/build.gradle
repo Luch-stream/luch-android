@@ -180,6 +180,10 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-dash:$media3"
     implementation "androidx.media3:media3-exoplayer-smoothstreaming:$media3"
     implementation "androidx.media3:media3-datasource:$media3"
+    // The phone's conversion of a file the TV cannot play (PROTOCOL.md 4b, ConvertJob): Transformer re-encodes a
+    // picture with the phone's own encoders (MediaCodec), its effects scale it and tone-map HDR into SDR.
+    implementation "androidx.media3:media3-transformer:$media3"
+    implementation "androidx.media3:media3-effect:$media3"
     // FFmpeg's audio decoders (DTS, TrueHD, AC-3/E-AC-3 on TVs without those licences, and the rest), a prebuilt
     // native library: not in the F-Droid build, which takes no prebuilt binaries and plays what the TV decodes.
     // Its libffmpegJNI is already aligned to 16 KB (tools/check_16kb.sh); a newer one needs a newer Media3.

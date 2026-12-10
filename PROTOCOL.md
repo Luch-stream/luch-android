@@ -712,7 +712,7 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   track it plays against `hw.play.audio`. What does not fit it converts on the fly, the cheapest way first: the
   container only (the streams copied), then the sound only (to AAC stereo, or to AC-3 where the TV takes it, the
   picture copied), then the picture too, with the sender's hardware encoder (VA-API or NVENC, VideoToolbox, Media
-  Foundation; H.264 on the processor where none of them opens), in the best codec the TV plays in hardware and no
+  Foundation, MediaCodec; H.264 on the processor where none of them opens), in the best codec the TV plays in hardware and no
   bigger than its screen (`hw.display.output`, else `current`) and the decoder's size at the source's rate. An HDR
   picture (PQ or HLG) stays HDR in 10 bits where the TV's decoder and screen take them and the sender's encoder makes
   that codec in 10 bits; else it goes in 8 bits tone-mapped to SDR BT.709 (linear light from PQ or HLG, the brightest

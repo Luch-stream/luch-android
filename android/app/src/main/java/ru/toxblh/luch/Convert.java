@@ -519,6 +519,24 @@ final class Convert {
         return new Plan(way, video, sound, why);
     }
 
+    /**
+     * The codec a receiver's {@code cannot_decode} names ({@code format.codec}, PROTOCOL.md 4b); "" when it names none
+     * (the picture is re-encoded all the same).
+     */
+    static String failedCodec(JSONObject said) {
+        JSONObject f = said == null ? null : said.optJSONObject("format");
+        return f == null ? "" : f.optString("codec", "");
+    }
+
+    /** The name a DLNA sink gives HLS ({@code application/x-mpegURL}...), as it is; null when it lists none. */
+    static String sinkHls(List<String> sink) {
+        for (String p : sink == null ? Collections.<String>emptyList() : sink) {
+            String[] f = p.split(":", -1);
+            if (f.length >= 3 && f[0].equals("http-get") && sinkMime(f[2]).equals(HLS)) return f[2];
+        }
+        return null;
+    }
+
     // ---- TVs without Luch ----
 
     /** A hardware decoder to {@code w}x{@code h} at 60, in every size class up to it; {@code ten}: 10 bits too. */

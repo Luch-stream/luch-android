@@ -17,6 +17,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 
 public class ShareServerTest {
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
@@ -128,6 +129,39 @@ public class ShareServerTest {
             Answer head = get(srv.port(), "HEAD", path(url), null);
             assertTrue(head.head, head.head.contains("Content-Length: 200000\r\n"));
             assertEquals(0, head.body.length);
+        }
+    }
+
+    @Test
+    public void aConversionsFilesAreMadeAsTheyAreAsked() throws Exception {
+        List<String> asked = new java.util.ArrayList<>();
+        ShareServer.Tree t = new ShareServer.Tree() {
+            @Override
+            public byte[] get(String path) throws IOException {
+                asked.add(path);
+                if (path.equals("index.m3u8")) return "#EXTM3U\n".getBytes(StandardCharsets.US_ASCII);
+                if (path.equals("a1/3.m4s")) return new byte[]{1, 2, 3, 4};
+                throw new IOException("no such file");
+            }
+
+            @Override
+            public String type(String path) {
+                return path.endsWith(".m3u8") ? Convert.HLS : "video/mp4";
+            }
+        };
+        try (ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String base = srv.share(t, "127.0.0.1");
+            assertTrue(base, base.endsWith("/0/"));
+            Answer pl = get(srv.port(), "GET", path(base) + "index.m3u8", null);
+            assertTrue(pl.head, pl.head.contains("Content-Type: application/vnd.apple.mpegurl\r\n"));
+            assertEquals("#EXTM3U\n", new String(pl.body, StandardCharsets.US_ASCII));
+            Answer piece = get(srv.port(), "GET", path(base) + "a1/3.m4s", "bytes=1-2");
+            assertTrue(piece.head, piece.head.startsWith("HTTP/1.1 206 "));
+            assertArrayEquals(new byte[]{2, 3}, piece.body);
+            assertTrue(get(srv.port(), "GET", path(base) + "9.m4s", null).head.startsWith("HTTP/1.1 404 "));
+            assertTrue(get(srv.port(), "GET", path(base) + "../x", null).head.startsWith("HTTP/1.1 404 "));
+            assertTrue(get(srv.port(), "GET", path(base), null).head.startsWith("HTTP/1.1 404 "));
+            assertEquals(java.util.Arrays.asList("index.m3u8", "a1/3.m4s", "9.m4s"), asked);
         }
     }
 
