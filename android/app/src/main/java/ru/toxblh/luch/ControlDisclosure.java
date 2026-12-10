@@ -25,11 +25,7 @@ public class ControlDisclosure extends Activity {
                 .setTitle(R.string.control_disclosure_title)
                 .setMessage(R.string.control_disclosure_text)
                 .setPositiveButton(R.string.control_disclosure_agree, (x, w) -> {
-                    try {
-                        startActivity(ControlService.settings(this));
-                    } catch (RuntimeException none) {
-                        Log.w(LuchService.TAG, "no accessibility settings: " + none);
-                    }
+                    ControlService.openSettings(this);
                     finish();
                 })
                 .setNegativeButton(R.string.control_disclosure_decline, (x, w) -> finish())

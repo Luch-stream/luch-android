@@ -80,14 +80,29 @@ public class ControlService extends AccessibilityService {
         return new ComponentName(c, ControlService.class);
     }
 
-    /** The page where the person turns the service on: its own on Android 11+ phones, else the accessibility list. */
-    static Intent settings(Context c) {
+    /**
+     * Opens the page where the person turns the service on: its own on Android 11+ phones where Settings lets Luch
+     * open it, else the accessibility list. Newer Android may refuse that page to an app with a SecurityException though
+     * it resolves (Android 16 on the emulator does), so it is tried and the list follows, as in SleepService.
+     */
+    static void openSettings(Context c) {
         if (Build.VERSION.SDK_INT >= 30 && !Ui.isTv(c)) {
             Intent i = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
                     .putExtra(Intent.EXTRA_COMPONENT_NAME, component(c).flattenToString());
-            if (i.resolveActivity(c.getPackageManager()) != null) return i;
+            try {
+                if (i.resolveActivity(c.getPackageManager()) != null) {
+                    c.startActivity(i);
+                    return;
+                }
+            } catch (RuntimeException refused) {
+                Log.w(LuchService.TAG, "control: no own settings page: " + refused);
+            }
         }
-        return new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        try {
+            c.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } catch (RuntimeException none) {
+            Log.w(LuchService.TAG, "control: no accessibility settings: " + none);
+        }
     }
 
     /** Carries out tracked events on the main thread; nothing when the service is not running. */
