@@ -177,6 +177,8 @@ final class Dlna {
         private final OtherTv tv;
         private volatile String uri;
         private volatile boolean photo;
+        /** The last show's link was taken (SetAVTransportURI answered). */
+        private volatile boolean linkSet;
         private boolean played;
         private long shownAt;
         private double pos = -1, dur;
@@ -196,6 +198,7 @@ final class Dlna {
 
         @Override
         public void show(OtherLink.Item item) throws IOException {
+            linkSet = false;
             // Some TVs take a new link only when stopped; one already stopped answers 701, which is fine.
             try {
                 av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", item.url, "CurrentURIMetaData", didl(item));
@@ -207,6 +210,7 @@ final class Dlna {
                 }
                 av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", item.url, "CurrentURIMetaData", didl(item));
             }
+            linkSet = true;   // it has the link: a Play that fails leaves it ours to stop
             av("Play", "InstanceID", "0", "Speed", "1");
             synchronized (this) {
                 uri = item.url;
@@ -216,6 +220,11 @@ final class Dlna {
                 pos = -1;
                 dur = 0;
             }
+        }
+
+        @Override
+        public boolean mayHaveTaken() {
+            return linkSet;
         }
 
         @Override

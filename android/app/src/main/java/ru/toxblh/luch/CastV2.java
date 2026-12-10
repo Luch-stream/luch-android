@@ -422,6 +422,10 @@ final class CastV2 implements Closeable {
         private boolean picture;
         /** While a LOAD of ours is on its way: the old media's IDLE (INTERRUPTED) it brings is ours, not news. */
         private boolean loading;
+        /** How long a LOAD may go unanswered; less in tests. */
+        long loadMs = 30_000;
+        /** The last LOAD went unanswered: the device may still be loading it. */
+        private volatile boolean unanswered;
         /** The speed, the media's tracks as the device lists them, and the ones on (activeTrackIds). */
         private double rate = 1;
         private JSONArray mediaTracks;
@@ -467,8 +471,12 @@ final class CastV2 implements Closeable {
                 loading = true;
             }
             JSONObject a;
+            unanswered = false;
             try {
-                a = ch.ask(transport, NS_MEDIA, load(item, session), 30_000);
+                a = ch.ask(transport, NS_MEDIA, load(item, session), loadMs);
+            } catch (java.net.SocketTimeoutException late) {
+                unanswered = true;
+                throw late;
             } finally {
                 synchronized (this) {
                     loading = false;
@@ -490,6 +498,11 @@ final class CastV2 implements Closeable {
                 mediaSession = -1;   // the answer names the new media's session
                 status(a);
             }
+        }
+
+        @Override
+        public boolean mayHaveTaken() {
+            return unanswered;
         }
 
         @Override
