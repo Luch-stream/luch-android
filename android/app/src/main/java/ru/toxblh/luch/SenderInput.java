@@ -69,6 +69,11 @@ final class SenderInput {
         boolean granted() {
             return answered != null && !"no".equals(answered);
         }
+
+        /** Control taken back (the service went off): the next request asks again. */
+        void revoke() {
+            answered = null;
+        }
     }
 
     /** The {@code input} message for a grant: token, what is accepted, the area in dp, sealed when asked. */
@@ -84,12 +89,14 @@ final class SenderInput {
     }
 
     /** One picture's flow: its token, tracker and key. */
-    private static final class Flow {
+    static final class Flow {
         final long token;
         final InputTracker tracker;
         final MediaCrypt seal;
         final InetAddress peer;
         final int port;
+        /** Released (a new picture's flow took over, or the end): what comes after brings nothing. */
+        private boolean dead;
 
         Flow(long token, MediaCrypt seal, InetAddress peer, int port) {
             this.token = token;
@@ -100,14 +107,22 @@ final class SenderInput {
         }
 
         synchronized List<InputTracker.Event> take(byte[] buf, int len, long now) {
-            return tracker.take(buf, len, seal, now);
+            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : tracker.take(buf, len, seal, now);
         }
 
         synchronized List<InputTracker.Event> watchdog(long now) {
-            return tracker.watchdog(now);
+            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : tracker.watchdog(now);
         }
 
+        /** Everything held let go; the flow goes on (control taken back, maybe granted again). */
+        synchronized List<InputTracker.Event> letGo() {
+            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : tracker.releaseAll();
+        }
+
+        /** Everything held let go, once; nothing more from this flow. */
         synchronized List<InputTracker.Event> release() {
+            if (dead) return java.util.Collections.emptyList();
+            dead = true;
             return tracker.releaseAll();
         }
     }
@@ -122,6 +137,8 @@ final class SenderInput {
     /** Sends off the threads that ask (the main thread among them). */
     private final ExecutorService sending = Executors.newSingleThreadExecutor();
     private final Gate gate = new Gate();
+    /** The person's answer to this session's question (one object, so the question can be withdrawn). */
+    private final InputAsk.Reply reply = this::answered;
     private boolean receiverCan, receiverSeals;
     private volatile Flow flow;
     private volatile boolean granted, stopped;
@@ -156,13 +173,38 @@ final class SenderInput {
         }
         Flow old = flow;
         flow = new Flow(token(), seal, peer, port);
+        granted = false;   // the new flow is granted again below (or not at all)
         if (old != null) ControlService.inject(old.release());
         if (reader == null) {
             reader = new Thread(() -> read(udp), "luch-sender-input");
             reader.start();
         }
         if (gate.answered == null && ControlService.on() && always()) gate.answer("always");
-        if (gate.granted() && ControlService.on()) grant(gate.answered);
+        if (gate.granted() && !ControlService.on()) takeBack(false);
+        else if (gate.granted()) grant(gate.answered);
+    }
+
+    /**
+     * The control service went off while control was granted: {@code "grant":"off"} (4i), everything let go, and the
+     * person told why; the next request asks again. {@code release}: the flow's held input is let go too.
+     */
+    private synchronized void takeBack(boolean release) {
+        if (stopped) return;
+        granted = false;
+        gate.revoke();
+        Flow f = flow;
+        if (release && f != null) ControlService.inject(f.letGo());
+        ControlService.endControl();
+        sendRaw(offMessage());
+        tellCannot(InputWords.Reason.SERVICE_OFF);
+    }
+
+    static JSONObject offMessage() {
+        try {
+            return new JSONObject().put("t", "input").put("grant", "off");
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static long token() {
@@ -182,14 +224,14 @@ final class SenderInput {
             else grant(now);
             return true;
         }
-        if (gate.ask()) InputAsk.ask(context, to.name, this::answered);
+        if (gate.ask()) InputAsk.ask(context, to.name, reply);
         return true;
     }
 
     private synchronized void answered(String a) {
+        if (stopped) return;   // the session ended meanwhile: nothing kept, nothing sent
         gate.answer(a);
         if ("always".equals(a)) prefs().edit().putBoolean(to.id, true).apply();
-        if (stopped) return;
         if (gate.granted() && ControlService.on() && flow != null) grant(a);
         else send("no", 0, false);
     }
@@ -197,19 +239,33 @@ final class SenderInput {
     private void grant(String a) {
         Flow f = flow;
         granted = true;
+        cancelCannot();
         send(a, f.token, f.seal != null);
         Log.i(LuchService.TAG, "input: " + a + " to " + to.name + (f.seal != null ? ", sealed" : ""));
     }
 
     private void send(String grant, long token, boolean sealed) {
-        int[] area = area();
-        sending.execute(() -> {
-            try {
-                out.send(message(grant, token, area, sealed));
-            } catch (JSONException | IOException e) {
-                Log.i(LuchService.TAG, "input: the answer did not go: " + e);
-            }
-        });
+        try {
+            sendRaw(message(grant, token, area(), sealed));
+        } catch (JSONException e) {
+            Log.w(LuchService.TAG, "input: " + e);
+        }
+    }
+
+    /** Off the asking thread (the main thread among them); nothing once the session ended. */
+    private synchronized void sendRaw(JSONObject m) {
+        if (stopped) return;
+        try {
+            sending.execute(() -> {
+                try {
+                    out.send(m);
+                } catch (IOException e) {
+                    Log.i(LuchService.TAG, "input: the answer did not go: " + e);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ended) {
+            // shut down at the session's end meanwhile
+        }
     }
 
     private SharedPreferences prefs() {
@@ -239,13 +295,29 @@ final class SenderInput {
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).notify(CANNOT_NOTIFICATION, b.build());
+        cannotShown = true;
         Log.i(LuchService.TAG, "input: " + to.name + " cannot control this phone: " + r);
     }
 
-    /** The session ended: everything held is let go, the thread ends. */
-    void stop() {
+    private boolean cannotShown;
+
+    /** The "cannot control" notification goes once it is no longer so (granted, or the session's end). */
+    private void cancelCannot() {
+        if (!cannotShown) return;
+        cannotShown = false;
+        ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(CANNOT_NOTIFICATION);
+    }
+
+    /** The session ended: the question withdrawn, everything held let go, the pointer hidden, the thread ends. */
+    synchronized void stop() {
+        if (stopped) return;
         stopped = true;
         sending.shutdown();
+        InputAsk.withdraw(context, reply);
+        cancelCannot();
+        Flow f = flow;
+        if (f != null) ControlService.inject(f.release());
+        ControlService.endControl();
     }
 
     /** The video socket's incoming datagrams: input from the receiver, others dropped; the watchdog every 100 ms. */
@@ -272,6 +344,7 @@ final class SenderInput {
                     tick = now;
                     Flow f = flow;
                     if (f != null) ControlService.inject(f.watchdog(now));
+                    if (granted && !ControlService.on()) takeBack(true);
                 }
             }
         } catch (IOException closed) {

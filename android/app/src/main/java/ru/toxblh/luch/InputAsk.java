@@ -35,6 +35,8 @@ public class InputAsk extends Activity {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static Reply waiting;
     private static String tv;
+    /** The question on the screen now, to be taken away when it no longer stands. */
+    private static InputAsk shown;
 
     /** Asks on the main thread; {@code reply} is called once, on the main thread. */
     static void ask(Context context, String tvName, Reply reply) {
@@ -50,16 +52,36 @@ public class InputAsk extends Activity {
                 // the notification is the way then
             }
             MAIN.postDelayed(() -> {
-                if (waiting == reply) answer(context, "no");
+                if (waiting == reply) answer(context, "no");   // no answer is a no, as luchd's and the Mac's
             }, WAIT_MS);
+        });
+    }
+
+    /** The session ended: its question goes from the screen and the notifications, unanswered. */
+    static void withdraw(Context context, Reply reply) {
+        MAIN.post(() -> {
+            if (waiting != reply) return;
+            waiting = null;
+            close(context);
         });
     }
 
     private static void answer(Context context, String grant) {
         Reply r = waiting;
         waiting = null;
-        ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
+        close(context);
         if (r != null) r.answer(grant);
+    }
+
+    private static void close(Context context) {
+        ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
+        InputAsk a = shown;
+        shown = null;
+        if (a != null) {
+            a.answered = true;
+            if (a.dialog != null) a.dialog.dismiss();
+            a.finish();
+        }
     }
 
     /** The channel of the question and of "cannot control" (SenderInput), made once. */
@@ -84,6 +106,7 @@ public class InputAsk extends Activity {
     }
 
     private boolean answered;
+    private AlertDialog dialog;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -93,14 +116,24 @@ public class InputAsk extends Activity {
             return;
         }
         Ui.theme(this, false);
-        new AlertDialog.Builder(this, Compat.alertTheme())
+        shown = this;
+        AlertDialog d = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.input_ask_title, tv))
                 .setMessage(R.string.input_ask_message)
-                .setPositiveButton(R.string.input_ask_once, (d, w) -> done("once"))
-                .setNeutralButton(R.string.input_ask_always, (d, w) -> done("always"))
-                .setNegativeButton(R.string.input_ask_no, (d, w) -> done("no"))
-                .setOnCancelListener(d -> done("no"))
-                .show();
+                .setPositiveButton(R.string.input_ask_once, (x, w) -> done("once"))
+                .setNeutralButton(R.string.input_ask_always, (x, w) -> done("always"))
+                .setNegativeButton(R.string.input_ask_no, (x, w) -> done("no"))
+                .setOnCancelListener(x -> done("no"))   // Back: a no to this request
+                .create();
+        d.setCanceledOnTouchOutside(false);   // a stray tap beside it is no answer
+        dialog = d;
+        d.show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (shown == this) shown = null;
+        super.onDestroy();
     }
 
     private void done(String grant) {

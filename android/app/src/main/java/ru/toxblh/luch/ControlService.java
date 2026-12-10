@@ -24,8 +24,10 @@ import java.util.List;
  * ask for Back and Home. It listens to no events and reads no windows. What it does with the tracked events
  * (InputTracker): one contact at a time (the first finger, the stylus touching, or the pointer with its left button
  * held) is a stroke, continued as it moves on Android 8+ and made at its release before; the right and back buttons,
- * Esc and the Back key are Back, the Home key is Home; the wheel and two-finger scrolling are swipes. Text cannot be
- * typed this way (that would need the windows' content).
+ * Esc and the Back key are Back, the Home key is Home; the wheel and two-finger scrolling are swipes (one at a time,
+ * what comes meanwhile gathered for the next). Text cannot be typed this way (that would need the windows' content).
+ * The phone draws no pointer of its own: while the TV's pointer is used, a small arrow is drawn in an accessibility
+ * overlay (not touchable), so the picture on the TV shows where a click goes.
  */
 public class ControlService extends AccessibilityService {
     private static volatile ControlService running;
@@ -44,12 +46,14 @@ public class ControlService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         running = null;
+        reset();
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
         running = null;
+        reset();
         super.onDestroy();
     }
 
@@ -86,7 +90,21 @@ public class ControlService extends AccessibilityService {
         MAIN.post(() -> {
             ControlService s = running;
             if (s == null || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
-            for (InputTracker.Event e : events) s.handle(e);
+            for (InputTracker.Event e : events) {
+                try {
+                    s.handle(e);
+                } catch (RuntimeException broken) {   // nothing of the TV's input may break the phone's main thread
+                    Log.w(LuchService.TAG, "control: " + e + ": " + broken);
+                }
+            }
+        });
+    }
+
+    /** Control ended (the session, or taken back): the pointer goes, gathered scrolling is dropped. */
+    static void endControl() {
+        MAIN.post(() -> {
+            ControlService s = running;
+            if (s != null) s.reset();
         });
     }
 
@@ -98,20 +116,27 @@ public class ControlService extends AccessibilityService {
     private int source = NONE;
     /** The pointer, a fraction of the screen. */
     private double cx = 0.5, cy = 0.5;
-    private double scrollX, scrollY;
-    /** Android 8+: the stroke's steps waiting (moves merged), the stroke going on, whether a gesture is in flight. */
-    private final ArrayDeque<float[]> steps = new ArrayDeque<>();
+    private final ControlPlan.Scroll scroll = new ControlPlan.Scroll(SCROLL_STEP_DP);
+    /** Android 8+: the stroke's steps waiting (moves merged), the stroke going on, whether a part is in flight. */
+    private final ArrayDeque<int[]> steps = new ArrayDeque<>();
     private GestureDescription.StrokeDescription stroke;
     private boolean continuing, inFlight;
-    private float lastX, lastY;
+    private int lastX, lastY;
     /** Android 7: the stroke's points, made into one gesture at its release. */
     private Path path;
     private long pathStart;
+    /** The pointer drawn over the screen, or null. */
+    private PointerView pointer;
 
     private DisplayMetrics metrics() {
         DisplayMetrics dm = new DisplayMetrics();
         ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
         return dm;
+    }
+
+    private void reset() {
+        scroll.clear();
+        hidePointer();
     }
 
     private void handle(InputTracker.Event e) {
@@ -139,17 +164,18 @@ public class ControlService extends AccessibilityService {
             case POINTER_ABS:
                 cx = e.x;
                 cy = e.y;
-                if (source == LEFT) contact(LEFT, MOVE, cx, cy);
+                pointerMoved();
                 break;
             case POINTER_REL: {
                 // the area granted is the screen in dp (SenderInput.area)
                 DisplayMetrics dm = metrics();
-                cx = clamp(cx + e.x * dm.density / dm.widthPixels);
-                cy = clamp(cy + e.y * dm.density / dm.heightPixels);
-                if (source == LEFT) contact(LEFT, MOVE, cx, cy);
+                cx = ControlPlan.clamp01(cx + e.x * dm.density / dm.widthPixels);
+                cy = ControlPlan.clamp01(cy + e.y * dm.density / dm.heightPixels);
+                pointerMoved();
                 break;
             }
             case BUTTON:
+                showPointer();
                 if (e.code == InputTracker.BTN_LEFT) {
                     if (e.down && source == NONE) contact(LEFT, DOWN, cx, cy);
                     else if (!e.down && source == LEFT) contact(LEFT, UP, 0, 0);
@@ -163,35 +189,38 @@ public class ControlService extends AccessibilityService {
                 else if (e.code == KEY_HOMEPAGE) performGlobalAction(GLOBAL_ACTION_HOME);
                 break;
             case NOTCHES:
-                swipe(e.x * NOTCH_DP, e.code * NOTCH_DP);
+                showPointer();
+                swipe(scroll.add(e.x * NOTCH_DP, e.code * NOTCH_DP, true, free()));
                 break;
             case SCROLL:
-                scrollX += e.x;
-                scrollY += e.y;
-                if (e.flag || Math.hypot(scrollX, scrollY) >= SCROLL_STEP_DP) {
-                    if (swipe(scrollX, scrollY)) scrollX = scrollY = 0;
-                    if (e.flag) scrollX = scrollY = 0;
-                }
+                showPointer();
+                swipe(scroll.add(e.x, e.y, e.flag, free()));
                 break;
             default:
                 break;
         }
     }
 
-    private static double clamp(double v) {
-        return Math.max(0, Math.min(1, v));
+    private void pointerMoved() {
+        showPointer();
+        if (source == LEFT) contact(LEFT, MOVE, cx, cy);
+    }
+
+    /** No stroke on the screen or waiting: a swipe would cancel it. */
+    private boolean free() {
+        return source == NONE && stroke == null && !inFlight && steps.isEmpty() && path == null;
     }
 
     private void contact(int who, int kind, double fx, double fy) {
         DisplayMetrics dm = metrics();
-        float x = (float) Math.min(dm.widthPixels - 1, clamp(fx) * dm.widthPixels);
-        float y = (float) Math.min(dm.heightPixels - 1, clamp(fy) * dm.heightPixels);
+        // whole pixels: a continued stroke must start exactly where its last part ended
+        int[] at = ControlPlan.px(fx, fy, dm.widthPixels, dm.heightPixels);
         if (kind == DOWN) source = who;
         if (kind == UP) source = NONE;
         if (Build.VERSION.SDK_INT >= 26) {
-            float[] last = steps.peekLast();
+            int[] last = steps.peekLast();
             if (kind == MOVE && last != null && last[0] == MOVE) steps.pollLast();   // only the newest position
-            steps.addLast(new float[] {kind, x, y});
+            steps.addLast(new int[] {kind, at[0], at[1]});
             pump();
             return;
         }
@@ -199,91 +228,185 @@ public class ControlService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         if (kind == DOWN) {
             path = new Path();
-            path.moveTo(x, y);
+            path.moveTo(at[0], at[1]);
             pathStart = now;
         } else if (kind == MOVE && path != null) {
-            path.lineTo(x, y);
+            path.lineTo(at[0], at[1]);
         } else if (kind == UP && path != null) {
-            long ms = Math.max(1, Math.min(GestureDescription.getMaxGestureDuration(), now - pathStart));
-            dispatch(new GestureDescription.StrokeDescription(path, 0, ms));
+            Path p = path;
             path = null;
+            long ms = Math.max(1, Math.min(GestureDescription.getMaxGestureDuration(), now - pathStart));
+            try {
+                dispatch(new GestureDescription.StrokeDescription(p, 0, ms), false);
+            } catch (RuntimeException refused) {
+                Log.w(LuchService.TAG, "control: stroke refused: " + refused);
+            }
+            swipe(scroll.next(free()));
         }
     }
 
-    /** Android 8+: the next step of the stroke, once the last one is done. */
+    /** Android 8+: the next part of the stroke, once the last one is done. */
     private void pump() {
         if (Build.VERSION.SDK_INT < 26) return;
         while (!inFlight && !steps.isEmpty()) {
-            float[] s = steps.pollFirst();
-            int kind = (int) s[0];
+            int[] s = steps.pollFirst();
+            int kind = s[0];
             Path p = new Path();
-            if (kind == DOWN) {
-                p.moveTo(s[1], s[2]);
-                continuing = true;
-                stroke = new GestureDescription.StrokeDescription(p, 0, 1, true);
-            } else if (stroke == null) {
-                continue;   // its start was lost (cancelled): the rest of it goes too
-            } else if (kind == MOVE) {
-                float[] next = steps.peekFirst();
-                boolean ends = next != null && next[0] == UP;
-                if (ends) steps.pollFirst();
-                p.moveTo(lastX, lastY);
-                p.lineTo(s[1], s[2]);
-                continuing = !ends;
-                stroke = stroke.continueStroke(p, 0, SEGMENT_MS, continuing);
-            } else {
-                p.moveTo(lastX, lastY);
-                continuing = false;
-                stroke = stroke.continueStroke(p, 0, 1, false);
-                s[1] = lastX;
-                s[2] = lastY;
+            try {
+                if (kind == DOWN) {
+                    p.moveTo(s[1], s[2]);
+                    continuing = true;
+                    stroke = new GestureDescription.StrokeDescription(p, 0, 1, true);
+                } else if (stroke == null) {
+                    continue;   // its start was lost (cancelled): the rest of it goes too
+                } else if (kind == MOVE) {
+                    int[] next = steps.peekFirst();
+                    boolean ends = next != null && next[0] == UP;
+                    if (ends) steps.pollFirst();
+                    p.moveTo(lastX, lastY);
+                    p.lineTo(s[1], s[2]);
+                    continuing = !ends;
+                    stroke = stroke.continueStroke(p, 0, SEGMENT_MS, continuing);
+                } else {
+                    p.moveTo(lastX, lastY);
+                    continuing = false;
+                    stroke = stroke.continueStroke(p, 0, 1, false);
+                    s[1] = lastX;
+                    s[2] = lastY;
+                }
+            } catch (RuntimeException refused) {   // a continuation that does not fit: the stroke is dropped
+                Log.w(LuchService.TAG, "control: stroke refused: " + refused);
+                stroke = null;
+                continue;
             }
             lastX = s[1];
             lastY = s[2];
-            inFlight = dispatch(stroke);
+            inFlight = dispatch(stroke, true);
             if (!inFlight) stroke = null;
+        }
+        swipe(scroll.next(free()));
+    }
+
+    /** A swipe that scrolls by {dx, dy} dp (positive: the content goes down / right); null: none now. */
+    private void swipe(double[] by) {
+        if (by == null) return;
+        DisplayMetrics dm = metrics();
+        int[] at = ControlPlan.px(cx, cy, dm.widthPixels, dm.heightPixels);
+        int[] s = ControlPlan.swipe(at[0], at[1], dm.widthPixels, dm.heightPixels, dm.density, by[0], by[1]);
+        boolean sent = false;
+        if (s != null) {
+            Path p = new Path();
+            p.moveTo(s[0], s[1]);
+            p.lineTo(s[2], s[3]);
+            try {
+                sent = dispatch(new GestureDescription.StrokeDescription(p, 0, SWIPE_MS), false);
+            } catch (RuntimeException refused) {
+                Log.w(LuchService.TAG, "control: swipe refused: " + refused);
+            }
+        }
+        if (!sent) swipe(scroll.done(free()));
+    }
+
+    /** {@code part}: a part of the stroke (else a swipe or a whole stroke of Android 7). */
+    private boolean dispatch(GestureDescription.StrokeDescription s, boolean part) {
+        GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
+        return dispatchGesture(g, new GestureResultCallback() {
+            @Override
+            public void onCompleted(GestureDescription d) {
+                ended(part, true);
+            }
+
+            @Override
+            public void onCancelled(GestureDescription d) {
+                ended(part, false);
+            }
+        }, null);
+    }
+
+    private void ended(boolean part, boolean completed) {
+        if (part) {
+            inFlight = false;
+            if (!completed || !continuing) stroke = null;   // cancelled: the rest of this stroke is dropped
+            pump();
+        } else if (scroll.inFlight()) {
+            swipe(scroll.done(free()));
         }
     }
 
-    /** A swipe that scrolls by (dx, dy) dp (positive: the content goes down / right), when no contact is down. */
-    private boolean swipe(double dx, double dy) {
-        if (source != NONE || inFlight || stroke != null || (dx == 0 && dy == 0)) return false;
+    // ---- the pointer ----------------------------------------------------------------------------------------------
+
+    private void showPointer() {
         DisplayMetrics dm = metrics();
-        float x = (float) (clamp(cx) * (dm.widthPixels - 1)), y = (float) (clamp(cy) * (dm.heightPixels - 1));
-        double max = 0.4 * Math.min(dm.widthPixels, dm.heightPixels);
-        double mx = Math.max(-max, Math.min(max, dx * dm.density)), my = Math.max(-max, Math.min(max, dy * dm.density));
-        Path p = new Path();
-        p.moveTo(x, y);
-        // the finger moves against the scroll: down the page is a swipe up
-        p.lineTo((float) Math.max(0, Math.min(dm.widthPixels - 1, x - mx)),
-                (float) Math.max(0, Math.min(dm.heightPixels - 1, y - my)));
-        return dispatch(new GestureDescription.StrokeDescription(p, 0, SWIPE_MS));
+        int[] at = ControlPlan.px(cx, cy, dm.widthPixels, dm.heightPixels);
+        WindowManager wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        try {
+            if (pointer == null) {
+                PointerView v = new PointerView(this, dm.density);
+                wm.addView(v, v.params(at[0], at[1]));
+                pointer = v;
+            } else {
+                wm.updateViewLayout(pointer, pointer.params(at[0], at[1]));
+            }
+        } catch (RuntimeException refused) {   // the overlay was not allowed: clicks still work
+            Log.w(LuchService.TAG, "control: no pointer: " + refused);
+            pointer = null;
+        }
     }
 
-    private boolean dispatch(GestureDescription.StrokeDescription s) {
-        GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
-        boolean tracked = Build.VERSION.SDK_INT >= 26 && s == stroke;
+    private void hidePointer() {
+        PointerView v = pointer;
+        pointer = null;
+        if (v == null) return;
         try {
-            return dispatchGesture(g, new GestureResultCallback() {
-                @Override
-                public void onCompleted(GestureDescription d) {
-                    if (!tracked) return;
-                    inFlight = false;
-                    if (!continuing) stroke = null;
-                    pump();
-                }
+            ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).removeView(v);
+        } catch (RuntimeException gone) {
+            // removed with the service already
+        }
+    }
 
-                @Override
-                public void onCancelled(GestureDescription d) {
-                    if (!tracked) return;
-                    inFlight = false;
-                    stroke = null;   // the system let it go: the rest of this stroke is dropped
-                    pump();
-                }
-            }, null);
-        } catch (RuntimeException refused) {   // a path outside the screen, a continuation that does not fit
-            Log.w(LuchService.TAG, "control: gesture refused: " + refused);
-            return false;
+    /** A small arrow, its tip at the pointer; drawn over everything, never touched. */
+    private static final class PointerView extends android.view.View {
+        private final android.graphics.Paint fill = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint edge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final Path arrow = new Path();
+        private final int size;
+
+        PointerView(Context c, float density) {
+            super(c);
+            size = Math.round(20 * density);
+            float u = size / 20f;
+            arrow.moveTo(u, u);
+            arrow.lineTo(u, 17 * u);
+            arrow.lineTo(5.5f * u, 12.5f * u);
+            arrow.lineTo(12.5f * u, 12.5f * u);
+            arrow.close();
+            fill.setColor(0xffffffff);
+            edge.setColor(0xff000000);
+            edge.setStyle(android.graphics.Paint.Style.STROKE);
+            edge.setStrokeWidth(1.5f * u);
+            edge.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+        }
+
+        WindowManager.LayoutParams params(int x, int y) {
+            WindowManager.LayoutParams p = new WindowManager.LayoutParams(size, size,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    android.graphics.PixelFormat.TRANSLUCENT);
+            p.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            p.x = x;
+            p.y = y;
+            if (Build.VERSION.SDK_INT >= 28) {
+                p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            return p;
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            c.drawPath(arrow, fill);
+            c.drawPath(arrow, edge);
         }
     }
 }

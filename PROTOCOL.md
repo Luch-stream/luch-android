@@ -1061,8 +1061,12 @@ this phone?" (allow once / always / no). The grant accepts `touch`, `pointer` an
 dp, `sealed` as above. The datagrams are read off the mirror's video socket and tracked as luchd does; one contact at
 a time is a stroke (the first finger, the stylus touching, or the pointer with its left button held; continued as it
 moves on Android 8+, made at its release on Android 7), the right and back buttons, Esc and the Back key are Back,
-the Home key is Home, the wheel and two-finger scrolling are swipes. Text cannot be typed this way (that would need
-the windows' content): other keys are dropped. A new `ready` (a new size) is granted again under a new token.
+the Home key is Home, the wheel and two-finger scrolling are swipes. The phone cannot type: `keyboard` is accepted for
+Esc, Back and Home only, other keys are dropped (typing would need the windows' content). The phone draws no pointer
+of its own, so while the TV's pointer is used the service draws a small arrow in an accessibility overlay (not
+touchable), which the mirrored picture shows. A new `ready` (a new size) is granted again under a new token. The
+service turned off while control is granted: `{"t":"input","grant":"off"}`, everything let go, and the same
+notification; a later `input_request` asks again.
 
 Not covered (yet): a phone as the controller of a TV session (the reverse direction) and input from the web receiver.
 

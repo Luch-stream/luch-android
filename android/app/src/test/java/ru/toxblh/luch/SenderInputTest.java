@@ -57,4 +57,31 @@ public class SenderInputTest {
         assertEquals(2, no.length());
         assertEquals("no", no.getString("grant"));
     }
+
+    @Test
+    public void controlTakenBackAsksAgain() throws Exception {
+        SenderInput.Gate g = new SenderInput.Gate();
+        g.ask();
+        g.answer("always");
+        g.revoke();
+        assertFalse(g.granted());
+        assertNull(g.request(null));
+        assertTrue(g.ask());
+        assertEquals("off", SenderInput.offMessage().getString("grant"));
+    }
+
+    /** A flow replaced by a new picture's: what its reader still hands it brings nothing, nothing is left down. */
+    @Test
+    public void aReleasedFlowTakesNothingMore() {
+        SenderInput.Flow f = new SenderInput.Flow(0xaa, null, java.net.InetAddress.getLoopbackAddress(), 1);
+        byte[] down = InputSealedTest.hex("0300000000000001000003e800000000000000aa"
+                + "010901" + "000180004000" + "0000");
+        assertEquals(1, f.take(down, down.length, 0).size());
+        assertEquals("TOUCH_UP", f.release().get(0).type.name());
+        byte[] again = InputSealedTest.hex("0300000000000002000003e800000000000000aa"
+                + "010901" + "000180004000" + "0000");
+        assertEquals(0, f.take(again, again.length, 20).size());
+        assertEquals(0, f.release().size());
+        assertEquals(0, f.watchdog(10_000).size());
+    }
 }
