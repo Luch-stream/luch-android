@@ -422,4 +422,10 @@
     <string name="ask_failed">Не вдалося зв\'язатися з %1$s.</string>
     <string name="ask_seconds">%1$d с</string>
     <string name="ask_minutes">%1$d хв</string>
+    <string name="no_picture_app_hidden">%1$s показує один застосунок, а його немає на екрані. Відкрийте його там, щоб побачити тут.</string>
+    <string name="no_picture_screen_off">Екран %1$s вимкнено. Увімкніть його, щоб побачити тут.</string>
+    <string name="no_picture_not_made">Звук від %1$s іде, але зображення там не створюється. Зупиніть показ там і почніть знову.</string>
+    <string name="no_picture_not_arriving">Звук від %1$s іде, а зображення до цього ТБ не доходить: його губить мережа. Спробуйте іншу Wi-Fi або поставте їх ближче.</string>
+    <string name="no_picture_unknown">Звук від %1$s іде, зображення поки немає. Якщо воно не з\'явиться, зупиніть показ там і почніть знову.</string>
+    <string name="cast_app_hidden">На «%1$s» показується один застосунок, а зараз його немає на екрані: ТБ отримує лише звук. Відкрийте цей застосунок знову або наступного разу виберіть увесь екран.</string>
 </resources>

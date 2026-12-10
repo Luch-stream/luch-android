@@ -132,9 +132,17 @@ public class WelcomeSchemaTest {
 
     /** The validator here and protocol/check.py read the schema the same way: every example in, every wrong one out. */
     @Test
+    public void theSenderStats() throws Exception {
+        // As the phone's sender sends it once a second: a picture going, a shared app hidden, the screen off.
+        valid("sender_stats", Sender.senderStats(4.2, 6.1, 60, 8.4, "c2.qti.avc.encoder", "880x1920", "screen"));
+        valid("sender_stats", Sender.senderStats(3, 0, 0, 0, "c2.qti.avc.encoder", "880x1920", "app_hidden"));
+        valid("sender_stats", Sender.senderStats(0, 0, 0, 0, "c2.android.avc.encoder", "1920x880", "screen_off"));
+    }
+
+    @Test
     public void theSchemasOwnExamples() throws Exception {
         int seen = 0;
-        for (String message : new String[]{"welcome", "hello", "display", "start", "error"}) {
+        for (String message : new String[]{"welcome", "hello", "display", "start", "error", "sender_stats"}) {
             for (File f : list(new File(ProtocolSchema.DIR, "examples/" + message))) {
                 assertEquals(f.getPath(), Collections.emptyList(), ProtocolSchema.errors(message, text(f)));
                 seen++;

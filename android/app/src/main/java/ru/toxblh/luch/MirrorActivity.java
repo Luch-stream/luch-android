@@ -43,6 +43,10 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     /** The session this screen is showing; a newer one must not be stopped by this screen's teardown. */
     private MirrorSession session;
     private TextView stats;
+    /** Why no picture came (NoPicture), in the middle of the screen until one does; gone otherwise. */
+    private TextView notice;
+    /** The notice's text while no screen is up to show it: the screen takes it when it comes. */
+    private static volatile String noticeText;
     private boolean statsOn;
     /** The latency lab (PROTOCOL.md 4j), on for the sender that asked until it says off or goes. */
     private static volatile MirrorSession.Control latencyLab;
@@ -123,6 +127,18 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         lp.setMargins(pad * 2, pad * 2, 0, 0);
         root.addView(stats, lp);
+        notice = new TextView(this);
+        notice.setTextSize(22);
+        notice.setTextColor(0xFFFFFFFF);
+        notice.setBackgroundColor(0xCC000000);
+        notice.setGravity(Gravity.CENTER);
+        notice.setPadding(pad * 3, pad * 2, pad * 3, pad * 2);
+        notice.setMaxWidth(Math.round(getResources().getDisplayMetrics().widthPixels * 0.7f));
+        String waiting = noticeText;
+        notice.setText(waiting);
+        notice.setVisibility(waiting == null ? View.GONE : View.VISIBLE);
+        root.addView(notice, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         panel = new android.widget.ScrollView(this);
         panel.setBackgroundColor(0xF2121318);
         panel.setVisibility(View.GONE);
@@ -1208,6 +1224,17 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         MirrorActivity a = shown;
         if (a != null) a.runOnUiThread(() -> {
             if (a.statsOn) a.stats.setText(text);
+        });
+    }
+
+    /** Why no picture came, in plain words over the screen; null takes it down (any thread). */
+    static void notice(String text) {
+        noticeText = text;
+        MirrorActivity a = shown;
+        if (a != null) a.runOnUiThread(() -> {
+            if (a.notice == null) return;
+            a.notice.setText(text);
+            a.notice.setVisibility(text == null ? View.GONE : View.VISIBLE);
         });
     }
 

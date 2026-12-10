@@ -8,25 +8,28 @@ package ru.toxblh.luch;
  * answered with a nudge (a key frame asked for, the display given its surface again, which draws a frame into it),
  * again after each probe time with nothing out, and only when all the nudges brought nothing is it broken. With the
  * screen off or dozing nothing is drawn at all: quiet then counts for nothing and starts over. An encoder that throws
- * is broken without this. Plain Java, times in ms from the caller.
+ * is broken without this. An encoder that never made a first frame is nudged the same way after the first-frame time
+ * (a car's TV got the sound and never a picture, LUCH-3): with the screen on and drawn, a new display draws at once.
+ * Plain Java, times in ms from the caller.
  */
 final class EncoderStall {
     enum Verdict { FINE, NUDGE, BROKEN }
 
-    private final long stallMs, probeMs;
+    private final long stallMs, firstMs, probeMs;
     private final int nudges;
     private boolean seen;
     private long lastOut, nudgedAt;
     private int nudged;
 
-    EncoderStall(long stallMs, long probeMs, int nudges, long now) {
+    EncoderStall(long stallMs, long firstMs, long probeMs, int nudges, long now) {
         this.stallMs = stallMs;
+        this.firstMs = firstMs;
         this.probeMs = probeMs;
         this.nudges = nudges;
         reset(now);
     }
 
-    /** A new encoder at work: quiet before its first frame is the start's business, not this. */
+    /** A new encoder at work: its first frame is waited for from now. */
     void reset(long now) {
         seen = false;
         quietFrom(now);
@@ -44,15 +47,14 @@ final class EncoderStall {
         nudged = 0;
     }
 
-    /** Nothing came out this time round; {@code screenOn}: the screen is on and drawn. */
+    /** Nothing came out this time round; {@code screenOn}: the screen is on and drawn (and the shared app shown). */
     Verdict quiet(long now, boolean screenOn) {
-        if (!seen) return Verdict.FINE;
         if (!screenOn) {
             quietFrom(now);
             return Verdict.FINE;
         }
         if (nudgedAt < 0) {
-            if (now - lastOut <= stallMs) return Verdict.FINE;
+            if (now - lastOut <= (seen ? stallMs : firstMs)) return Verdict.FINE;
         } else if (now - nudgedAt <= probeMs) {
             return Verdict.FINE;
         } else if (nudged >= nudges) {

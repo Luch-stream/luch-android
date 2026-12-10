@@ -11,16 +11,40 @@ import org.junit.Test;
  * on and every nudge unanswered is it broken.
  */
 public class EncoderStallTest {
-    private static final long STALL = 5000, PROBE = 2000;
+    private static final long STALL = 5000, FIRST = 3000, PROBE = 2000;
     private static final int NUDGES = 3;
 
     private static EncoderStall stall() {
-        return new EncoderStall(STALL, PROBE, NUDGES, 0);
+        return new EncoderStall(STALL, FIRST, PROBE, NUDGES, 0);
     }
 
     @Test
-    public void quietBeforeTheFirstFrameIsTheStartsBusiness() {
-        assertEquals(EncoderStall.Verdict.FINE, stall().quiet(60_000, true));
+    public void noFirstFrameIsNudgedThenBroken() {
+        // A car's TV got sound and never a picture (LUCH-3): an encoder that makes no first frame with the screen on
+        // and drawn is nudged after FIRST, and broken when every nudge brings nothing, so the ladder's next rung goes.
+        EncoderStall s = stall();
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(2999, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(3001, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(5002, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(7003, true));
+        assertEquals(EncoderStall.Verdict.BROKEN, s.quiet(9004, true));
+    }
+
+    @Test
+    public void noFirstFrameWithNothingDrawnIsNothing() {
+        // the screen off, or the one shared app hidden: nothing is drawn, so no first frame is no fault of the encoder
+        EncoderStall s = stall();
+        for (long t = 0; t < 60_000; t += 100) assertEquals(EncoderStall.Verdict.FINE, s.quiet(t, false));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(62_000, true));
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(63_001, true));
+    }
+
+    @Test
+    public void aFirstFrameAfterANudgeIsFine() {
+        EncoderStall s = stall();
+        assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(3001, true));
+        s.frame(3200);
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(8000, true));
     }
 
     @Test
@@ -68,6 +92,8 @@ public class EncoderStallTest {
         s.frame(1000);
         assertEquals(EncoderStall.Verdict.NUDGE, s.quiet(6001, true));
         s.reset(7000);
-        assertEquals(EncoderStall.Verdict.FINE, s.quiet(60_000, true));
+        assertEquals(EncoderStall.Verdict.FINE, s.quiet(9999, true));
+        assertEquals("the new one's first frame is waited for as the first's", EncoderStall.Verdict.NUDGE,
+                s.quiet(10_001, true));
     }
 }

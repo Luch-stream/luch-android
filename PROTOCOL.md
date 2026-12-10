@@ -291,7 +291,8 @@ receiver → {"t":"stats","decode_ms":..,"host_ms":..,"fps":..,"lost":..,"droppe
            receiver; "audio_after_video_ms": how far the sound trails the picture; "audio": how it fares, below
            may also carry "battery" (percent), "charging", "thermal"
            ("none|light|moderate|severe|critical|emergency|shutdown"), "power_save", "interactive"
-sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH"}
+sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH",
+            "capture":"screen"|"app_hidden"|"screen_off"}            capture optional: see "When sound comes and no picture"
 receiver → {"t":"display","current":"WxH@Hz","output":"WxH@Hz","rotation":deg}
            how the picture's screen stands now: once it is up, and again whenever a phone turned it the other way
 ```
@@ -540,6 +541,27 @@ its sender, and lets the new one in; Deny, Back or no answer is `{"t":"error","c
 one thing at a time: while a pairing (3a) or another question is up the request is `busy` at once, with nothing shown,
 and a question goes away when its sender disconnects. A show that waits because its screen did not come up (below)
 is on nobody's screen: nobody is asked, the new show takes its place and its sender gets the `replaced` stop.
+
+**When sound comes and no picture.** A receiver that got sound (or `sender_stats`) and not one video datagram, of any
+kind, in the first 5 s of a session (each `start` counts as one) says so on its screen in plain words, in its log and
+in a problem report, and says it again only when the reason changes; the words go when the first video datagram comes,
+and its log then says how late. The reason comes from the sender's latest `sender_stats` (luch-parity's
+`spec/no_picture.json` is the rule): `capture` `app_hidden` (the person shared one app and it is not on the sender's
+screen: open it there), `screen_off` (the sender's screen is off), else `fps` 0 (the sender makes no picture: stop and
+start again there), `fps` above 0 (it sends and none arrives: the network drops it), no `fps` at all (an older
+sender: no picture yet). `capture` (optional, protocol/schema/sender_stats.json) is what the sender's capture shows
+now: `screen` (the default), `app_hidden` (Android 14+: MediaProjection's `onCapturedContentVisibilityChanged`) or
+`screen_off`; a value a receiver does not know reads as absent. A sender whose shared app goes off its screen tells
+its person at once that the TV now gets the sound alone. A sender's encoder that makes no first frame in 3 s with its
+screen on and drawn (the shared app shown) is nudged (the display given its surface again, which draws a frame) as a
+still one is, and broken when 3 nudges 2 s apart bring nothing: the ladder's next rung takes over ("A later start in
+the same session"). Android's log lines:
+
+```
+no picture 5 s after the start: <reason>; sound packets N, video datagrams 0, sender says fps F [capture C]
+video from <addr>:<port>, <ms> ms after the start[: the picture came late, after the TV said it had none]
+mirror ended: in=.. rendered=.. dropped=.. lost=.. decoder=.. datagrams=<video datagrams> sound=<sound packets>
+```
 
 **When the screen does not come up.** A receiver in the background may not be allowed to bring its screen up (Android
 10+ without the "display over other apps" permission; up to 5 s after Home on older Android). A receiver answers
