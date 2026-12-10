@@ -60,6 +60,18 @@ Failures worth knowing about (a digest or key mismatch, the installer refusing) 
   for `luch-release.apk` by hand: uninstall, then install it (`adb install`).
   A release build signed with the debug key (`-PluchDebugSign`) does not offer updates at all, since every one
   would fail on the press.
+- The release key has not changed since 0.3: every `luch-release.apk` on GitHub and ALS has the certificate
+  `CN=Luch, O=Toxblh`, SHA-256 `fd29e3a6…5d81` (`Updater.RELEASE_CERT_SHA256`; check with
+  `apksigner verify --print-certs`). A copy whose own certificate is another one (luch-debug.apk, a fork's or one's
+  own build) is never offered the update: its status screen says to uninstall and install the release, with the
+  link and a button that opens it (LUCH-29, LUCH-42). If the key ever has to change, rotate it (APK Signature
+  Scheme v3, `apksigner rotate`, the old key signing the lineage) and add the new certificate there too.
+- Up to 0.6.2 Android 9 read no certificates from the download and took every release for another key's, then
+  remembered it: such a TV (LUCH-29, HiDPT Hi3751V350) is updated by installing `luch-release.apk` over it by hand,
+  without uninstalling (the key is the same). In the releases after 0.6.2 the remembered verdict is ignored on the status screen when this copy has the
+  release key (it only stops the daily check from fetching that release again by itself), and a key check that
+  fails there says to install the release by hand over this copy. A build with `-PluchUpdateFeeds` (a fork's feed)
+  is never told its key is foreign.
 
 ## Trying an update on an emulator
 

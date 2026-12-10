@@ -174,4 +174,24 @@ public class SharpnessTest {
         assertTrue((long) wide[0] * wide[1] <= 4L * ui + 4000);
         assertTrue(wide[0] > 1920);
     }
+
+    /**
+     * The first frame's check: a verdict ends the try at once; one that cannot tell (a dark picture, PixelCopy failing)
+     * is asked again, and after the last try the try ends with no verdict. Never left open: while it is, any death of
+     * the process counts against the firmware for good.
+     */
+    @Test
+    public void aCheckThatCannotTellIsAskedAgainThenGivenUp() {
+        assertEquals(Sharpness.Next.FAIL, Sharpness.afterCheck(Boolean.TRUE, 1));
+        assertEquals(Sharpness.Next.SHOWS, Sharpness.afterCheck(Boolean.FALSE, 1));
+        for (int tries = 1; tries < Sharpness.CHECK_TRIES; tries++) {
+            assertEquals("try " + tries, Sharpness.Next.AGAIN, Sharpness.afterCheck(null, tries));
+        }
+        assertEquals(Sharpness.Next.UNTOLD, Sharpness.afterCheck(null, Sharpness.CHECK_TRIES));
+        assertEquals(Sharpness.Next.UNTOLD, Sharpness.afterCheck(null, Sharpness.CHECK_TRIES + 1));
+        // A verdict on the last try still counts.
+        assertEquals(Sharpness.Next.FAIL, Sharpness.afterCheck(Boolean.TRUE, Sharpness.CHECK_TRIES));
+        // The longest a try stays open after the first frame: the tries, a moment apart.
+        assertTrue(Sharpness.CHECK_TRIES * Sharpness.CHECK_AFTER_MS <= 3_000);
+    }
 }

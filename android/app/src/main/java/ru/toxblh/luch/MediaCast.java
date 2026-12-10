@@ -35,6 +35,8 @@ final class MediaCast {
      * lowered; the biggest first within each); the first is {@link #url}. The quality menu's choices.
      */
     final List<JSONObject> qualities = new ArrayList<>();
+    /** The browser tab it was cast from (PROTOCOL.md 4b, "The page"), or null. */
+    final TabPage page;
     /** Where it sits in a series (PROTOCOL.md 4b, episodes), or null; a media_nav replaces it. */
     volatile EpisodeNav nav;
     /** A command that came before the player was ready, with who sent it ("sender" or "receiver", 4o). */
@@ -67,6 +69,7 @@ final class MediaCast {
         this.rate = (float) (Double.isNaN(r) || r <= 0 ? 1 : Math.min(4, Math.max(0.25, r)));
         this.paused = msg.optBoolean("paused", false);
         this.nav = EpisodeNav.parse(msg.opt("nav"));
+        this.page = TabPage.parse(msg.opt("page"), sender, direct, MediaLink.SYSTEM_DNS);
     }
 
     private static String poster(String url, String sender, boolean direct) {

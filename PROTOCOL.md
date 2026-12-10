@@ -586,6 +586,7 @@ sender   → {"t":"media","via":"direct"|"sender",
                     "fps":30}],
             "headers":{"Referer":"...","User-Agent":"...","Cookie":"..."},
             "title":"...","poster":"<url>","start":12.5,"rate":1.0,"paused":false,
+            "page":{"title":"<the tab's title>","icon":"<url of the tab's icon>"},
             "subs":[{"id":"s1","url":"...","mime":"text/vtt"|"application/x-subrip","lang":"en","label":"English"}]}
 receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link"|"screen_not_shown","for":"media","detail":"...",
                                               "why":"cannot_decode","format":{"codec":"video/x-vnd.on2.vp9","w":3840,"h":2160}}
@@ -646,9 +647,17 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   While it waits for data in the middle of playing, the state is `loading` again, so a sender's clock stops too. A
   live stream ignores `start` and `seek` (the position a page's player had in its own window of it), and its `pos`
   is how far it has played since it started on this receiver.
+- **The page.** A sender casting from a browser tab says which in `page`: the tab's `title` (by the text rule of
+  "Cleaning `nav`" below, at most 200 code points) and its `icon` (the favicon, an `http`/`https` link only, at most
+  2048 characters; with `via:"sender"` relayed like the media). The media's own `title` is then the video's name
+  when the page names it (its episode, its MediaSession title), else the tab's title. The receiver shows the icon and
+  the tab's title over the media's title (the title alone when they are the same); an icon it may not fetch (the
+  rules of "Who fetches") or cannot decode is left out. Both are optional; an older receiver ignores `page`.
 - **On the TV.** OK or Play/Pause toggles, left/right skip 10 s (held: the target moves on, 30 s steps after a while,
-  and the seek happens when the key is let go), up shows the controls, down opens the list of speeds, the menu key or a
-  long OK opens speed, sound track and subtitles, Back stops. The controls hide after 3 s.
+  and the seek happens when the key is let go), up shows the controls and hides them again, down opens the list of
+  speeds, the menu key or a long OK opens speed, sound track and subtitles, Back stops. The controls hide after 3 s.
+  When a video starts playing, and with up, a line under the controls says the subtitles (the one chosen or off,
+  when there are any), the quality playing and the speed: `Subtitles: English  ·  1080p  ·  Speed 1×`.
 - A new `media` replaces the one playing; with anything else on the screen, see "Who may take the screen" in
   section 4. Subtitles from
   `subs` are fetched under the same rules as the media; WebVTT, SubRip and ASS/SSA (text only) are understood.
@@ -1342,6 +1351,53 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
   volume stays as 4e has it (`volume`, which any let-in sender may set).
 - An older receiver sends no `show`: a sender shows nothing and offers no controls for it. A sender may still send
   `media_cmd` for its own show, as before.
+
+## 4p. Moving the show to another TV
+
+From where the show is controlled (the menu row of the TV showing it, a phone's Now Playing, the browser extension's
+popup), "Move to ▸ <TV>" hands this sender's own show to another TV in one step: the same video at the same
+position, speed and tracks, or the same screen. Nothing new goes on the wire: the move is a `media` (4b) or a `start`
+(4) to the new TV and a `stop` to the old one, in this order. luch-parity's `spec/move.json` holds every sender to the
+same rule (luch-proto's `handover` for luchd and luch-win). "Move to ▸" is the last entry of the show's controls,
+after those of 4o.
+
+- **What moves.** Only a sender's own show (`show.from.id` its own id, or its own cast to a TV without Luch): media
+  (a file, a link, a page's video), a mirror, sound only. Photos and documents offer no move. Another device's show
+  offers none either: only its sender has the file or the screen (the caller's check: the rule is asked only for
+  the sender's own show). Nor does media that has ended or failed.
+- **Where to.** Every other TV the sender knows, in the order of its list. A TV is offered when one of its ways takes
+  the show: media goes to a Luch receiver whose welcome lists `media` in `modes` (an empty or missing list is not
+  known, and taken as able), to Cast, DLNA and AirPlay, not to Miracast or any other way alone; a mirror to a Luch receiver listing
+  `mirror` and to the ways this sender mirrors to; sound only to a Luch receiver listing `audio`. Otherwise the TV is
+  greyed out with the kind's reason: `does not play videos`, `cannot show this screen`, `cannot play this sound`
+  (`Bedroom TV — does not play videos`; the name by the text rule of 4b, 60 code points with `…`, `TV` when nothing
+  is left).
+- **What the new TV is asked.** From the old TV's last `media_state` (Cast, DLNA and AirPlay: the state the sender
+  keeps for them; before any, the `start`, `rate` and `paused` of the `media` it sent, as `pos`, `rate` and
+  `loading` or `paused`, with no time gone by), heard `elapsed` ago: `start` the position moved on by `rate` × `elapsed` while `playing` (not while
+  `loading` or `paused`), at least 0 and at most `dur`, in seconds rounded to the millisecond; none for a live stream. `rate` kept on Luch
+  and Cast, 1 on DLNA and AirPlay. `paused` when it was paused. The same `src`, `headers`, `title`, `poster`, `subs`
+  and `nav`; a converted stream (4b) is converted again for the new TV's welcome.
+- **Tracks** follow by what they are, not by id: on the first `media_state` of the new TV that lists a track (an empty list while it loads is none; once:
+  later the person's own choice there stays), the sender asks
+  (`media_cmd` `audio`, `sub`) for the one of the old track's language (its part before `-` or `_`, without case;
+  `und` and an empty tag are no language),
+  the one with the same label first, else the first of that language; by label when it had no language; subtitles
+  off (`id` null) when they were off and the new TV shows some. Nothing when no track matches or it is selected
+  already. Cast takes the same by its track ids; DLNA and AirPlay keep their own.
+- **Order.** The new TV first. Once it plays, or holds the video paused (`media_state` `playing` or `paused`; for a
+  mirror, its first picture after `start`), the old one gets `stop` and the person reads `Moved to <TV>`. A refusal
+  (`error` for the `media` or `start`, `media_state` `error` or `ended`, a `stop` from it, no connection) or 30 s
+  without playing stops the new one and leaves the old one as it was: `Could not move to <TV>: <why>. Still on <old
+  TV>.` (`<why>` the refusal's `detail` by the text rule, its trailing `.`, `!`, `…` dropped, else `it did not start`
+  or `it did not start within 30 s`). A `cannot_decode` is not yet a refusal: the sender sends once more, converted,
+  as 4b says, and only that one's failure ends the move. The 30 s count from when the new TV took the request
+  (`media_ready`, or the welcome after `start`), so a question on it (pairing, "Who may take the screen" in 4) does
+  not run them out. If the old show ended meanwhile, nothing is stopped, and a failure leaves out `Still on`. Other paired devices see the move in their `show_state`s
+  (4o): the old TV's goes to `none`, the new one's says this sender.
+- **A mirror** is started on the new TV as a second session while the first goes on; once its first picture is
+  shown the first session ends. A sender that can hold one session only ends the old one right after the new one's
+  `start` is accepted; a failure then says the words without `Still on` (the old show is gone).
 
 ## 5. What the receiver can do (`hw`, `bench` in welcome)
 

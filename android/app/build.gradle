@@ -49,6 +49,9 @@ android {
         buildConfigField 'String', 'UPDATE_FEEDS', '"' + String.valueOf(project.findProperty('luchUpdateFeeds') ?:
                 'https://altlinux.space/api/v1/repos/Luch/luch-android/releases/latest|' +
                 'https://api.github.com/repos/Luch-stream/luch-android/releases/latest') + '"'
+        // The real feeds (no -PluchUpdateFeeds): only then is a copy not signed with Luch's release key told it can
+        // never take a release (Updater.foreignKey); a fork's feed carries the fork's key.
+        buildConfigField 'boolean', 'UPDATE_FEEDS_DEFAULT', String.valueOf(!project.hasProperty('luchUpdateFeeds'))
         // "Report a problem" → "Send to the developers": the project's GlitchTip DSN, -PluchReportDsn=https://<key>@<host>/<id>.
         // Empty (the default, and F-Droid's build): no such button, the report only goes where the person shares it.
         buildConfigField 'String', 'REPORT_DSN', '"' + String.valueOf(project.findProperty('luchReportDsn') ?: '')

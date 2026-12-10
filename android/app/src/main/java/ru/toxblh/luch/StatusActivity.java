@@ -153,7 +153,10 @@ public class StatusActivity extends Activity {
         }
         // the store screenshots' TVs, in the gallery's list too
         if (getIntent().getBooleanExtra("demo", false)) for (Luch.Receiver r : DEMO_TVS) Luch.receiver(r.id, r);
-        scroll.post(() -> openLink(getIntent()));
+        scroll.post(() -> {
+            openLink(getIntent());
+            openMove(getIntent());
+        });
         // A sender's offer to open the screen comes as a notification (Android 13+ asks once).
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -166,6 +169,17 @@ public class StatusActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         openLink(intent);
+        openMove(intent);
+    }
+
+    /** A notification's "Move to ▸" (PROTOCOL.md 4p): the list of TVs for the show on the TV it names. */
+    static final String EXTRA_MOVE = "move_from";
+
+    private void openMove(Intent intent) {
+        String on = intent == null ? null : intent.getStringExtra(EXTRA_MOVE);
+        if (on == null) return;
+        intent.removeExtra(EXTRA_MOVE);
+        moveMenu(on);
     }
 
     /** A scanned code: ask, then show this screen on the device the code names. */
@@ -441,14 +455,20 @@ public class StatusActivity extends Activity {
     }
 
     /**
-     * After layout (before it the request is lost): the focus where it was before the redraw ({@link #pathTo}), or on
-     * a pairing request's card when one came, else on a TV the tab.
+     * The focus where it was before the redraw ({@link #pathTo}), or on a pairing request's card when one came, else on
+     * a TV the tab: at once, so a press in between never finds nothing focused, and again after the layout when it
+     * did not take (a screen not attached yet, as from onCreate).
      */
     private void restoreFocus(int[] focusAt) {
         Button ask = pairFocus;
+        // At once, in the same pass as the screen made anew: a press of the remote in between would find nothing
+        // focused (FocusWalkTest). A ScrollView brings it into view once it is laid out.
+        View again = ask != null ? ask : viewAt(focusAt);
+        if (again != null && again.isFocusable() && again.isShown()) again.requestFocus();
+        if (tvMode && getCurrentFocus() == null && nav != null && nav.getChildAt(tab) != null) {
+            nav.getChildAt(tab).requestFocus();
+        }
         root.post(() -> {
-            View again = ask != null ? ask : viewAt(focusAt);
-            if (again != null && again.isFocusable() && again.isShown()) again.requestFocus();
             // The request's card is the first thing on the screen: all of it in view, its name and code too.
             if (ask != null && root.getParent() != null && root.getParent().getParent() instanceof ScrollView) {
                 ((ScrollView) root.getParent().getParent()).scrollTo(0, 0);
@@ -456,7 +476,12 @@ public class StatusActivity extends Activity {
             if (ask != null && right != null && right.getParent() instanceof ScrollView) {
                 ((ScrollView) right.getParent()).scrollTo(0, 0);
             }
-            if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
+            if (getCurrentFocus() == null && again != null && again.isFocusable() && again.isShown()) {
+                again.requestFocus();
+            }
+            if (tvMode && getCurrentFocus() == null && nav != null && nav.getChildAt(tab) != null) {
+                nav.getChildAt(tab).requestFocus();
+            }
         });
     }
 
@@ -588,6 +613,17 @@ public class StatusActivity extends Activity {
                 content.addView(grid, Ui.below(this, 6));
             }
             spacer();
+            Sender.Session moving = session == null ? null : session.movingTo;
+            if (moving != null) {
+                content.addView(Ui.text(this, getString(R.string.move_moving, moving.to.name), 16, Ui.MUTED, false),
+                        Ui.below(this, 8));
+            }
+            if (session != null && Sender.movable(session.to.id) != null) {
+                // "Move to ▸" (PROTOCOL.md 4p): the screen goes on on another TV
+                String on = session.to.id;
+                content.addView(Ui.button(this, getString(R.string.move_to), false, R.drawable.ic_tv,
+                        v -> moveMenu(on)), pill(0));
+            }
             content.addView(Ui.button(this, getString(R.string.action_stop_send), true, R.drawable.ic_stop,
                     v -> Sender.stop()), pill(0));
             return;
@@ -1785,15 +1821,15 @@ public class StatusActivity extends Activity {
         // Only in the GitHub build, when a newer release is out (Updater).
         Updater.Release r = demo ? null : Updater.available;
         if (r == null) return;
-        if (Updater.stuckOnDebugKey(this)) {
-            content.addView(Ui.text(this, getString(R.string.update_debug_key, r.version), 15, Ui.MUTED, false),
-                    Ui.below(this, 12));
-            return;
-        }
-        if (Updater.otherKey(this, r)) {
-            // Not a button that can only fail again: what to do instead.
-            content.addView(Ui.text(this, getString(R.string.update_other_key, r.version), 15, Ui.MUTED, false),
-                    Ui.below(this, 12));
+        boolean debugKey = Updater.stuckOnDebugKey(this);
+        if (debugKey || Updater.foreignKey(this) || Updater.otherKey(this, r)) {
+            // Not a button that can only fail again (LUCH-29, LUCH-42): what to do instead, where the release is, and
+            // the button that opens it.
+            content.addView(Ui.text(this, getString(debugKey ? R.string.update_debug_key : R.string.update_other_key,
+                    r.version, Updater.RELEASE_APK, Updater.RELEASES_ALS), 15, Ui.MUTED, false), Ui.below(this, 12));
+            content.addView(Ui.button(this, getString(R.string.update_download), false, v -> openReleases()), pill(12));
+            String note = Updater.note;
+            if (note != null) content.addView(Ui.text(this, note, 15, Ui.MUTED, false), Ui.below(this, 12));
             return;
         }
         Button b = Ui.button(this, Updater.installing ? getString(R.string.update_installing) : getString(R.string.update_to, r.version),
@@ -2125,7 +2161,7 @@ public class StatusActivity extends Activity {
         if (!show.isEmpty()) text = text.isEmpty() ? show : text + "\n" + show;
         v.setText(text);
         v.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
-        boolean controls = !TvLevels.buttons(receiverId).isEmpty();
+        boolean controls = !TvLevels.buttons(receiverId).isEmpty() || movable(receiverId) != null;
         v.setClickable(controls);
         v.setOnClickListener(controls ? x -> showControls(receiverId) : null);
     }
@@ -2135,20 +2171,97 @@ public class StatusActivity extends Activity {
         Luch.Receiver to = null;
         for (Luch.Receiver r : Luch.receivers()) if (r.id.equals(receiverId)) to = r;
         java.util.List<TvShow.Button> buttons = TvLevels.buttons(receiverId);
-        if (to == null || buttons.isEmpty()) return;
-        String[] labels = new String[buttons.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = buttons.get(i).label;
+        // "Move to ▸" last, when the show there is this phone's own (PROTOCOL.md 4p)
+        boolean move = movable(receiverId) != null;
+        if (to == null || (buttons.isEmpty() && !move)) return;
+        String[] labels = new String[buttons.size() + (move ? 1 : 0)];
+        for (int i = 0; i < buttons.size(); i++) labels[i] = buttons.get(i).label;
+        if (move) labels[labels.length - 1] = getString(R.string.move_to);
         Luch.Receiver tv = to;
         new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.show_controls_title, tv.name))
-                .setItems(labels, (d, i) -> new Thread(() -> {
-                    String no = ShowControl.press(getApplicationContext(), tv, buttons.get(i));
-                    if (no != null) {
-                        runOnUiThread(() -> android.widget.Toast.makeText(this,
-                                getString(R.string.show_control_failed, no), android.widget.Toast.LENGTH_LONG).show());
+                .setItems(labels, (d, i) -> {
+                    if (i == buttons.size()) {
+                        moveMenu(receiverId);
+                        return;
                     }
-                }, "luch-show-control").start())
+                    new Thread(() -> {
+                        String no = ShowControl.press(getApplicationContext(), tv, buttons.get(i));
+                        if (no != null) {
+                            runOnUiThread(() -> android.widget.Toast.makeText(this,
+                                    getString(R.string.show_control_failed, no), android.widget.Toast.LENGTH_LONG).show());
+                        }
+                    }, "luch-show-control").start();
+                })
                 .show();
+    }
+
+    /** The kind of this phone's own show on a TV that "Move to" moves (4p): "media", "mirror", or null. */
+    private static String movable(String receiverId) {
+        String kind = CastService.movable(receiverId);
+        return kind != null ? kind : Sender.movable(receiverId);
+    }
+
+    /**
+     * "Move to ▸" (PROTOCOL.md 4p): the other TVs this phone's show on {@code onId} may go to, in the list's order, a
+     * TV whose ways cannot take it greyed out with why (Handover.targets); a tap moves it there.
+     */
+    private boolean moveMenu(String onId) {
+        String kind = movable(onId);
+        if (kind == null) {
+            Toast.makeText(this, R.string.move_nothing, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        List<Luch.Receiver> list = ReceiverChoice.order(OtherTvs.listed(Luch.receivers()), null);
+        List<Handover.Tv> tvs = new java.util.ArrayList<>();
+        for (Luch.Receiver r : list) {
+            List<String> ways = new java.util.ArrayList<>();
+            for (Ways.Way w : Ways.forReceiver(r)) ways.add(w.key);
+            tvs.add(new Handover.Tv(r.id, r.name, ways, TvLevels.modes(r.id)));
+        }
+        List<Handover.Item> items = Handover.targets(kind, onId, tvs, Sender.MIRROR_WAYS);
+        if (items.isEmpty()) {
+            Toast.makeText(this, R.string.move_none, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        String[] labels = new String[items.size()];
+        for (int i = 0; i < labels.length; i++) {
+            // the reason in the person's language; Handover's English is the one parity holds
+            Handover.Item it = items.get(i);
+            labels[i] = it.enabled() ? it.label : it.label.substring(0, it.label.length() - it.reason.length())
+                    + MoveWords.reason(this, it.reason);
+        }
+        android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(this,
+                android.R.layout.select_dialog_item, labels) {
+            @Override
+            public boolean areAllItemsEnabled() {
+                return false;
+            }
+
+            @Override
+            public boolean isEnabled(int position) {
+                return items.get(position).enabled();
+            }
+
+            @Override
+            public View getView(int position, View convert, ViewGroup parent) {
+                View v = super.getView(position, convert, parent);
+                v.setAlpha(isEnabled(position) ? 1f : 0.4f);
+                return v;
+            }
+        };
+        new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(R.string.move_to_title)
+                .setAdapter(adapter, (d, i) -> {
+                    Handover.Item it = items.get(i);
+                    if (!it.enabled()) return;
+                    Luch.Receiver to = null;
+                    for (Luch.Receiver r : list) if (r.id.equals(it.id)) to = r;
+                    boolean started = to != null && ("media".equals(kind) ? CastService.move(this, to) : Sender.move(this, to));
+                    if (!started) Toast.makeText(this, R.string.move_nothing, Toast.LENGTH_SHORT).show();
+                })
+                .show();
+        return true;
     }
 
     /** One TV: its name and address, its photos (the gallery, on it), its screen button, and the way to it. */
@@ -2223,6 +2336,15 @@ public class StatusActivity extends Activity {
                 : getString(R.string.tv_photos_on);
         col.addView(Ui.text(this, what, 14, Ui.MUTED, false));
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (CastService.movable(n.receiverId) != null) {
+            // "Move to ▸" (PROTOCOL.md 4p): the video goes on on another TV
+            Button moveTo = Ui.button(this, getString(R.string.move_to), false, R.drawable.ic_cast, v -> moveMenu(n.receiverId));
+            moveTo.setTextSize(15);
+            moveTo.setPadding(dp(14), 0, dp(16), 0);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44));
+            mp.rightMargin = dp(8);
+            card.addView(moveTo, mp);
+        }
         Button stop = Ui.button(this, getString(R.string.action_stop), true, R.drawable.ic_stop, v -> CastService.cancel());
         stop.setTextSize(15);
         stop.setPadding(dp(14), 0, dp(16), 0);

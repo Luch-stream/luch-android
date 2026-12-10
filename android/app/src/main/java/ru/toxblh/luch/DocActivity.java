@@ -298,14 +298,14 @@ public class DocActivity extends Activity {
         render(p, true);
     }
 
-    /** The last page asked of the worker: an older one done after it is dropped. */
-    private volatile int rendering;
+    /** The renders asked of the worker: an older one done after a newer was asked is dropped. */
+    private final PageRenders renders = new PageRenders();
 
     /**
      * Renders page {@code p} on the worker, where PdfRenderer is used and closed (a page for a 4K panel takes a while,
      * not on the main thread), and puts it up. {@code turned}: a page turned to, scrolled to its top, with its ink and
      * badge, and the sender told; else the same page again for other pixels (SharpStill's scale changed), where it
-     * was, nobody told.
+     * was, nobody told; unless it replaces a turn to that page not put up yet: then it is put up as that turn.
      */
     private void render(int p, boolean turned) {
         final PdfRenderer r = renderer;
@@ -324,10 +324,10 @@ public class DocActivity extends Activity {
         final long max = 4L * sw * sh;
         final boolean wide = byWidth;
         final int pages = r.getPageCount();
-        final int ticket = ++rendering;
+        final int ticket = renders.ask(p, turned);
         try {
             worker.execute(() -> {
-                if (ticket != rendering) return;   // turned on already: that page is next in line
+                if (!renders.current(ticket)) return;   // turned on already: that page is next in line
                 Bitmap bmp;
                 try (PdfRenderer.Page pg = r.openPage(p)) {
                     int[] size = target(pg.getWidth(), pg.getHeight(), w, h, wide, max);
@@ -340,8 +340,8 @@ public class DocActivity extends Activity {
                 }
                 final Bitmap page = bmp;
                 main.post(() -> {
-                    if (ticket != rendering || r != renderer || isDestroyed()) return;
-                    put(d, page, p, pages, wide, turned);
+                    if (!renders.current(ticket) || r != renderer || isDestroyed()) return;
+                    put(d, page, p, pages, wide, renders.putUp(p));
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {

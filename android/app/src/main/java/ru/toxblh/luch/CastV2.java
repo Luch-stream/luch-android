@@ -422,6 +422,10 @@ final class CastV2 implements Closeable {
         private boolean picture;
         /** While a LOAD of ours is on its way: the old media's IDLE (INTERRUPTED) it brings is ours, not news. */
         private boolean loading;
+        /** The speed, the media's tracks as the device lists them, and the ones on (activeTrackIds). */
+        private double rate = 1;
+        private JSONArray mediaTracks;
+        private java.util.List<Long> active = new java.util.ArrayList<>();
 
         Player(OtherTv tv) {
             this.tv = tv;
@@ -480,6 +484,9 @@ final class CastV2 implements Closeable {
                 dur = 0;
                 played = false;
                 picture = item.photo;
+                rate = 1;
+                mediaTracks = null;
+                active = new java.util.ArrayList<>();
                 mediaSession = -1;   // the answer names the new media's session
                 status(a);
             }
@@ -536,12 +543,98 @@ final class CastV2 implements Closeable {
                     if (dur > 0) s.pos = Math.min(s.pos, dur);
                 }
                 s.dur = dur;
+                s.rate = rate;
+                if (mediaTracks != null) {
+                    s.tracks = luchTracks();
+                    s.sel = luchSel();
+                }
                 if (s.state != null && s.state.startsWith("error:")) {
                     s.detail = s.state.substring(6);
                     s.state = "error";
                 }
             }
             return s;
+        }
+
+        @Override
+        public void rate(double r) throws IOException {
+            int ms = mediaSession;
+            if (ms < 0) throw new IOException("nothing plays");
+            ch.request(transport, NS_MEDIA, obj("type", "SET_PLAYBACK_RATE", "mediaSessionId", ms, "playbackRate", r));
+        }
+
+        /**
+         * EDIT_TRACKS_INFO: the track {@code id} (a trackId of the media's) on, the other tracks of its kind off,
+         * the rest (the picture's) as they are.
+         */
+        @Override
+        public void track(String kind, String id) throws IOException {
+            int ms = mediaSession;
+            java.util.List<Long> on;
+            synchronized (this) {
+                if (ms < 0 || mediaTracks == null) throw new IOException("no tracks listed");
+                String type = "audio".equals(kind) ? "AUDIO" : "TEXT";
+                on = new java.util.ArrayList<>();
+                for (Long t : active) if (!type.equals(typeOf(t))) on.add(t);
+                if (id != null) {
+                    long want;
+                    try {
+                        want = Long.parseLong(id);
+                    } catch (NumberFormatException e) {
+                        throw new IOException("no such track: " + id);
+                    }
+                    if (!type.equals(typeOf(want))) throw new IOException("no such track: " + id);
+                    on.add(want);
+                }
+                java.util.Collections.sort(on);
+            }
+            JSONArray ids = new JSONArray();
+            for (Long t : on) ids.put(t);
+            ch.request(transport, NS_MEDIA, obj("type", "EDIT_TRACKS_INFO", "mediaSessionId", ms, "activeTrackIds", ids));
+            // the next edit (the subtitles after the sound) starts from this one, not from a status still to come
+            synchronized (this) {
+                active = on;
+            }
+        }
+
+        /** A track's type ("AUDIO", "TEXT", "VIDEO") by its id, null when not listed. Held: this. */
+        private String typeOf(long id) {
+            for (int i = 0; mediaTracks != null && i < mediaTracks.length(); i++) {
+                JSONObject t = mediaTracks.optJSONObject(i);
+                if (t != null && t.optLong("trackId", -1) == id) return t.optString("type");
+            }
+            return null;
+        }
+
+        /** The media's sound tracks and subtitles in Luch's form (ids: the trackIds). Held: this. */
+        private JSONObject luchTracks() {
+            JSONArray audio = new JSONArray(), sub = new JSONArray();
+            for (int i = 0; i < mediaTracks.length(); i++) {
+                JSONObject t = mediaTracks.optJSONObject(i);
+                if (t == null) continue;
+                String type = t.optString("type");
+                if (!"AUDIO".equals(type) && !"TEXT".equals(type)) continue;
+                JSONObject o = obj("id", String.valueOf(t.optLong("trackId")));
+                try {
+                    if (!t.optString("language").isEmpty()) o.put("lang", t.optString("language"));
+                    if (!t.optString("name").isEmpty()) o.put("label", t.optString("name"));
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+                ("AUDIO".equals(type) ? audio : sub).put(o);
+            }
+            return obj("audio", audio, "sub", sub);
+        }
+
+        /** The tracks on, in Luch's form: {"audio": id or null, "sub": id or null}. Held: this. */
+        private JSONObject luchSel() {
+            Object audio = JSONObject.NULL, sub = JSONObject.NULL;
+            for (Long t : active) {
+                String type = typeOf(t);
+                if ("AUDIO".equals(type) && audio == JSONObject.NULL) audio = String.valueOf(t);
+                if ("TEXT".equals(type) && sub == JSONObject.NULL) sub = String.valueOf(t);
+            }
+            return obj("audio", audio, "sub", sub);
         }
 
         /** Reads a MEDIA_STATUS into the state: Cast's player states as Luch's. Held: this. */
@@ -569,6 +662,13 @@ final class CastV2 implements Closeable {
             }
             JSONObject media = st.optJSONObject("media");
             if (media != null && media.optDouble("duration", 0) > 0) dur = media.optDouble("duration");
+            if (media != null && media.optJSONArray("tracks") != null) mediaTracks = media.optJSONArray("tracks");
+            if (st.has("playbackRate")) rate = st.optDouble("playbackRate", rate);
+            JSONArray on = st.optJSONArray("activeTrackIds");
+            if (on != null) {
+                active = new java.util.ArrayList<>();
+                for (int i = 0; i < on.length(); i++) active.add(on.optLong(i));
+            }
             switch (st.optString("playerState")) {
                 case "PLAYING":
                     played = true;

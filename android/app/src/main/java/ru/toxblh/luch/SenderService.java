@@ -31,8 +31,32 @@ public class SenderService extends Service {
         Compat.startForegroundService(context, i);
     }
 
+    private static final String ACTION_MOVED = "ru.toxblh.luch.SENDING_MOVED";
+
+    /** The screen moved to {@code to} (PROTOCOL.md 4p): the notification names it. */
+    static void moved(Context context, Luch.Receiver to) {
+        try {
+            context.startService(new Intent(context, SenderService.class).setAction(ACTION_MOVED).putExtra("rx_name", to.name)
+                    .putExtra("rx", to.id));
+        } catch (RuntimeException notNow) {
+            // the service is in the foreground while it sends; a refusal leaves the old name only
+        }
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_MOVED.equals(intent.getAction())) {
+            // only while the session it names sends: one that ended meanwhile leaves nothing to name
+            Sender.Session s = Sender.current;
+            String id = intent.getStringExtra("rx");
+            try {
+                if (Sender.active() && s != null && s.to.id.equals(id)) goForeground(intent.getStringExtra("rx_name"), id);
+                else stopSelf();
+            } catch (RuntimeException notNow) {
+                stopSelf();
+            }
+            return START_NOT_STICKY;
+        }
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
             Sender.stop();
             stopSelf();
@@ -41,7 +65,7 @@ public class SenderService extends Service {
         Luch.Receiver to = receiver(intent);
         // First of all: started with startForegroundService, it must be in the foreground within seconds even when it
         // stops at once, or Android ends the app (ForegroundServiceDidNotStartInTimeException).
-        goForeground(to != null ? to.name : getString(R.string.app_name));
+        goForeground(to != null ? to.name : getString(R.string.app_name), to != null ? to.id : null);
         if (to == null) {
             stopSelf();
             return START_NOT_STICKY;
@@ -66,7 +90,7 @@ public class SenderService extends Service {
                 android.util.Log.w(LuchService.TAG, "screen capture refused, asking again: " + refused.getMessage());
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                     try {
-                        goForeground(to.name);
+                        goForeground(to.name, to.id);
                     } catch (RuntimeException ignored) {
                         // already in the foreground, or refused: the capture below says which
                     }
@@ -104,7 +128,9 @@ public class SenderService extends Service {
                 intent.getIntExtra("rx_port", Luch.PORT), intent.getStringExtra("rx_codecs"), intent.getIntExtra("rx_tls", 0));
     }
 
-    private void goForeground(String to) {
+    /** In the foreground, sending to {@code to}; {@code id}: its receiver, whose show "Move to ▸" moves (4p). */
+    @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
+    private void goForeground(String to, String id) {
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager.class).createNotificationChannel(
@@ -115,8 +141,15 @@ public class SenderService extends Service {
         }
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SenderService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = b.setSmallIcon(R.drawable.ic_luch).setContentTitle(getString(R.string.sender_notification, to))
-                .setContentText(getString(R.string.action_stop_send)).setContentIntent(stop).setOngoing(true).build();
+        b.setSmallIcon(R.drawable.ic_luch).setContentTitle(getString(R.string.sender_notification, to))
+                .setContentText(getString(R.string.action_stop_send)).setContentIntent(stop).setOngoing(true);
+        if (id != null) {
+            b.addAction(android.R.drawable.ic_menu_share, getString(R.string.move_to), PendingIntent.getActivity(this, 2,
+                    new Intent(this, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(StatusActivity.EXTRA_MOVE, id),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+        Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(3, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
         } else {

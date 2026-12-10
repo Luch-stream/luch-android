@@ -81,6 +81,8 @@ public final class ReportActivity extends Activity {
 
     private MediaRecorder recorder;
     private File recording, kept;
+    /** Send was pressed once with nothing written (LUCH-3): the next press sends the log alone. */
+    private boolean askedBlank;
     private int keptSeconds;
     private long recordStart;
     private boolean tooBig;
@@ -766,6 +768,17 @@ public final class ReportActivity extends Activity {
         stopVoice();
         if (dsn == null) {   // a build that sends nowhere: Send makes the file
             onShare();
+            return;
+        }
+        if (page != null) takeFromPhone();   // what the phone sent counts as written
+        boolean files = page != null && !page.files().isEmpty();
+        if (ReportUpload.askFirst(what.getText().toString(), kept != null, files, askedBlank)) {
+            // LUCH-3: a report with nothing written carries the log alone; ask once, a second press sends it.
+            askedBlank = true;
+            // A toast: setError's text shows only while the field has focus, and focus goes to Say it.
+            Toast.makeText(this, R.string.report_blank, Toast.LENGTH_LONG).show();
+            what.setError(getString(R.string.report_blank));
+            (voice != null && voice.getVisibility() == View.VISIBLE && voice.isEnabled() ? voice : what).requestFocus();
             return;
         }
         // One send per report: a second press, or this form made again while it is on its way, watches that one.

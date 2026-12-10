@@ -156,11 +156,12 @@
     <string name="setting_paired">Забути запам’ятовані комп’ютери (%d)</string>
     <string name="forget_title">Забути запам’ятовані тут комп’ютери (%d)?</string>
     <string name="forget_message">Щоб знову показувати тут, кожному з них знадобиться код із цього екрана.</string>
-    <string name="update_other_key">Вийшла версія Luch %s, але ця копія підписана іншим ключем і не може оновитися сама: видаліть її та встановіть нову версію зі сторінки випусків.</string>
+    <string name="update_unverified">Luch %1$s не вдалося перевірити тут, хоча він підписаний так само, як ця копія. Встановіть його вручну поверх цієї, видаляти не потрібно: %2$s</string>
+    <string name="update_other_key">Вийшла версія Luch %1$s, але ця копія підписана не тим ключем, що випуски, і не може оновитися сама. Видаліть її та встановіть нову версію: %2$s (або з %3$s).</string>
     <string name="pair_toast_code">%1$s хоче підключитися. Код: %2$s (введіть його там)</string>
     <string name="pair_toast_ask">%s просить дозволу підключитися: щоб відповісти, відкрийте Luch на цьому телевізорі</string>
     <string name="send_no_capture">Цей пристрій не може показувати свій екран: у його системі немає захоплення екрана.</string>
-    <string name="update_debug_key">Вийшла версія Luch %s, але це тестова збірка, підписана налагоджувальним ключем: вона ніколи не зможе оновитися сама. Видаліть її та встановіть luch-release.apk зі сторінки випусків.</string>
+    <string name="update_debug_key">Вийшла версія Luch %1$s, але це тестова збірка, підписана налагоджувальним ключем: вона ніколи не зможе оновитися сама. Видаліть її та встановіть випуск: %2$s (або з %3$s).</string>
     <string name="forget_yes">Забути</string>
     <string name="blocked_row">%1$s: заблоковано ще на %2$d хв після відмов</string>
     <string name="unblock">Розблокувати</string>
@@ -180,6 +181,7 @@
          to the developers in a build with a report DSN. -->
     <string name="report_problem">Повідомити про проблему</string>
     <string name="report_question">Що пішло не так?</string>
+    <string name="report_blank">Поки нічого не написано: скажіть або напишіть кілька слів про те, що пішло не так. Натисніть «Надіслати розробникам» ще раз, щоб надіслати лише журнал.</string>
     <string name="report_hint">Скажіть або напишіть: вистачить кількох слів</string>
     <string name="report_attached">Само додасться: журнал Luch, цей пристрій, версії Android і Luch, останні сеанси та звіти про збої. Звіт %s.</string>
     <string name="report_say">Сказати</string>
@@ -258,6 +260,19 @@
     <string name="cast_stopped_elsewhere">%s зупинив показ</string>
     <string name="show_controls_title">На «%s»</string>
     <string name="show_control_failed">Телевізор цього не зробив: %s</string>
+    <string name="move_to">Перенести на ▸</string>
+    <string name="move_to_title">Перенести на</string>
+    <string name="move_none">Немає іншого телевізора, куди перенести</string>
+    <string name="move_nothing">Зараз нічого переносити</string>
+    <string name="move_done">Перенесено на «%1$s»</string>
+    <string name="move_failed_still">Не вдалося перенести на «%1$s»: %2$s. Лишається на «%3$s».</string>
+    <string name="move_failed">Не вдалося перенести на «%1$s»: %2$s.</string>
+    <string name="move_why_not_started">не запустилося</string>
+    <string name="move_why_timeout">не запустилося за 30 с</string>
+    <string name="move_no_video">не відтворює відео</string>
+    <string name="move_no_screen">не може показати цей екран</string>
+    <string name="move_no_sound">не може відтворити цей звук</string>
+    <string name="move_moving">Переноситься на «%s»…</string>
     <string name="sender_capture_refused">Android не дозволив Лучу знімати екран: спробуйте ще раз</string>
     <string name="cast_vpn">Увімкнено VPN, і він спрямовує локальний трафік телефона в тунель, тому до ТБ не достукатися. У застосунку VPN виключіть Luch (WireGuard: «Виключені застосунки») або пропустіть локальну мережу повз тунель і спробуйте знову.</string>
     <string name="cast_no_link">Нема чого показати: немає ні файлу, ні посилання</string>

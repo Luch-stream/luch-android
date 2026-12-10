@@ -61,10 +61,8 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
     private static final String FAILED_ON = "failed_on";
     /** Set before the first frame is drawn, cleared once it was checked or the screen went away without dying. */
     private static final String TRYING_ON = "trying_on";
-    /** The first frame's check: this small, this long after it was posted, this many tries. */
+    /** The first frame's check: this small ({@link Sharpness#afterCheck} says what follows it). */
     private static final int CHECK_W = 64;
-    private static final long CHECK_AFTER_MS = 400;
-    private static final int CHECK_TRIES = 5;
 
     private static int maxTexture = -1;
     /** Something failed in this process (any still screen): the window's size from then on. */
@@ -79,6 +77,8 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
     private volatile Sharpness size;
     private boolean ready, pending, chosen, trying;
     private int checks;
+    /** Tries that ended with no verdict on this screen: after {@link Sharpness#UNTOLD_TRIES} no more (dark content). */
+    private int untold;
     /** The scale {@link #scale()} last gave out: a choice that keeps it rescales nothing. */
     private float told = Float.NaN;
     /** Where each layer was and how it looked at the last frame drawn: a move, a scroll or a fade draws again. */
@@ -344,7 +344,8 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
         Surface surface = getHolder().getSurface();
         if (surface == null || !surface.isValid()) return;
         float[] seen = look();
-        if (!checkedHere && !trying) startTrying();
+        boolean checking = !checkedHere && untold < Sharpness.UNTOLD_TRIES;
+        if (checking && !trying) startTrying();
         boolean failed = false;
         Canvas c = null;
         try {
@@ -369,9 +370,9 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
         }
         if (failed) {
             fail(false);
-        } else if (!checkedHere) {
+        } else if (checking) {
             removeCallbacks(check);
-            postDelayed(check, CHECK_AFTER_MS);
+            postDelayed(check, Sharpness.CHECK_AFTER_MS);
         }
     }
 
@@ -391,28 +392,52 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
         try {
             drawLayers(c, look());
         } catch (RuntimeException e) {
-            return;   // a layer that cannot draw in software (a hardware bitmap): nothing to tell by
+            // A layer that cannot draw in software (a hardware bitmap): nothing to tell by this time.
+            drawn.recycle();
+            copied.recycle();
+            next(null, "a layer draws in hardware only", s);
+            return;
         }
         PixelCopy.request(this, copied, result -> {
             Boolean blank = null;
             if (result == PixelCopy.SUCCESS) blank = Sharpness.blank(pixels(drawn), pixels(copied));
             drawn.recycle();
             copied.recycle();
-            if (blank == Boolean.TRUE) {
+            next(blank, "PixelCopy " + result, s);
+        }, getHandler());
+    }
+
+    /**
+     * What follows a check ({@link Sharpness#afterCheck}): a verdict ends the try; one that could not tell (a dark
+     * picture, PixelCopy failing) is asked again a moment later, and after the last the try ends with no verdict: the
+     * next frame drawn tries again. Never left open until that frame (a still page may have none).
+     */
+    private void next(Boolean blank, String why, Sharpness s) {
+        if (!trying || checkedHere) return;   // a late answer: the screen went, failed, or was told already
+        switch (Sharpness.afterCheck(blank, ++checks)) {
+            case FAIL:
                 Log.w(LuchService.TAG, "still screen: the first frame at " + s.width + "x" + s.height
                         + " reads back black, the window's size on this firmware");
                 fail(true);
-            } else if (blank == Boolean.FALSE) {
+                break;
+            case SHOWS:
                 Log.i(LuchService.TAG, "still screen: the first frame at " + s.width + "x" + s.height + " holds the picture");
                 checkedHere = true;
                 stopTrying();
-            } else if (++checks >= CHECK_TRIES) {
-                // Never told (black pictures only, PixelCopy failing): no verdict, and no failure kept either.
-                Log.i(LuchService.TAG, "still screen: the first frame could not be checked (" + result + ")");
-                checkedHere = true;
+                break;
+            case AGAIN:
+                removeCallbacks(check);
+                postDelayed(check, Sharpness.CHECK_AFTER_MS);
+                break;
+            default:
+                // Not told yet (a photo still on its way on a black screen, a dark picture): this try ends, and the
+                // next frame drawn starts another with its own checks, so the real picture is still checked; after a
+                // few on this screen, none (content that stays dark would keep a try open most of the time).
+                Log.i(LuchService.TAG, "still screen: the first frame could not be checked yet (" + why + ")");
+                checks = 0;
+                untold++;
                 stopTrying();
-            }
-        }, getHandler());
+        }
     }
 
     private static int[] pixels(Bitmap b) {

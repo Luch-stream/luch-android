@@ -371,6 +371,14 @@ final class ReportUpload {
         return firstLine(r.what);
     }
 
+    /**
+     * Whether Send should first ask for a few words (LUCH-3: reports with nothing written): the field empty, no
+     * recording and no files, and not asked yet on this form. The second press sends the log as it is.
+     */
+    static boolean askFirst(String what, boolean voice, boolean files, boolean askedBefore) {
+        return !askedBefore && !voice && !files && (what == null || what.trim().isEmpty());
+    }
+
     static String firstLine(String what) {
         String t = what == null ? "" : what.trim();
         if (t.isEmpty()) return "(nothing written)";

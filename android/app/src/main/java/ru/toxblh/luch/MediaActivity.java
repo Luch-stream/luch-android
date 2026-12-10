@@ -106,6 +106,15 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     /** The presenter's pointer and ink over the video (PROTOCOL.md 4h). */
     private InkView ink;
     private TextView subtitle, message, title, time, badge;
+    /** The tab the video came from, over the title (PROTOCOL.md 4b, "The page"). */
+    private LinearLayout siteRow;
+    private android.widget.ImageView siteIcon;
+    private TextView siteText;
+    /** Subtitles, quality and speed under the controls: at the start and with up (PlayerLine). */
+    private TextView stateLine;
+    private boolean lineShownAtStart;
+    /** Whether the controls are up (or coming up), as against hidden or fading out. */
+    private boolean osdVisible;
     private Bar bar;
     private LinearLayout osd;
     /** Seeking held on the remote: where it will go once the key is let go, or -1. */
@@ -156,9 +165,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         if ("loading".equals(state) && !prepared) fail("did not load in " + LOAD_MS / 1000 + " s");
     };
     private final Runnable hideOsd = () -> {
-        if (seekTarget < 0 && "playing".equals(state) && !choices.isOpen()) {
-            osd.animate().alpha(0f).setDuration(300).start();
-        }
+        if (seekTarget < 0 && "playing".equals(state) && !choices.isOpen()) fadeOsd(300);
     };
     private final Runnable tickOsd = new Runnable() {
         @Override
@@ -202,6 +209,23 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         osd.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE0000000, 0x00000000}));
+        siteRow = new LinearLayout(this);
+        siteRow.setOrientation(LinearLayout.HORIZONTAL);
+        siteRow.setGravity(Gravity.CENTER_VERTICAL);
+        siteIcon = new android.widget.ImageView(this);
+        siteIcon.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20));
+        ip.rightMargin = Ui.dp(this, 8);
+        siteRow.addView(siteIcon, ip);
+        siteText = Ui.text(this, "", 16, Ui.MUTED, false);
+        siteText.setSingleLine(true);
+        siteText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        siteRow.addView(siteText);
+        siteRow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        srp.bottomMargin = Ui.dp(this, 6);
+        osd.addView(siteRow, srp);
         title = Ui.text(this, "", 22, Ui.TEXT, true);
         osd.addView(title);
         bar = new Bar(this);
@@ -215,6 +239,12 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         badge = Ui.text(this, "", 16, Ui.AMBER, true);
         row.addView(badge);
         osd.addView(row);
+        stateLine = Ui.text(this, "", 16, Ui.TEXT, false);
+        stateLine.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp2.topMargin = Ui.dp(this, 8);
+        osd.addView(stateLine, lp2);
         choices = new PlayerBar(this);
         choices.setVisibility(View.GONE);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -276,6 +306,9 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         resumeAt = (long) (m.start * 1000);
         videoW = videoH = 0;
         title.setText(m.title);
+        showPage(m);
+        lineShownAtStart = false;
+        stateLine.setVisibility(View.GONE);
         message.setText(m.title.isEmpty() ? getString(R.string.media_loading) : m.title + "\n" + getString(R.string.media_loading));
         subtitle.setText("");
         state = "loading";
@@ -745,6 +778,10 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private void setState(String s) {
         state = s;
         report(null);
+        if ("playing".equals(s) && !lineShownAtStart) {
+            lineShownAtStart = true;   // once a video starts: what it plays with
+            showLine();
+        }
         showOsd();
     }
 
@@ -881,8 +918,92 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         updateOsd();
         osd.animate().cancel();
         osd.setAlpha(1f);
+        osdVisible = true;
         main.removeCallbacks(hideOsd);
         main.postDelayed(hideOsd, OSD_MS);
+    }
+
+    /** The controls fade out; the state line goes with them (it comes back at the next start, or with up). */
+    private void fadeOsd(long ms) {
+        main.removeCallbacks(hideOsd);
+        osdVisible = false;
+        osd.animate().alpha(0f).setDuration(ms).withEndAction(() -> {
+            if (!osdVisible) stateLine.setVisibility(View.GONE);
+        }).start();
+    }
+
+    /** Up: the controls come up with the state line, or go when they are up. */
+    private void toggleOsd() {
+        if (osdVisible && seekTarget < 0) {
+            fadeOsd(200);
+        } else {
+            showLine();
+            showOsd();
+        }
+    }
+
+    private void showLine() {
+        updateLine();
+        stateLine.setVisibility(View.VISIBLE);
+    }
+
+    private void updateLine() {
+        MediaCast m = cast;
+        boolean hasSubs = false;
+        String sub = null;
+        try {
+            JSONObject st = stateJson(null);
+            JSONArray subs = st.optJSONObject("tracks").optJSONArray("sub");
+            hasSubs = subs != null && subs.length() > 0;
+            JSONObject sel = st.optJSONObject("sel");
+            if (hasSubs && !sel.isNull("sub")) sub = label(subs, sel.optString("sub"), null);
+        } catch (JSONException ignored) {
+        }
+        String source = m != null && m.qualities.size() > 1 ? MediaLink.qualityLabel(currentQuality(m)) : "";
+        stateLine.setText(PlayerLine.text(new PlayerLine.Words(getString(R.string.media_subs_short),
+                getString(R.string.media_subs_off), getString(R.string.media_speed_title)),
+                hasSubs, sub, videoW, videoH, source, rate));
+    }
+
+    /** The tab's icon and title over the media's title, when the sender said (PROTOCOL.md 4b, "The page"). */
+    private void showPage(MediaCast m) {
+        TabPage p = m.page;
+        String line = p == null ? "" : p.line(m.title);
+        siteText.setText(line);
+        siteIcon.setImageDrawable(null);
+        siteIcon.setVisibility(View.GONE);
+        siteRow.setVisibility(line.isEmpty() ? View.GONE : View.VISIBLE);
+        if (p == null || p.icon.isEmpty()) return;
+        int px = Ui.dp(this, 20);
+        new Thread(() -> {
+            android.graphics.Bitmap b = TvSession.fetchPicture(p.icon, Math.max(px, 64));
+            if (b == null) return;
+            runOnUiThread(() -> {
+                if (cast != m || isFinishing()) return;
+                siteIcon.setImageBitmap(b);
+                siteIcon.setVisibility(View.VISIBLE);
+                siteRow.setVisibility(View.VISIBLE);
+            });
+        }, "luch-page-icon").start();
+    }
+
+    /** For tests: whether the controls are up. */
+    boolean osdUp() {
+        return osdVisible;
+    }
+
+    /** For tests: the state line while it shows, else null. */
+    String stateLineShown() {
+        return osdVisible && stateLine.getVisibility() == View.VISIBLE ? stateLine.getText().toString() : null;
+    }
+
+    /** For tests: the tab's line over the title ("" when none), and whether its icon shows. */
+    String siteLine() {
+        return siteRow.getVisibility() == View.VISIBLE ? siteText.getText().toString() : "";
+    }
+
+    boolean siteIconShown() {
+        return siteIcon.getVisibility() == View.VISIBLE && siteIcon.getDrawable() != null;
     }
 
     private void updateOsd() {
@@ -894,6 +1015,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         if ("paused".equals(state)) b = getString(R.string.media_paused);
         if (rate != 1f) b = (b.isEmpty() ? "" : b + "  ·  ") + speed(rate);
         badge.setText(b);
+        if (stateLine.getVisibility() == View.VISIBLE) updateLine();
     }
 
     static String speed(float r) {
@@ -1142,7 +1264,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                 holdSeek(1, e.getRepeatCount());
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
-                showOsd();
+                toggleOsd();
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_MENU:

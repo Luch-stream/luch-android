@@ -402,7 +402,26 @@ final class Updater {
     /** Whether release {@code r} was found signed with a key other than this copy's: it cannot install over it. */
     static boolean otherKey(Context context, Release r) {
         return r != null && r.version.equals(context.getSharedPreferences("luch", Context.MODE_PRIVATE)
+                .getString(OTHER_KEY, "")) && !misread(realFeed(context), mine(context));
+    }
+
+    /**
+     * Whether this release's download was already refused by the key check, misread or not: not fetched again by
+     * itself every day (the status screen's button still tries, and then says what to do).
+     */
+    static boolean failedOnKey(Context context, Release r) {
+        return r != null && r.version.equals(context.getSharedPreferences("luch", Context.MODE_PRIVATE)
                 .getString(OTHER_KEY, ""));
+    }
+
+    /**
+     * Whether a release remembered as "signed with another key" was a misread: this copy has the release key and
+     * the feed is the real one, so the release has it too. Up to 0.6.2 Android 9 read no certificates from the
+     * download and took every release for another key's (LUCH-29, HiDPT Hi3751V350); once such a TV has a fixed
+     * version, the remembered verdict must not keep it from the next update.
+     */
+    static boolean misread(boolean realFeed, byte[][] mine) {
+        return realFeed && releaseKey(mine);
     }
 
     static boolean offered(Context context) {
@@ -419,6 +438,74 @@ final class Updater {
     static boolean stuckOnDebugKey(Context context) {
         return enabled() && !context.getPackageName().endsWith(".dev") && LATEST.equals(latestUrl(context))
                 && debugSigned(context);
+    }
+
+    /**
+     * SHA-256 of the certificate every release since 0.3 is signed with (CN=Luch, O=Toxblh), on GitHub and on ALS
+     * alike: the key has never changed. A public value, as any APK's certificate is.
+     */
+    static final String RELEASE_CERT_SHA256 = "fd29e3a6b24ec724aa9c831711d423e9cb5c16ce80b90ed54e94890e6ca25d81";
+
+    /** Whether one of these certificates is the release key's. */
+    static boolean releaseKey(byte[][] certs) {
+        if (certs == null) return false;
+        try {
+            for (byte[] c : certs) {
+                if (c != null && hex(MessageDigest.getInstance("SHA-256").digest(c)).equals(RELEASE_CERT_SHA256)) return true;
+            }
+        } catch (NoSuchAlgorithmException e) {
+            return false;
+        }
+        return false;
+    }
+
+    /**
+     * Whether a copy signed with {@code mine} can never take a release from the real feed: its signer was read and is
+     * not the release key (LUCH-29, LUCH-42: luch-debug.apk published under the real id up to 0.5.1, a fork's or
+     * one's own build). Not with a feed of one's own ({@code ownFeed}: the emulator tests of docs/updates.md sign
+     * their releases like the copy), and not when nothing was read: the downloaded APK's check decides then.
+     */
+    static boolean foreignKey(boolean ownFeed, byte[][] mine) {
+        return !ownFeed && mine != null && mine.length > 0 && !releaseKey(mine);
+    }
+
+    /**
+     * {@link #foreignKey(boolean, byte[][])} for this copy: the status screen says how to move to the release (the
+     * link to it) rather than offering an update that would fail after the download, and nothing is fetched.
+     */
+    static boolean foreignKey(Context context) {
+        if (!enabled() || context.getPackageName().endsWith(".dev")) return false;
+        return foreignKey(!realFeed(context), mine(context));
+    }
+
+    /**
+     * Luch's own release feeds: not a feed of one's own (files/update-url in a debug build) nor a fork's
+     * (-PluchUpdateFeeds), whose releases carry another key than {@link #RELEASE_CERT_SHA256}.
+     */
+    private static boolean realFeed(Context context) {
+        return realFeed(BuildConfig.UPDATE_FEEDS_DEFAULT, LATEST.equals(latestUrl(context)));
+    }
+
+    static boolean realFeed(boolean defaultFeeds, boolean noOverride) {
+        return defaultFeeds && noOverride;
+    }
+
+    /** This copy's certificates: they cannot change while the process runs, so read once. */
+    private static volatile byte[][] mineCached;
+
+    /** This copy's signing certificates, as the newer call reads them, else the older one; null if neither does. */
+    private static byte[][] mine(Context context) {
+        byte[][] cached = mineCached;
+        if (cached != null) return cached;
+        PackageManager pm = context.getPackageManager();
+        String me = context.getPackageName();
+        Signed s = Build.VERSION.SDK_INT >= 28 ? signingInfo(installed(pm, me, PackageManager.GET_SIGNING_CERTIFICATES)) : null;
+        if (!readable(s)) {
+            @SuppressWarnings("deprecation") int legacy = PackageManager.GET_SIGNATURES;
+            s = signatures(installed(pm, me, legacy));
+        }
+        if (readable(s)) mineCached = s.certs;
+        return s == null ? null : s.certs;
     }
 
     /** "Check for updates" on the settings page: asks the feed at once (call off the main thread). */
@@ -445,13 +532,19 @@ final class Updater {
                 available = r;
                 Luch.notifyListeners();
                 if (r != null) Log.i(LuchService.TAG, "update available: " + r.version);
+                if (r != null && foreignKey(app)) {
+                    // Signed with another key than the releases': nothing it can install. The status screen says how
+                    // to move to the release (LUCH-29, LUCH-42).
+                    Log.i(LuchService.TAG, "update " + r.version + ": not offered, this copy is not signed with the release key");
+                    return;
+                }
                 if (r != null && takeAsked(app)) {
                     // Back from allowing installs in a new process (Android 11 ends the app then): go on as asked.
                     Log.i(LuchService.TAG, "update " + r.version + ": allowed to install apps, going on as asked");
                     start(app, r, true);
                     return;
                 }
-                if (mayInstall && r != null && !otherKey(app, r) && !stuckOnDebugKey(app) && quiet(app) && idle(app)) {
+                if (mayInstall && r != null && !failedOnKey(app, r) && !stuckOnDebugKey(app) && quiet(app) && idle(app)) {
                     start(app, r, false);
                 }
             } catch (IOException e) {
@@ -530,6 +623,11 @@ final class Updater {
                     // over it, whatever is tried. Not a fault to report; remembered, so the release is not fetched
                     // again, and the status screen says how to move to it (LUCH-1L).
                     app.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putString(OTHER_KEY, r.version).apply();
+                    if (misread(realFeed(app), mine(app))) {
+                        // This copy has the release key, so the release has it too: its certificates were not read.
+                        // Installing it by hand over this copy works, without uninstalling.
+                        note = app.getString(R.string.update_unverified, r.version, RELEASE_APK);
+                    }
                 } else if (String.valueOf(e.getMessage()).contains("digest")) {
                     // A download that is not the release published: worth knowing about; a network hiccup is not.
                     Reports.error(app, "update " + r.version + ": " + e.getMessage(), null, null);

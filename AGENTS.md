@@ -19,7 +19,8 @@ sides together.
     `MediaCrypt` (sealed frames). On-device: `PairingFlowTest` installs a `Gate` of its own; `TestSender` is a
     paired TLS sender by default.
   - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen. Its sound is Opus
-    (a MediaCodec decoder, fed in sequence by `sync/InOrder`) or raw PCM (`audio/pcm`), PROTOCOL.md 4, always played
+    (`OpusNative`, libopus in libluchaudio, or a MediaCodec decoder; fed in sequence by `sync/InOrder`;
+    `OpusNativeTest` checks the former bit for bit against `tools/opus_vectors.sh`'s 5 ms packets) or raw PCM (`audio/pcm`), PROTOCOL.md 4, always played
     at pts + D by `sync/AudioPlayout`: D and the sender's clock from the arrivals (`sync/ArrivalSchedule`) without a
     group, the group's with one; `sync/Conceal` stands in for a lost frame with a fade; `AudioRed` reads and writes
     redundant copies of earlier frames, `sync/Copies` says which go in their frame's place; `AudioOut` is the track (resampled by `sync/Resampler` to an output that runs
@@ -138,7 +139,8 @@ sides together.
     buffer reads back black (PixelCopy), or a process that died before that check, for the firmware (prefs
     `sharp_still`). Whether a TV shows the extra pixels is its composer's call: a SurfaceView it composes on the GPU
     under `max_graphics` 1920x1080 gains nothing (`SharpStillTest` fakes the case with `wm size`; on a TV compare
-    `dumpsys SurfaceFlinger`). PDF pages are rendered on the document's worker. The mirror's and the video's ink stay
+    `dumpsys SurfaceFlinger`). PDF pages are rendered on the document's worker (`PageRenders`, JVM test: the last asked is
+    put up, a redraw for another scale keeps a turn in flight). The mirror's and the video's ink stay
     in the window.
   - Two faces: `DeviceClass` (TV, phone, tablet; JVM test) decides. A TV gets `StatusActivity`'s receiver-first
     screen for the remote (`tvTop`, the panel on the right scrolling alone); a phone or tablet its home of three

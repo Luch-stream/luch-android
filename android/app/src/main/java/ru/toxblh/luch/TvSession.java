@@ -174,47 +174,55 @@ final class TvSession {
     /** The picture, at most {@link #ART_MAX} pixels a side; the link was checked for its sender (MediaLink.check). */
     private void loadArt(String url) {
         new Thread(() -> {
-            Bitmap b = null;
-            try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(4000);
-                c.setReadTimeout(6000);
-                c.setInstanceFollowRedirects(false);   // a redirect could lead past the link's check
-                byte[] bytes;
-                try (InputStream in = c.getInputStream()) {
-                    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-                    byte[] buf = new byte[16384];
-                    for (int r; (r = in.read(buf)) > 0; ) {
-                        out.write(buf, 0, r);
-                        if (out.size() > 8 << 20) throw new java.io.IOException("art over 8 MB");
-                    }
-                    bytes = out.toByteArray();
-                } finally {
-                    c.disconnect();
-                }
-                BitmapFactory.Options o = new BitmapFactory.Options();
-                o.inJustDecodeBounds = true;
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
-                int sample = 1;
-                while (Math.max(o.outWidth, o.outHeight) / sample > ART_MAX * 2) sample *= 2;
-                o = new BitmapFactory.Options();
-                o.inSampleSize = sample;
-                b = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
-                if (b != null && Math.max(b.getWidth(), b.getHeight()) > ART_MAX) {
-                    float k = ART_MAX / (float) Math.max(b.getWidth(), b.getHeight());
-                    b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)),
-                            Math.max(1, Math.round(b.getHeight() * k)), true);
-                }
-            } catch (Exception | OutOfMemoryError e) {
-                Log.i(LuchService.TAG, "media session: no art (" + e.getClass().getSimpleName() + ")");
-            }
-            final Bitmap result = b;
+            final Bitmap result = fetchPicture(url, ART_MAX);
             main.post(() -> {
                 if (released || !url.equals(artUrl) || result == null) return;
                 art = result;
                 metadata();
             });
         }, "luch-session-art").start();
+    }
+
+    /**
+     * A picture from {@code url} (checked for its sender already: MediaLink.check), at most {@code max} pixels a side,
+     * or null. Blocks: off the main thread only.
+     */
+    static Bitmap fetchPicture(String url, int max) {
+        Bitmap b = null;
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(6000);
+            c.setInstanceFollowRedirects(false);   // a redirect could lead past the link's check
+            byte[] bytes;
+            try (InputStream in = c.getInputStream()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                for (int r; (r = in.read(buf)) > 0; ) {
+                    out.write(buf, 0, r);
+                    if (out.size() > 8 << 20) throw new java.io.IOException("picture over 8 MB");
+                }
+                bytes = out.toByteArray();
+            } finally {
+                c.disconnect();
+            }
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            int sample = 1;
+            while (Math.max(o.outWidth, o.outHeight) / sample > max * 2) sample *= 2;
+            o = new BitmapFactory.Options();
+            o.inSampleSize = sample;
+            b = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            if (b != null && Math.max(b.getWidth(), b.getHeight()) > max) {
+                float k = max / (float) Math.max(b.getWidth(), b.getHeight());
+                b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)),
+                        Math.max(1, Math.round(b.getHeight() * k)), true);
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            Log.i(LuchService.TAG, "no picture (" + e.getClass().getSimpleName() + ")");
+        }
+        return b;
     }
 
     void release() {

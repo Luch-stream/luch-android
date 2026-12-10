@@ -94,6 +94,35 @@ final class Sharpness {
         return Boolean.TRUE;
     }
 
+    /** The first frame's check: this long after it was posted, again this long after one that could not tell. */
+    static final long CHECK_AFTER_MS = 400;
+    /** Checks of the first frame before the try ends with no verdict. */
+    static final int CHECK_TRIES = 5;
+    /** Tries that end with no verdict on one screen before it stops trying (content that stays dark). */
+    static final int UNTOLD_TRIES = 3;
+
+    /** What follows a check of the first frame. */
+    enum Next {
+        /** The picture shows: no more checks in this process, the try over. */
+        SHOWS,
+        /** Black where something bright was drawn: the window's size on this firmware. */
+        FAIL,
+        /** It could not be told: asked again {@link #CHECK_AFTER_MS} later. */
+        AGAIN,
+        /** Not told after the last: the try over, nothing kept against the firmware; the next frame tries again. */
+        UNTOLD
+    }
+
+    /**
+     * After check number {@code tries} (from 1) with {@code blank} as {@link #blank} gave it (null: not told). A try
+     * left open waits for no frame: while it is open, any death of the process counts against the firmware for good.
+     */
+    static Next afterCheck(Boolean blank, int tries) {
+        if (blank == Boolean.TRUE) return Next.FAIL;
+        if (blank == Boolean.FALSE) return Next.SHOWS;
+        return tries >= CHECK_TRIES ? Next.UNTOLD : Next.AGAIN;
+    }
+
     private static int luma(int argb) {
         int r = (argb >> 16) & 0xff, g = (argb >> 8) & 0xff, b = argb & 0xff;
         return (r * 299 + g * 587 + b * 114) / 1000;

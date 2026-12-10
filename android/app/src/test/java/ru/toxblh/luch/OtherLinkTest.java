@@ -2,6 +2,7 @@
 package ru.toxblh.luch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -275,6 +276,32 @@ public class OtherLinkTest {
             l.request(media(url, "video/mp4").put("paused", true), "media_ready", null);
             assertTrue(tv.log.contains("Pause refused"));
             assertEquals("PAUSED_PLAYBACK", tv.state);
+            l.close();
+        }
+    }
+
+    /**
+     * A video moved to a DLNA TV (PROTOCOL.md 4p): the state told right after Play is assumed, not the TV's; the TV is
+     * sought to start only once it says it plays, asked again while it answers 701.
+     */
+    @Test
+    public void aMovedVideoOnDlnaSeeksOnceItPlays() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("film"), "video/mp4", "Holiday.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            tv.transitioningMs = 1500;
+            l.request(media(url, "video/mp4").put("start", 42.0), "media_ready", null);
+            JSONObject first = until(l, "media_state", 1000, null);
+            assertTrue("the state after Play is assumed: " + first, first.optBoolean("assumed"));
+            assertFalse(tv.log.toString(), tv.log.toString().contains("Seek 0:00:42"));
+            List<JSONObject> seen = new ArrayList<>();
+            JSONObject real = until(l, "media_state", 6000, seen);
+            assertFalse(real.optBoolean("assumed"));
+            long until = System.currentTimeMillis() + 6000;
+            while (!tv.log.contains("Seek 0:00:42") && System.currentTimeMillis() < until) Thread.sleep(50);
+            assertTrue(tv.log.toString(), tv.log.contains("Seek 0:00:42"));
+            assertFalse("a seek is never asked while the TV starts", tv.log.contains("Seek refused"));
             l.close();
         }
     }

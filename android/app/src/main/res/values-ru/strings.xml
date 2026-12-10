@@ -155,11 +155,12 @@
     <string name="setting_paired">Забыть запомненные компьютеры (%d)</string>
     <string name="forget_title">Забыть запомненные компьютеры (%d)?</string>
     <string name="forget_message">Чтобы снова показывать здесь, каждому понадобится код с этого экрана.</string>
-    <string name="update_other_key">Вышел Луч %s, но эта копия подписана другим ключом и обновиться сама не может: удалите её и установите новую версию со страницы релизов.</string>
+    <string name="update_unverified">Луч %1$s не удалось проверить здесь, хотя он подписан как эта копия. Установите его вручную поверх этой, удалять не нужно: %2$s</string>
+    <string name="update_other_key">Вышел Луч %1$s, но эта копия подписана не тем ключом, что релизы, и обновиться сама не может. Удалите её и установите новую версию: %2$s (или с %3$s).</string>
     <string name="pair_toast_code">%1$s хочет подключиться. Код: %2$s (введите его там)</string>
     <string name="pair_toast_ask">%s просит подключиться: откройте Луч на этом ТВ, чтобы ответить</string>
     <string name="send_no_capture">Это устройство не может показывать свой экран: в его системе нет захвата экрана.</string>
-    <string name="update_debug_key">Вышел Луч %s, но это тестовая сборка, подписанная отладочным ключом: она не обновится никогда. Удалите её и установите luch-release.apk со страницы релизов.</string>
+    <string name="update_debug_key">Вышел Луч %1$s, но это тестовая сборка, подписанная отладочным ключом: она не обновится никогда. Удалите её и установите релиз: %2$s (или с %3$s).</string>
     <string name="forget_yes">Забыть</string>
     <string name="blocked_row">%1$s: не пускается ещё %2$d мин после отказов</string>
     <string name="unblock">Разблокировать</string>
@@ -178,6 +179,7 @@
     <!-- «Сообщить о проблеме» (ProblemReport): один файл, который человек отправит сам; приложение ничего не шлёт. -->
     <string name="report_problem">Сообщить о проблеме</string>
     <string name="report_question">Что пошло не так?</string>
+    <string name="report_blank">Пока ничего не написано: скажите или напишите пару слов о том, что пошло не так. Нажмите «Отправить разработчикам» ещё раз, чтобы отправить только журнал.</string>
     <string name="report_hint">Скажите или напишите: хватит пары слов</string>
     <string name="report_attached">Само приложится: журнал Luch, это устройство, версии Android и Luch, последние сеансы и отчёты о сбоях. Отчёт %s.</string>
     <string name="report_say">Сказать</string>
@@ -256,6 +258,19 @@
     <string name="cast_stopped_elsewhere">%s остановил показ</string>
     <string name="show_controls_title">На «%s»</string>
     <string name="show_control_failed">Телевизор не сделал этого: %s</string>
+    <string name="move_to">Перенести на ▸</string>
+    <string name="move_to_title">Перенести на</string>
+    <string name="move_none">Нет другого телевизора, куда перенести</string>
+    <string name="move_nothing">Сейчас нечего переносить</string>
+    <string name="move_done">Перенесено на «%1$s»</string>
+    <string name="move_failed_still">Не удалось перенести на «%1$s»: %2$s. Остаётся на «%3$s».</string>
+    <string name="move_failed">Не удалось перенести на «%1$s»: %2$s.</string>
+    <string name="move_why_not_started">не запустилось</string>
+    <string name="move_why_timeout">не запустилось за 30 с</string>
+    <string name="move_no_video">не воспроизводит видео</string>
+    <string name="move_no_screen">не может показать этот экран</string>
+    <string name="move_no_sound">не может воспроизвести этот звук</string>
+    <string name="move_moving">Переносится на «%s»…</string>
     <string name="sender_capture_refused">Android не дал Лучу снять экран: попробуйте ещё раз</string>
     <string name="cast_vpn">Включён VPN, и он уводит локальный трафик телефона в туннель, поэтому до ТВ не достучаться. В приложении VPN исключите Луч (в списке приложений он называется Luch; в WireGuard это «Исключённые приложения») или пропустите локальную сеть мимо туннеля и попробуйте снова.</string>
     <string name="cast_no_link">Нечего показать: ни файла, ни ссылки</string>
