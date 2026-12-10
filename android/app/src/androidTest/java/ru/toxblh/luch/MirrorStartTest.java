@@ -57,7 +57,7 @@ public class MirrorStartTest {
     public void setUp() throws Exception {
         instrumentation = InstrumentationRegistry.getInstrumentation();
         context = instrumentation.getTargetContext();
-        // As on a TV after installation (README): the service may bring up the picture from the background.
+        // As on a TV after installation (docs/install.md): the service may bring up the picture from the background.
         shell("appops set " + context.getPackageName() + " SYSTEM_ALERT_WINDOW allow");
         wake();
         LuchService.start(context);

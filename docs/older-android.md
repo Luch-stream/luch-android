@@ -40,7 +40,7 @@ for 8 s, then ends the session with `screen_not_shown`.
 Check the API level of anything new (`./gradlew lintGithubRelease` reports NewApi as an error). Wrap it in
 `Build.VERSION.SDK_INT >= N`, or add a method to `Compat` when the same call is needed in several places. If the
 fallback is worse in a way a person would notice, add a limit to `Caps.limits()`, PROTOCOL.md section 5 and the
-table in the README.
+table in [android-versions.md](android-versions.md).
 
 ## Checking on emulators
 
