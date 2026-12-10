@@ -72,7 +72,7 @@ public class StatusActivity extends Activity {
     private LinearLayout navBar;
     private GalleryPane gallery;
     private ImageButton scanFab;
-    private boolean started, browsing, othersHeld;
+    private boolean started, browsing, sweeping, othersHeld;
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
@@ -226,6 +226,12 @@ public class StatusActivity extends Activity {
             ReceiverBrowse.hold(this);
             browsing = true;
         }
+        // Receivers mDNS does not bring (a network that drops multicast, a head unit on this phone's own hotspot) are
+        // asked for one by one (PROTOCOL.md 1b), whether this phone's own receiver is on or off.
+        if (!tvMode && !sweeping) {
+            LanSweep.hold(this);
+            sweeping = true;
+        }
         // TVs without Luch (Cast, DLNA, AirPlay) take the phone's videos and photos: looked for while it is in front
         if (!tvMode && !othersHeld) {
             OtherDiscovery.hold(this);
@@ -315,6 +321,10 @@ public class StatusActivity extends Activity {
         if (browsing) {
             ReceiverBrowse.release(true);
             browsing = false;
+        }
+        if (sweeping) {
+            LanSweep.release(true);
+            sweeping = false;
         }
         if (othersHeld) {
             OtherDiscovery.release();

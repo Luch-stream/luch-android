@@ -41,7 +41,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private List<Uri> uris;
     private String text;
     private AlertDialog dialog;
-    private boolean browsing, othersHeld;
+    private boolean browsing, sweeping, othersHeld;
     private boolean picking, mirrored;
     private final Luch.Listener changed = () -> main.post(this::choose);
     private boolean waited;
@@ -89,6 +89,9 @@ public class ShareActivity extends Activity implements CastService.Progress {
             ReceiverBrowse.hold(this);
             browsing = true;
         }
+        // Receivers mDNS does not bring (a head unit on this phone's hotspot) are asked for one by one (PROTOCOL.md 1b).
+        LanSweep.hold(this);
+        sweeping = true;
         // TVs without Luch take videos and photos, not this screen
         if (!mirror) {
             OtherDiscovery.hold(this);
@@ -294,6 +297,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
         main.removeCallbacks(giveUp);
         if (CastService.progress == this) CastService.progress = null;
         if (browsing) ReceiverBrowse.release(!mirrored);
+        if (sweeping) LanSweep.release(!mirrored);
         if (othersHeld) OtherDiscovery.release();
         dismiss();
         super.onDestroy();

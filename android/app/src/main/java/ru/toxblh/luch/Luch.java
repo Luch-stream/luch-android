@@ -282,9 +282,33 @@ final class Luch {
         if (NEARBY.remove(serviceName) != null) notifyListeners();
     }
 
-    /** Keyed by the mDNS service name. */
+    /** The key of a receiver found by the sweep (PROTOCOL.md 1b, {@link LanSweep}): this, then its id. */
+    static final String SWEPT = "sweep:";
+
+    /** Keyed by the mDNS service name. A receiver the sweep listed before is now listed by its announcement only. */
     static synchronized void receiver(String serviceName, Receiver r) {
-        if (!r.equals(RECEIVERS.put(serviceName, r))) notifyListeners();
+        boolean was = !serviceName.startsWith(SWEPT) && RECEIVERS.remove(SWEPT + r.id) != null;
+        if (!r.equals(RECEIVERS.put(serviceName, r)) || was) notifyListeners();
+    }
+
+    /** A receiver the sweep found: listed under its id, unless an announcement lists it already. */
+    static synchronized void receiverSwept(Receiver r) {
+        for (Map.Entry<String, Receiver> e : RECEIVERS.entrySet()) {
+            if (!e.getKey().startsWith(SWEPT) && e.getValue().id.equals(r.id)) return;
+        }
+        receiver(SWEPT + r.id, r);
+    }
+
+    /** Every receiver only the sweep found leaves the list (nothing says when one of them goes). */
+    static synchronized void forgetSwept() {
+        boolean any = false;
+        for (java.util.Iterator<String> k = RECEIVERS.keySet().iterator(); k.hasNext(); ) {
+            if (k.next().startsWith(SWEPT)) {   // no removeIf: Android 5 and 6 lack it
+                k.remove();
+                any = true;
+            }
+        }
+        if (any) notifyListeners();
     }
 
     static synchronized void receiverGone(String serviceName) {
