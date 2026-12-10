@@ -360,22 +360,18 @@ final class Ui {
         return v;
     }
 
-    /** A device's icon by its name: a game console for a Steam Deck, a TV for a TV or a streamer, a laptop for the rest. */
+    /** A sender's icon by its name: its kind as every platform tells it (Icons.kind; a computer when nothing says). */
     static int senderIcon(String name) {
-        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        if (n.contains("deck")) return R.drawable.ic_gamepad;
-        if (n.contains("tv") || n.contains("streamer") || n.contains("bravia") || n.contains("shield")) return R.drawable.ic_tv;
-        return R.drawable.ic_laptop;
+        return Icons.drawable(Icons.kind(name, null, null, false, true));
     }
 
-    /** A receiver's icon by its name: a TV unless it says it is a computer or a Steam Deck. */
+    /** A receiver's icon by its name: its kind as every platform tells it (Icons.kind; a TV when nothing says). */
     static int receiverIcon(String name) {
-        String n = name == null ? "" : name.toLowerCase(Locale.ROOT);
-        if (n.contains("deck")) return R.drawable.ic_gamepad;
-        for (String pc : new String[]{"laptop", "macbook", "book", "desktop", "linux", "pc", "mac"}) {
-            if (n.contains(pc)) return R.drawable.ic_laptop;
-        }
-        return R.drawable.ic_tv;
+        return receiverIcon(name, null);
+    }
+
+    static int receiverIcon(String name, String model) {
+        return Icons.drawable(Icons.kind(name, model, null, false, false));
     }
 
     static View device(Context c, String title, String sub, int icon, int tile, int ink) {
@@ -415,7 +411,7 @@ final class Ui {
         card.addView(mid);
         card.addView(label(c, c.getString(R.string.flow_to)));
         card.addView(device(c, c.getString(tv ? R.string.this_tv : R.string.this_phone),
-                name + ", " + c.getString(R.string.on_screen), tv ? R.drawable.ic_tv : R.drawable.ic_phone, AMBER, ON_AMBER));
+                name + ", " + c.getString(R.string.on_screen), tv ? R.drawable.ic_kind_tv : R.drawable.ic_kind_phone, AMBER, ON_AMBER));
         return card;
     }
 

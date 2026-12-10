@@ -585,7 +585,7 @@ public class StatusActivity extends Activity {
                 LinearLayout card = Ui.card(this);
                 card.addView(Ui.label(this, getString(R.string.flow_from)));
                 card.addView(Ui.device(this, getString(Ui.kind(this) == 2 ? R.string.this_tv : Ui.kind(this) == 1 ? R.string.this_tablet : R.string.this_phone),
-                        getString(R.string.from_screen, Luch.name(this)), Ui.isTv(this) ? R.drawable.ic_tv : R.drawable.ic_phone,
+                        getString(R.string.from_screen, Luch.name(this)), Ui.isTv(this) ? R.drawable.ic_kind_tv : R.drawable.ic_kind_phone,
                         Ui.AMBER, Ui.ON_AMBER));
                 LinearLayout mid = new LinearLayout(this);
                 mid.setPadding(dp(12), dp(8), 0, dp(8));
@@ -631,7 +631,7 @@ public class StatusActivity extends Activity {
             if (session != null && Sender.movable(session.to.id) != null) {
                 // "Move to ▸" (PROTOCOL.md 4p): the screen goes on on another TV
                 String on = session.to.id;
-                content.addView(Ui.button(this, getString(R.string.move_to), false, R.drawable.ic_tv,
+                content.addView(Ui.button(this, getString(R.string.move_to), false, R.drawable.ic_kind_tv,
                         v -> moveMenu(on)), pill(0));
             }
             content.addView(Ui.button(this, getString(R.string.action_stop_send), true, R.drawable.ic_stop,
@@ -2015,7 +2015,7 @@ public class StatusActivity extends Activity {
     private void nav() {
         navBar.removeAllViews();
         boolean rail = navBar.getOrientation() == LinearLayout.VERTICAL;
-        int[] icons = {R.drawable.ic_tv, R.drawable.ic_gallery, R.drawable.ic_settings};
+        int[] icons = {R.drawable.ic_kind_tv, R.drawable.ic_gallery, R.drawable.ic_settings};
         String[] names = {getString(R.string.nav_tvs), getString(R.string.nav_gallery), getString(R.string.settings)};
         for (int i = 0; i < 3; i++) {
             final int to = i;
@@ -2141,7 +2141,7 @@ public class StatusActivity extends Activity {
         if (list.isEmpty()) {
             card.setGravity(Gravity.CENTER_HORIZONTAL);
             card.setPadding(dp(24), dp(28), dp(24), dp(28));
-            card.addView(Ui.tile(this, R.drawable.ic_tv, Ui.TILE, Ui.MUTED, 56));
+            card.addView(Ui.tile(this, R.drawable.ic_kind_tv, Ui.TILE, Ui.MUTED, 56));
             TextView none = Ui.text(this, getString(R.string.no_receivers), 18, Ui.TEXT, true);
             none.setGravity(Gravity.CENTER);
             none.setPadding(0, dp(14), 0, dp(6));
@@ -2280,7 +2280,9 @@ public class StatusActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(14), dp(12), dp(4));
-        row.addView(Ui.tile(this, Ui.receiverIcon(r.name), showing ? Ui.AMBER_CONTAINER : Ui.TILE, showing ? Ui.AMBER : Ui.TEXT, 48));
+        // Showing on it: the row's state (luch-parity spec/icons.json, row), else what kind of device it is.
+        int icon = Icons.drawable(Icons.castRow(showing, n != null && n.showing, n != null && n.paused, r.name, r.model));
+        row.addView(Ui.tile(this, icon, showing ? Ui.AMBER_CONTAINER : Ui.TILE, showing ? Ui.AMBER : Ui.TEXT, 48));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), 0, dp(8), 0);

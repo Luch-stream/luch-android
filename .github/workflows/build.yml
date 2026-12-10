@@ -25,6 +25,16 @@ jobs:
           python3 -m pip install --quiet jsonschema
           python3 protocol/check.py
 
+      # The symbolic icons in res/drawable are luch-linux's (assets/transports): unchanged, and the ones of the commit
+      # icons.copies names (check-icons.py; README of that folder).
+      - name: Icons are luch-linux's
+        run: |
+          python3 check-icons.py
+          rev=$(sed -n 's/^source luch-linux //p' icons.copies)
+          git init -q /tmp/luch-linux && git -C /tmp/luch-linux fetch -q --depth 1 https://github.com/Luch-stream/luch-linux.git "$rev"
+          git -C /tmp/luch-linux checkout -q FETCH_HEAD
+          python3 check-icons.py --against /tmp/luch-linux/assets/transports
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
