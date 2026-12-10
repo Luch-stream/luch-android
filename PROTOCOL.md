@@ -630,8 +630,18 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   `error` with `"why":"cannot_decode"` for a source the sender did not convert makes it send the same `media` again,
   once, converted (the picture re-encoded to fit `format`), from the position it had. Subtitles stay separate files,
   never burnt in. A receiver whose `media_types` does not list HLS (or that sends none) gets the file as it is: there
-  is nothing to convert it to. For Cast, AirPlay and DLNA a sender may pick the same way from what those TVs are known
-  to play.
+  is nothing to convert it to.
+- **Cast, AirPlay and DLNA TVs.** A sender plans a local file for them the same way, as if their welcome said what
+  follows (every decoder in hardware, sound `by` decoder unless said); they send no `cannot_decode`, so there is no
+  retry. Google Cast (the Default Media Receiver; a converted playlist goes with `hlsSegmentFormat` and
+  `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `audio/mpeg`, HLS; H.264 and VP8 to 1920x1080 at 60; a
+  model named with `Ultra`, `Google TV` or `Streamer` also HEVC and VP9, to 3840x2160 at 60, but to 1920x1080 when its
+  name has `HD`; AAC, MP3, Opus, Vorbis, FLAC; AC-3 and E-AC-3 `passthrough`. AirPlay (an Apple TV or a TV with
+  AirPlay 2): `video/mp4`, `video/quicktime`, HLS; H.264 to 1920x1080 at 60; a model `AppleTV<n>,<m>` with n at least
+  6 (an Apple TV 4K) H.264 and HEVC to 3840x2160 at 60; AAC, ALAC, MP3; AC-3 and E-AC-3 `passthrough`. DLNA: the MIME
+  types of its `GetProtocolInfo` sink (`http-get:*:<mime>:*`) as `media_types`, H.264 to 1920x1080 at 60, AAC and
+  MP3, and AC-3 when the sink lists `audio/ac3` or `audio/vnd.dolby.dd-raw`; a sink that lists no HLS gets the file
+  as it is.
 - **Who fetches.** `via:"direct"`: the receiver fetches from the internet itself (the sender may be switched off
   meanwhile). It must refuse links to loopback, link-local and private addresses other than the sender's own (a
   sender must not make the TV reach into its network), with `bad_link`. `headers` (only `Referer`, `User-Agent`,
