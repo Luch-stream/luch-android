@@ -1525,8 +1525,9 @@ public class CastService extends Service {
             if (next != null) next.stop();
             new Thread(() -> {
                 TvLink l = link;
-                // a show being moved here is on the TV before it is showing here: it is told too
-                if (l != null && (showing || m != null)) {
+                // a show being moved here is on the TV before it is showing here: it is told too, once the TV took
+                // the request (one it refused outright, or has not answered, may show something of someone else)
+                if (l != null && ShowMove.stopOnStop(showing, m)) {
                     try {
                         l.send(new JSONObject().put("t", "stop"));
                     } catch (IOException | JSONException ignored) {

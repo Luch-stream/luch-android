@@ -38,6 +38,14 @@ final class OtherLink implements TvLink {
         /** What the TV is doing now: news within {@code ms} (Cast), or asked after waiting up to {@code ms}. */
         Seen poll(long ms) throws IOException;
 
+        /**
+         * After {@link #show} threw: whether the TV may have the item all the same (a link it took and does not play,
+         * an answer that never came while it loads), so what it shows is this phone's to stop. False: refused outright.
+         */
+        default boolean mayHaveTaken() {
+            return false;
+        }
+
         /** Stops what it shows (the TV back to its home); the connection stays until {@link #close}. */
         void stop() throws IOException;
 
@@ -343,10 +351,23 @@ final class OtherLink implements TvLink {
                 lastPos = -2;
             }
             shows++;
+            boolean shown = false;
             try {
                 player.show(new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
                         msg.optBoolean("paused")));
+                shown = true;
                 if (msg.optBoolean("paused")) player.command("pause", 0);
+            } catch (IOException e) {
+                // a video the TV took half (set, loading, not paused as asked) is this phone's: stopped, not left
+                // playing with no show to it (4p); one it refused outright is left as the TV has it
+                if (shown || player.mayHaveTaken()) {
+                    try {
+                        player.stop();
+                    } catch (IOException gone) {
+                        // gone too
+                    }
+                }
+                throw e;
             } finally {
                 shows++;
             }
