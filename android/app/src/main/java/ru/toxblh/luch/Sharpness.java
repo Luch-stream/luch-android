@@ -98,6 +98,8 @@ final class Sharpness {
     static final long CHECK_AFTER_MS = 400;
     /** Checks of the first frame before the try ends with no verdict. */
     static final int CHECK_TRIES = 5;
+    /** Tries that end with no verdict on one screen before it stops trying (content that stays dark). */
+    static final int UNTOLD_TRIES = 3;
 
     /** What follows a check of the first frame. */
     enum Next {

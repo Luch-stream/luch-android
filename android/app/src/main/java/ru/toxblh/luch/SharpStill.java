@@ -77,6 +77,8 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
     private volatile Sharpness size;
     private boolean ready, pending, chosen, trying;
     private int checks;
+    /** Tries that ended with no verdict on this screen: after {@link Sharpness#UNTOLD_TRIES} no more (dark content). */
+    private int untold;
     /** The scale {@link #scale()} last gave out: a choice that keeps it rescales nothing. */
     private float told = Float.NaN;
     /** Where each layer was and how it looked at the last frame drawn: a move, a scroll or a fade draws again. */
@@ -342,7 +344,8 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
         Surface surface = getHolder().getSurface();
         if (surface == null || !surface.isValid()) return;
         float[] seen = look();
-        if (!checkedHere && !trying) startTrying();
+        boolean checking = !checkedHere && untold < Sharpness.UNTOLD_TRIES;
+        if (checking && !trying) startTrying();
         boolean failed = false;
         Canvas c = null;
         try {
@@ -367,7 +370,7 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
         }
         if (failed) {
             fail(false);
-        } else if (!checkedHere) {
+        } else if (checking) {
             removeCallbacks(check);
             postDelayed(check, Sharpness.CHECK_AFTER_MS);
         }
@@ -428,9 +431,11 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
                 break;
             default:
                 // Not told yet (a photo still on its way on a black screen, a dark picture): this try ends, and the
-                // next frame drawn starts another with its own checks, so the real picture is still checked.
+                // next frame drawn starts another with its own checks, so the real picture is still checked; after a
+                // few on this screen, none (content that stays dark would keep a try open most of the time).
                 Log.i(LuchService.TAG, "still screen: the first frame could not be checked yet (" + why + ")");
                 checks = 0;
+                untold++;
                 stopTrying();
         }
     }
