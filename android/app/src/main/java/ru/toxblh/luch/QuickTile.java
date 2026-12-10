@@ -28,6 +28,7 @@ public class QuickTile extends TileService {
     @Override
     @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")   // the Intent form only before Android 14
     public void onClick() {
+        Luch.setQuit(this, false);   // a tap on the tile brings Luch back
         MirrorSession s = MirrorSession.current;
         ReceiverTile.Click click = ReceiverTile.click(s != null && !s.ended(), Luch.enabled(this), LuchService.running);
         if (click == ReceiverTile.Click.OPEN_SHOW) {

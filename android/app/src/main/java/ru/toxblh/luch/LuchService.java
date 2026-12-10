@@ -202,7 +202,10 @@ public class LuchService extends Service {
         return Icons.receiverTray(live && s.asking(), PairPrompt.current != null, live);
     }
 
-    /** Set first in onDestroy: a refresh already queued on the main thread posts nothing then. */
+    /**
+     * Set first in onDestroy: a refresh already queued on the main thread posts nothing then, and what mDNS still
+     * posts from its own thread neither announces nor resolves.
+     */
     private volatile boolean destroyed;
 
     /** The mark last posted: the notification is posted again only when it changes. */
@@ -227,6 +230,7 @@ public class LuchService extends Service {
     private int nameTry;
 
     private void announce(int port) {
+        if (destroyed) return;
         NsdServiceInfo info = new NsdServiceInfo();
         // Android's mDNS wants a name unique across all of the device's services, whatever their type, and the TV's
         // own name is usually taken by its AirPlay or Cast receiver. Senders show the TXT "name", not this.
@@ -294,6 +298,7 @@ public class LuchService extends Service {
             @Override
             public void onServiceFound(NsdServiceInfo s) {
                 main.post(() -> {
+                    if (destroyed) return;
                     toResolve.add(s);
                     resolveNext();
                 });
@@ -331,6 +336,7 @@ public class LuchService extends Service {
             @Override
             public void onServiceFound(NsdServiceInfo s) {
                 main.post(() -> {
+                    if (destroyed) return;
                     toResolve.add(s);
                     resolveNext();
                 });
@@ -359,13 +365,14 @@ public class LuchService extends Service {
 
     @SuppressWarnings("deprecation")   // resolveService: its replacement needs API 34, this runs from 26
     private void resolveNext() {
-        if (resolving || toResolve.isEmpty()) return;
+        if (destroyed || resolving || toResolve.isEmpty()) return;
         resolving = true;
         NsdServiceInfo next = toResolve.poll();
         nsd.resolveService(next, new NsdManager.ResolveListener() {
             @Override
             public void onResolveFailed(NsdServiceInfo s, int error) {
                 main.post(() -> {
+                    if (destroyed) return;
                     resolving = false;
                     resolveNext();
                 });
@@ -390,6 +397,7 @@ public class LuchService extends Service {
                             s.getPort(), text(txt, "dec", ""), number(text(txt, "tls", ""))));
                 }
                 main.post(() -> {
+                    if (destroyed) return;
                     resolving = false;
                     resolveNext();
                 });

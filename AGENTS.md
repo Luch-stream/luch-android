@@ -14,10 +14,12 @@ sides together.
   Mirroring decodes with MediaCodec itself and uses none of it.
   - `LuchService`: the always-on service; `ControlServer`: the control ports, plain 47800 (older senders, asked
     about every time) and TLS 47802 (pairing, PROTOCOL.md 3a).
-  - `QuitReceiver`: "Quit Luch" (the settings' last row, an action on the receiver's notification), as luch-linux's
-    tray has it: the shows both ways end, the receiver stops, Luch's screens close; the receiver's switch is kept, so
-    opening Luch, the tile or the next boot start it again. `ReceiverTile` (plain Java, JVM test): the receiver's tile
-    is on only while the receiver runs, and a tap on it after a quit starts it.
+  - `QuitReceiver`: "Quit Luch" (the last row of the phone's settings, an action on the receiver's notification; not
+    on a TV's settings card, where one press of OK would switch the receiver off unasked), as luch-linux's tray has
+    it: the shows both ways end, the receiver stops, Luch's screens close; the receiver's switch is kept, so opening
+    Luch, the tile or the next boot start it again, an app update does not (the `quit` mark, `Luch.setQuit`;
+    `BootReceiverTest`). `ReceiverTile` (plain Java, JVM test): the receiver's tile is on only while the receiver
+    runs, and a tap on it after a quit starts it.
   - Addresses of both families (PROTOCOL.md 1e, 2): `Address` (plain Java, JVM test against luch-parity's
     `spec/addresses.json`, copied into the test resources): links read and written (`host=[v6]`, no zone), which of a
     peer's resolved addresses is taken (`pick`: IPv4, global/ULA IPv6, link-local with its zone), the QR host

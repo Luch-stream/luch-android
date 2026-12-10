@@ -166,6 +166,15 @@ final class Luch {
         notifyListeners();
     }
 
+    /** Whether Luch was quit (QuitReceiver) and not brought back since: an update then leaves it so (BootReceiver). */
+    static boolean quit(Context context) {
+        return context.getSharedPreferences("luch", Context.MODE_PRIVATE).getBoolean("quit", false);
+    }
+
+    static void setQuit(Context context, boolean quit) {
+        context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putBoolean("quit", quit).apply();
+    }
+
     /** Whether a sender's offer to show its screen is put in a notification to tap (on by default). */
     static boolean offerNotification(Context context) {
         return context.getSharedPreferences("luch", Context.MODE_PRIVATE).getBoolean("offer_notification", true);
