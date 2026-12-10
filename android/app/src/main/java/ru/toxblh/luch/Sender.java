@@ -558,6 +558,9 @@ final class Sender {
         private volatile Link control;
         /** The media key of the session over TLS (PROTOCOL.md 4, sealed media); null on the plain port. */
         private volatile MediaCrypt crypt;
+        /** The receiver's input (PROTOCOL.md 4i), from the welcome on; null before. */
+        private volatile SenderInput input;
+        private volatile InetAddress peer;
         /** The picture's socket, and the sound's own: each with its class, so Wi-Fi queues them apart. */
         private DatagramSocket udp, soundUdp;
         /** The radio out of power save while the phone sends (WifiHold). */
@@ -643,6 +646,8 @@ final class Sender {
             }
             // handed over, the phone stays quiet: the next session's sound goes on to the new TV
             if (feed != null) feed.stop(!handedOver);
+            SenderInput in = input;
+            if (in != null) in.stop();
             Link l = control;
             if (l != null) l.close();
             if (udp != null) udp.close();
@@ -771,8 +776,12 @@ final class Sender {
                 link.close();
                 return;
             }
-            JSONObject welcome = link.hello(Link.helloFrom(context, "mirror", "show"), to.id, Link.pins(context), pairUi());
+            JSONObject welcome = link.hello(Link.helloFrom(context, SenderInput.want(android.os.Build.VERSION.SDK_INT)), to.id,
+                    Link.pins(context), pairUi());
             this.welcome = welcome;
+            SenderInput in = new SenderInput(context, to, this::send);
+            in.welcome(welcome);
+            input = in;
             java.util.Set<String> encodable = encodable();
             chosen = chooseCodec(welcome, pref, encodable);
             codecs = usable(welcome, encodable);
@@ -836,8 +845,10 @@ final class Sender {
             audioPort = ready.optInt("audio_port");
             crypt = crypt(ready);
             InetAddress peer = InetAddress.getByName(to.address);
+            this.peer = peer;
             udp = media(TOS_VIDEO);
             LanRoute.bind(context, udp, peer);
+            input.started(udp, peer, port, ready.optString("key"));
             wifi = WifiHold.take(context, "luch-send");
             dpi = dm.densityDpi;
             currentSize = wanted;   // as the rotation watch measures it, also when an encoder took a smaller size
@@ -1117,7 +1128,14 @@ final class Sender {
                             if (feed != null) feed.setCrypt(crypt(m));
                             audioPort = m.optInt("audio_port");
                             readyPort = m.optInt("video_port");
+                            SenderInput in = input;
+                            if (in != null && peer != null) in.started(udp, peer, readyPort, m.optString("key"));
                             break;
+                        case "input_request": {
+                            SenderInput in2 = input;
+                            if (in2 != null) in2.handle(m);
+                            break;
+                        }
                         case "keyframe":
                             wantKey = true;
                             break;

@@ -234,6 +234,14 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- "May <TV> control this phone?" while the phone shows its screen there (PROTOCOL.md 4i, InputAsk). -->
+        <activity
+            android:name=".InputAsk"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Serves what was shared to the receiver while it shows it. -->
         <service
             android:name=".CastService"
@@ -358,6 +366,22 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/sleep_service" />
+        </service>
+
+        <!-- Lets a TV this phone shows its screen on tap, swipe and press Back and Home here, once the person allowed
+             it (PROTOCOL.md 4i): gestures (Android 7+) and global actions only, no events, no window content.
+             Turned on by the person in Accessibility. -->
+        <service
+            android:name=".ControlService"
+            android:label="@string/control_service_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/control_service" />
         </service>
 
         <!-- A problem report handed to the app the person shares it with, read only (ProblemReport). -->

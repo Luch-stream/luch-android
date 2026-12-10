@@ -1050,8 +1050,21 @@ fingers scroll (`wheel`, smooth), a tap and then a drag holds the left button. A
 sends relative motion, so only the sender's cursor (in the picture) is seen; before Android 8 its position goes as
 `x`/`y`. A three-finger tap opens the receiver's own panel, where the mode is chosen.
 
-Not covered (yet): a phone as the controller of a TV session (the reverse direction), input from the web receiver,
-and an Android sender obeying input (it would need an accessibility service).
+**On the sender** (Android phone, Android 7+): its hello says `"input"` only where an accessibility service can make
+gestures (`dispatchGesture`, Android 7). Injecting goes through Luch's own accessibility service, "Luch: control
+from a TV" (`ControlService`: gestures and Back/Home only, no events, no window content), which the person turns on
+once in Settings › Accessibility. On `input_request` with the service off the phone answers `"grant":"no"` and says
+why in a notification: "<TV> cannot control this phone", "Turn on “Luch: control from a TV” in Settings ›
+Accessibility, then show the screen again." (before Android 7: "This phone has Android older than 7, where no app can
+tap or swipe on the screen: it cannot be controlled from a TV."). With it on, the person is asked "May <TV> control
+this phone?" (allow once / always / no). The grant accepts `touch`, `pointer` and `keyboard`, `area` is the screen in
+dp, `sealed` as above. The datagrams are read off the mirror's video socket and tracked as luchd does; one contact at
+a time is a stroke (the first finger, the stylus touching, or the pointer with its left button held; continued as it
+moves on Android 8+, made at its release on Android 7), the right and back buttons, Esc and the Back key are Back,
+the Home key is Home, the wheel and two-finger scrolling are swipes. Text cannot be typed this way (that would need
+the windows' content): other keys are dropped. A new `ready` (a new size) is granted again under a new token.
+
+Not covered (yet): a phone as the controller of a TV session (the reverse direction) and input from the web receiver.
 
 ## 4j. Latency lab
 

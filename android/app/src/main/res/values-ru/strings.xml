@@ -172,6 +172,17 @@
     <string name="input_granted">%s: управление разрешено. Панель — касание тремя пальцами</string>
     <string name="input_denied">%s: управление не разрешено</string>
     <string name="input_off">%s: управление отключено</string>
+    <string name="input_cannot_title">%s не может управлять этим телефоном</string>
+    <string name="input_cannot_off">Включите «Luch: управление с ТВ» в Настройках › Специальные возможности, затем покажите экран снова.</string>
+    <string name="input_cannot_old">На этом телефоне Android старше 7-й версии: там ни одно приложение не может нажимать и проводить по экрану, поэтому управлять им с ТВ нельзя.</string>
+    <string name="input_ask_title">Разрешить %s управлять этим телефоном?</string>
+    <string name="input_ask_message">Он сможет нажимать, проводить и прокручивать на этом телефоне, пока там показан экран, а также нажимать «Назад» и «Домой». Печатать он не сможет.</string>
+    <string name="input_ask_once">Разрешить один раз</string>
+    <string name="input_ask_always">Всегда</string>
+    <string name="input_ask_no">Нет</string>
+    <string name="input_channel">Управление с ТВ</string>
+    <string name="control_service_label">Luch: управление с ТВ</string>
+    <string name="control_service_description">ТВ (или другое устройство с Luch), на котором показан экран этого телефона, сможет нажимать, проводить и прокручивать на нём, а также нажимать «Назад» и «Домой», когда вы разрешите: один раз или всегда для этого ТВ. Luch не использует этот доступ ни для чего другого: он не читает экран и то, что вы печатаете.</string>
     <string name="touch_direct">Касание: прямое</string>
     <string name="touch_pad">Касание: тачпад</string>
     <string name="takeover_ask">%s хочет показать своё. Остановить то, что сейчас на экране, и пустить?</string>

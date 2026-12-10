@@ -31,6 +31,12 @@ sides together.
     its datagrams), `KeyMap` (Android key codes as evdev codes, gamepad bits), `Touchpad` (touchpad gestures); the
     last three are plain Java with JVM tests. `MirrorActivity` feeds them: a remote's keys stay on the receiver, only
     keyboards with letters, mice, devices with sticks and the touch screen go to the sender.
+  - The phone obeying a TV's input as a sender (PROTOCOL.md 4i, "On the sender"): `SenderInput` (the hello's
+    "input", the answer to `input_request`, the datagrams off the mirror's video socket), `InputWire.parse` and
+    `InputTracker` (state to events as luchd's tracker; plain Java, JVM-tested against luch-parity's
+    `spec/input.json`, copied into the test resources), `InputWords` (why a TV cannot control the phone; JVM test),
+    `InputAsk` ("May <TV> control this phone?"), `ControlService` (the accessibility service that makes the gestures
+    and Back/Home; reads nothing).
   - `Nearby`: Bluetooth LE (the card, PROTOCOL.md 1c, and another TV's wake for a sender, 4l); `BleWake`: the
     wake request's checks, plain Java with a JVM test.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
