@@ -89,9 +89,12 @@ final class SenderInput {
     }
 
     /** One picture's flow: its token, tracker and key. */
-    /** Where a flow's events go: ControlService.inject in the app, a list in the tests. */
+    /** Where a flow's events go: ControlService in the app, a list in the tests. */
     interface Sink {
         void put(List<InputTracker.Event> events);
+
+        /** Control's end: these last events (what was held, let go), then nothing of it stays on the screen. */
+        void end(List<InputTracker.Event> release);
     }
 
     /**
@@ -130,16 +133,25 @@ final class SenderInput {
             return dead ? java.util.Collections.<InputTracker.Event>emptyList() : out(tracker.watchdog(now));
         }
 
-        /** Everything held let go; the flow goes on (control taken back, maybe granted again). */
+        /** Control taken back: everything held let go and control's end; the flow goes on (maybe granted again). */
         synchronized List<InputTracker.Event> letGo() {
-            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : out(tracker.releaseAll());
+            List<InputTracker.Event> up = dead ? java.util.Collections.<InputTracker.Event>emptyList()
+                    : tracker.releaseAll();
+            sink.end(up);
+            return up;
         }
 
-        /** Everything held let go, once; nothing more from this flow. */
-        synchronized List<InputTracker.Event> release() {
-            if (dead) return java.util.Collections.emptyList();
+        /**
+         * Everything held let go, once; nothing more from this flow. {@code ending}: the session's end, control's end
+         * follows in the same step (else a new picture's flow takes over).
+         */
+        synchronized List<InputTracker.Event> release(boolean ending) {
+            List<InputTracker.Event> up = dead ? java.util.Collections.<InputTracker.Event>emptyList()
+                    : tracker.releaseAll();
             dead = true;
-            return out(tracker.releaseAll());
+            if (ending) sink.end(up);
+            else out(up);
+            return up;
         }
     }
 
@@ -155,6 +167,18 @@ final class SenderInput {
     private final Gate gate = new Gate();
     /** The person's answer to this session's question (one object, so the question can be withdrawn). */
     private final InputAsk.Reply reply = this::answered;
+    /** This session's input as ControlService takes it: only while this session owns control (ControlService.claim). */
+    private final Sink control = new Sink() {
+        @Override
+        public void put(List<InputTracker.Event> events) {
+            ControlService.inject(SenderInput.this, events);
+        }
+
+        @Override
+        public void end(List<InputTracker.Event> release) {
+            ControlService.end(SenderInput.this, release);
+        }
+    };
     private boolean receiverCan, receiverSeals;
     private volatile Flow flow;
     private volatile boolean granted, stopped;
@@ -189,17 +213,17 @@ final class SenderInput {
         }
         granted = false;   // the new flow is granted again below (or not at all)
         Flow old = flow;
-        flow = new Flow(token(), seal, peer, port, ControlService::inject);
-        if (old != null) old.release();
+        flow = new Flow(token(), seal, peer, port, control);
+        if (old != null) old.release(false);
         if (reader == null) {
             reader = new Thread(() -> read(udp), "luch-sender-input");
             reader.start();
         }
-        if (gate.answered == null && ControlService.on() && always()) gate.answer("always");
+        if (gate.answered == null && !gate.asking && ControlService.on() && always()) gate.answer("always");
         if (gate.granted() && !ControlService.on()) {
             // granted before, the service off since: this new picture is not controlled, and the person is told
             gate.revoke();
-            ControlService.endControl();
+            ControlService.end(this, java.util.Collections.<InputTracker.Event>emptyList());
             sendRaw(offMessage());
             tellCannot(InputWords.Reason.SERVICE_OFF);
         } else if (gate.granted()) {
@@ -215,9 +239,9 @@ final class SenderInput {
         if (stopped || !granted) return;
         granted = false;
         gate.revoke();
-        ControlService.endControl();   // before the release: nothing gathered is swiped at the end
         Flow f = flow;
-        if (f != null) f.letGo();
+        if (f != null) f.letGo();   // the held input let go, then control's end: nothing gathered is swiped
+        else ControlService.end(this, java.util.Collections.<InputTracker.Event>emptyList());
         sendRaw(offMessage());
         tellCannot(InputWords.Reason.SERVICE_OFF);
     }
@@ -258,13 +282,18 @@ final class SenderInput {
         if (stopped) return;   // the session ended meanwhile: nothing kept, nothing sent
         gate.answer(a);
         if ("always".equals(a)) prefs().edit().putBoolean(to.id, true).apply();
-        if (gate.granted() && ControlService.on() && flow != null) grant(a);
-        else send("no", 0, false);
+        if (gate.granted() && ControlService.on() && flow != null) {
+            grant(a);
+        } else {
+            granted = false;
+            send("no", 0, false);
+        }
     }
 
     private void grant(String a) {
         Flow f = flow;
         granted = true;
+        ControlService.claim(this);
         cancelCannot();
         send(a, f.token, f.seal != null);
         Log.i(LuchService.TAG, "input: " + a + " to " + to.name + (f.seal != null ? ", sealed" : ""));
@@ -341,9 +370,10 @@ final class SenderInput {
         sending.shutdown();
         InputAsk.withdraw(context, reply);
         cancelCannot();
-        ControlService.endControl();   // before the release: nothing gathered is swiped at the end
+        granted = false;   // the reader takes nothing more
         Flow f = flow;
-        if (f != null) f.release();
+        if (f != null) f.release(true);   // the held input let go, then control's end: nothing gathered is swiped
+        else ControlService.end(this, java.util.Collections.<InputTracker.Event>emptyList());
     }
 
     /** The video socket's incoming datagrams: input from the receiver, others dropped; the watchdog every 100 ms. */
@@ -377,7 +407,7 @@ final class SenderInput {
             // the session's socket closed: the end
         } finally {
             Flow f = flow;
-            if (f != null) f.release();
+            if (f != null) f.release(stopped);
         }
     }
 }

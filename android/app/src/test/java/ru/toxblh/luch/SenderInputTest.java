@@ -75,19 +75,47 @@ public class SenderInputTest {
     public void aReleasedFlowTakesNothingMore() {
         java.util.List<String> sunk = new java.util.ArrayList<>();
         SenderInput.Flow f = new SenderInput.Flow(0xaa, null, java.net.InetAddress.getLoopbackAddress(), 1,
-                events -> {
-                    for (InputTracker.Event e : events) sunk.add(e.type.name());
-                });
+                sink(sunk));
         byte[] down = InputSealedTest.hex("0300000000000001000003e800000000000000aa"
                 + "010901" + "000180004000" + "0000");
         assertEquals(1, f.take(down, down.length, 0).size());
-        assertEquals("TOUCH_UP", f.release().get(0).type.name());
+        assertEquals("TOUCH_UP", f.release(true).get(0).type.name());
         byte[] again = InputSealedTest.hex("0300000000000002000003e800000000000000aa"
                 + "010901" + "000180004000" + "0000");
         assertEquals(0, f.take(again, again.length, 20).size());
-        assertEquals(0, f.release().size());
+        assertEquals(0, f.release(true).size());
         assertEquals(0, f.watchdog(10_000).size());
-        // handed on in order, under the flow's lock: the release's up is the last thing
-        assertEquals(java.util.Arrays.asList("TOUCH_DOWN", "TOUCH_UP"), sunk);
+        // the session's end: its release goes with control's end, then only empty ends (ignored once unowned)
+        assertEquals(java.util.Arrays.asList("TOUCH_DOWN", "end:TOUCH_UP", "end:"), sunk);
+    }
+
+    /** A new picture's flow takes over: the old one's release is plain events, control goes on. */
+    @Test
+    public void aFlowReplacedIsNoEndOfControl() {
+        java.util.List<String> sunk = new java.util.ArrayList<>();
+        SenderInput.Flow f = new SenderInput.Flow(0xaa, null, java.net.InetAddress.getLoopbackAddress(), 1,
+                sink(sunk));
+        byte[] down = InputSealedTest.hex("0300000000000001000003e800000000000000aa"
+                + "010901" + "000180004000" + "0000");
+        f.take(down, down.length, 0);
+        f.release(false);
+        f.letGo();   // dead: nothing held, still control's end when taken back
+        assertEquals(java.util.Arrays.asList("TOUCH_DOWN", "TOUCH_UP", "end:"), sunk);
+    }
+
+    private static SenderInput.Sink sink(java.util.List<String> sunk) {
+        return new SenderInput.Sink() {
+            @Override
+            public void put(java.util.List<InputTracker.Event> events) {
+                for (InputTracker.Event e : events) sunk.add(e.type.name());
+            }
+
+            @Override
+            public void end(java.util.List<InputTracker.Event> release) {
+                StringBuilder b = new StringBuilder("end:");
+                for (InputTracker.Event e : release) b.append(e.type.name());
+                sunk.add(b.toString());
+            }
+        };
     }
 }

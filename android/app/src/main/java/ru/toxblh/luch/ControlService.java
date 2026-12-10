@@ -46,14 +46,14 @@ public class ControlService extends AccessibilityService {
     @Override
     public boolean onUnbind(Intent intent) {
         if (running == this) running = null;
-        reset();
+        if (Build.VERSION.SDK_INT >= InputWords.MIN_SDK) safeReset();
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
         if (running == this) running = null;
-        reset();
+        if (Build.VERSION.SDK_INT >= InputWords.MIN_SDK) safeReset();
         super.onDestroy();
     }
 
@@ -91,27 +91,58 @@ public class ControlService extends AccessibilityService {
     }
 
     /** Carries out tracked events on the main thread; nothing when the service is not running. */
-    static void inject(List<InputTracker.Event> events) {
+    /**
+     * The session whose input this is now (SenderInput, at its grant). Events and ends of another (an old session
+     * still ending while a show moved to another TV, PROTOCOL.md 4p) are ignored when they come to be carried out.
+     */
+    private static volatile Object owner;
+
+    static void claim(Object session) {
+        owner = session;
+    }
+
+    /** Carries out tracked events of {@code from} on the main thread; nothing when the service is not running. */
+    static void inject(Object from, List<InputTracker.Event> events) {
         if (events.isEmpty()) return;
         MAIN.post(() -> {
             ControlService s = running;
-            if (s == null || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
-            for (InputTracker.Event e : events) {
-                try {
-                    s.handle(e);
-                } catch (RuntimeException broken) {   // nothing of the TV's input may break the phone's main thread
-                    Log.w(LuchService.TAG, "control: " + e + ": " + broken);
-                }
-            }
+            if (s == null || from != owner || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
+            s.handleAll(events);
         });
     }
 
-    /** Control ended (the session, or taken back): the pointer goes, gathered scrolling is dropped. */
-    static void endControl() {
+    /**
+     * Control of {@code from} ended (its session, or taken back): its last events ({@code release}: what was held
+     * let go), then the pointer goes, a stroke still held is let go, and gathered scrolling is dropped (not swiped).
+     */
+    static void end(Object from, List<InputTracker.Event> release) {
         MAIN.post(() -> {
+            if (from != owner) return;
+            owner = null;
             ControlService s = running;
-            if (s != null) s.reset();
+            if (s == null || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
+            s.scroll.clear();
+            s.handleAll(release);
+            s.safeReset();
         });
+    }
+
+    private void handleAll(List<InputTracker.Event> events) {
+        for (InputTracker.Event e : events) {
+            try {
+                handle(e);
+            } catch (RuntimeException broken) {   // nothing of the TV's input may break the phone's main thread
+                Log.w(LuchService.TAG, "control: " + e + ": " + broken);
+            }
+        }
+    }
+
+    private void safeReset() {
+        try {
+            reset();
+        } catch (RuntimeException broken) {
+            Log.w(LuchService.TAG, "control: reset: " + broken);
+        }
     }
 
     // ---- on the main thread -------------------------------------------------------------------------------------
@@ -137,7 +168,7 @@ public class ControlService extends AccessibilityService {
     /** The screen as measured, kept until the configuration changes (not measured per datagram). */
     private DisplayMetrics screen;
     /** Android 7: a whole stroke in flight (a swipe now would cancel it). */
-    private boolean wholeInFlight;
+    private int wholeGen, wholeAt;
 
     private DisplayMetrics metrics() {
         DisplayMetrics dm = screen;
@@ -204,7 +235,7 @@ public class ControlService extends AccessibilityService {
                 break;
             }
             case BUTTON:
-                showPointer();
+                if (e.down) showPointer();   // a release (also control's end) shows nothing
                 if (e.code == InputTracker.BTN_LEFT) {
                     if (e.down && source == NONE) contact(LEFT, DOWN, cx, cy);
                     else if (!e.down && source == LEFT) contact(LEFT, UP, 0, 0);
@@ -222,7 +253,7 @@ public class ControlService extends AccessibilityService {
                 swipe(scroll.add(e.x * NOTCH_DP, e.code * NOTCH_DP, true, free()));
                 break;
             case SCROLL:
-                showPointer();
+                if (!e.flag) showPointer();   // the end of a run shows nothing
                 swipe(scroll.add(e.x, e.y, e.flag, free()));
                 break;
             default:
@@ -237,7 +268,7 @@ public class ControlService extends AccessibilityService {
 
     /** No stroke on the screen or waiting: a swipe would cancel it. */
     private boolean free() {
-        return source == NONE && stroke == null && !inFlight && steps.isEmpty() && path == null && !wholeInFlight;
+        return source == NONE && stroke == null && !inFlight && steps.isEmpty() && path == null && wholeAt == 0;
     }
 
     private void contact(int who, int kind, double fx, double fy) {
@@ -266,7 +297,9 @@ public class ControlService extends AccessibilityService {
             path = null;
             long ms = Math.max(1, Math.min(GestureDescription.getMaxGestureDuration(), now - pathStart));
             try {
-                wholeInFlight = dispatch(new GestureDescription.StrokeDescription(p, 0, ms), WHOLE);
+                int gen = ++wholeGen;
+                if (gen == 0) gen = ++wholeGen;
+                if (dispatch(new GestureDescription.StrokeDescription(p, 0, ms), WHOLE, gen)) wholeAt = gen;
             } catch (RuntimeException refused) {
                 Log.w(LuchService.TAG, "control: stroke refused: " + refused);
             }
@@ -310,7 +343,7 @@ public class ControlService extends AccessibilityService {
             }
             lastX = s[1];
             lastY = s[2];
-            inFlight = dispatch(stroke, PART);
+            inFlight = dispatch(stroke, PART, 0);
             if (!inFlight) stroke = null;
         }
         swipe(scroll.next(free()));
@@ -328,7 +361,7 @@ public class ControlService extends AccessibilityService {
             p.moveTo(s[0], s[1]);
             p.lineTo(s[2], s[3]);
             try {
-                sent = dispatch(new GestureDescription.StrokeDescription(p, 0, SWIPE_MS), SWIPE);
+                sent = dispatch(new GestureDescription.StrokeDescription(p, 0, SWIPE_MS), SWIPE, 0);
             } catch (RuntimeException refused) {
                 Log.w(LuchService.TAG, "control: swipe refused: " + refused);
             }
@@ -339,31 +372,36 @@ public class ControlService extends AccessibilityService {
     /** What a gesture is: a part of a stroke (Android 8+), a whole stroke (Android 7), a swipe. */
     private static final int PART = 0, WHOLE = 1, SWIPE = 2;
 
-    private boolean dispatch(GestureDescription.StrokeDescription s, int part) {
+    /** {@code gen}: a whole stroke's number, so a cancelled earlier one's end does not count for the one in flight. */
+    private boolean dispatch(GestureDescription.StrokeDescription s, int part, int gen) {
         GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
         return dispatchGesture(g, new GestureResultCallback() {
             @Override
             public void onCompleted(GestureDescription d) {
-                ended(part, true);
+                ended(part, gen, true);
             }
 
             @Override
             public void onCancelled(GestureDescription d) {
-                ended(part, false);
+                ended(part, gen, false);
             }
         }, null);
     }
 
-    private void ended(int part, boolean completed) {
-        if (part == PART) {
-            inFlight = false;
-            if (!completed || !continuing) stroke = null;   // cancelled: the rest of this stroke is dropped
-            pump();
-        } else if (part == WHOLE) {
-            wholeInFlight = false;
-            swipe(scroll.next(free()));
-        } else if (scroll.inFlight()) {
-            swipe(scroll.done(free()));
+    private void ended(int part, int gen, boolean completed) {
+        try {
+            if (part == PART) {
+                inFlight = false;
+                if (!completed || !continuing) stroke = null;   // cancelled: the rest of this stroke is dropped
+                pump();
+            } else if (part == WHOLE) {
+                if (gen == wholeAt) wholeAt = 0;
+                swipe(scroll.next(free()));
+            } else if (scroll.inFlight()) {
+                swipe(scroll.done(free()));
+            }
+        } catch (RuntimeException broken) {   // dispatchGesture under it: never the phone's crash
+            Log.w(LuchService.TAG, "control: " + broken);
         }
     }
 

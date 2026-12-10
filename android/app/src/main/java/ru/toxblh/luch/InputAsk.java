@@ -43,8 +43,12 @@ public class InputAsk extends Activity {
     /** Asks on the main thread; {@code reply} is called once, on the main thread. */
     static void ask(Context context, String tvName, Reply reply) {
         MAIN.post(() -> {
-            if (timer != null) MAIN.removeCallbacks(timer);
-            if (waiting != null) waiting.answer("no");   // one question at a time: an older one is let go
+            // one question at a time: an older one (another TV's, maybe) is closed first and answered no, so its
+            // dialog cannot answer this one
+            Reply older = waiting;
+            waiting = null;
+            close(context);
+            if (older != null) older.answer("no");
             waiting = reply;
             tv = InputWords.name(tvName);
             Intent open = new Intent(context, InputAsk.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
