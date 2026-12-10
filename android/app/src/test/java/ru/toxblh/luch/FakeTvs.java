@@ -153,6 +153,8 @@ final class FakeTvs {
         volatile long playingSince = -1;
         /** LOADs answered LOAD_FAILED (a kind of file the device cannot play). */
         volatile boolean failLoads;
+        /** LOADs never answered: the device still loading when the sender's ask runs out. */
+        volatile boolean silentLoads;
         /** The media's tracks as a Chromecast lists them (trackId, type, language, name); null: none listed. */
         volatile JSONArray tracks;
         /** The tracks on (activeTrackIds), and the speed (playbackRate). */
@@ -254,6 +256,7 @@ final class FakeTvs {
                             answer = new JSONObject().put("type", "LOAD_FAILED").put("requestId", id);
                             break;
                         }
+                        if (silentLoads) break;
                         fetch(b.getJSONObject("media").getString("contentId"));
                         if (session > 0) {
                             // the media before is over: said unasked, before the new one's answer
@@ -389,6 +392,8 @@ final class FakeTvs {
         volatile long slowPlayMs;
         /** How long it stays TRANSITIONING after Play answered; Pause meanwhile is refused with 701. */
         volatile long transitioningMs;
+        /** Play refused (a fault) after the link was set: the renderer has it and does not play it. */
+        volatile boolean failPlay;
 
         Renderer() throws IOException {
             super(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()));
@@ -434,6 +439,13 @@ final class FakeTvs {
                         fetch(uri);
                         break;
                     case "Play": {
+                        if (failPlay) {
+                            log.add("Play refused");
+                            answer(out, 500, "text/xml", ("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                                    + "<s:Body><s:Fault><detail><UPnPError><errorCode>501</errorCode><errorDescription>Action failed"
+                                    + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
+                            continue;
+                        }
                         state = "TRANSITIONING";
                         if (slowPlayMs > 0) Thread.sleep(slowPlayMs);
                         long t = transitioningMs;

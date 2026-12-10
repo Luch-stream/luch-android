@@ -52,6 +52,45 @@ public class ShowMoveTest {
         }
     }
 
+    /** As CastService's: the new TV told {@code stop} over its own link; recorded too. */
+    private static final class Wired implements ShowMove.Actions {
+        final Did did = new Did();
+        volatile Link link;
+
+        @Override
+        public void stopOld() {
+            did.stopOld();
+        }
+
+        @Override
+        public void stopNew() {
+            did.stopNew();
+            try {
+                link.send(new JSONObject().put("t", "stop"));
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        @Override
+        public void say(String text) {
+            did.say(text);
+        }
+    }
+
+    /** Lines the TV reads until the phone closes the connection. */
+    private static void readAll(BufferedReader in, List<JSONObject> into) throws Exception {
+        String line;
+        while ((line = in.readLine()) != null) into.add(new JSONObject(line));
+    }
+
+    private static boolean stopIn(List<JSONObject> got) {
+        synchronized (got) {
+            for (JSONObject m : got) if ("stop".equals(m.optString("t"))) return true;
+        }
+        return false;
+    }
+
     private interface Script {
         void play(BufferedReader in, OutputStream out) throws Exception;
     }
@@ -161,20 +200,19 @@ public class ShowMoveTest {
             read(in);
             send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
                     .put("detail", "this TV cannot decode VP9 2160p.").put("why", "cannot_decode"));
-            String line;
-            while ((line = in.readLine()) != null) after.add(new JSONObject(line));
+            readAll(in, after);
         }, failed);
-        Did did = new Did();
-        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        Wired w = new Wired();
+        w.link = l;
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", w);
         assertNull(move.media(l, video(), Handover.plan(oldState(), "luch", 0), null, UI));
         assertFalse(move.taken());
         assertTrue(move.over());
         assertEquals(Collections.singletonList(
-                "say:Could not move to Bedroom TV: this TV cannot decode VP9 2160p. Still on Living room."), did.did);
+                "say:Could not move to Bedroom TV: this TV cannot decode VP9 2160p. Still on Living room."), w.did.did);
         l.close();
         Thread.sleep(200);
-        // the connection's own goodbye only: no stop
-        for (JSONObject m : after) assertFalse("a stop after the refusal: " + after, "stop".equals(m.optString("t")));
+        assertFalse("no stop on the wire: " + after, stopIn(after));
     }
 
     @Test
@@ -193,20 +231,24 @@ public class ShowMoveTest {
     @Test
     public void aRefusalAfterTheTvTookTheRequestStopsTheNewOne() throws Exception {
         AtomicReference<Throwable> failed = new AtomicReference<>();
+        List<JSONObject> after = Collections.synchronizedList(new ArrayList<>());
         Link l = tv((in, out) -> {
             read(in);
             send(out, new JSONObject().put("t", "media_ready"));
             send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
                     .put("detail", "this TV cannot decode VP9 2160p.").put("why", "cannot_decode"));
-            Thread.sleep(200);
+            readAll(in, after);
         }, failed);
-        Did did = new Did();
-        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        Wired w = new Wired();
+        w.link = l;
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", w);
         assertNull(move.media(l, video(), Handover.plan(oldState(), "luch", 0), null, UI));
         assertFalse(move.taken());
         assertEquals(java.util.Arrays.asList("stop_new",
-                "say:Could not move to Bedroom TV: this TV cannot decode VP9 2160p. Still on Living room."), did.did);
+                "say:Could not move to Bedroom TV: this TV cannot decode VP9 2160p. Still on Living room."), w.did.did);
         l.close();
+        Thread.sleep(200);
+        assertTrue("the stop on the wire: " + after, stopIn(after));
     }
 
     /** As the mirror runs it (Sender): the new TV is told to stop only once {@link ShowMove#ready} ran. */
@@ -284,6 +326,50 @@ public class ShowMoveTest {
         assertNull(move.media(l, video(), Handover.plan(oldState(), "luch", 0), null, UI));
         assertEquals("say:Could not move to Bedroom TV: it did not start. Still on Living room.", did.did.get(1));
         l.close();
+    }
+
+    /**
+     * The mirror (Sender): the new TV accepted the start, so the move is taken as asked before the old session hands
+     * its capture over; a hand-over that fails then stops the new TV.
+     */
+    @Test
+    public void aMirrorsAcceptedStartIsTakenBeforeTheHandOver() throws Exception {
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        try {
+            move.accepted(() -> {
+                assertTrue("taken before the hand-over", move.requestTaken());
+                throw new java.io.IOException("the old show ended meanwhile");
+            });
+            throw new AssertionError("the hand-over's failure goes on");
+        } catch (java.io.IOException expected) {
+            move.failed(null);
+        }
+        assertEquals("stop_new", did.did.get(0));
+        assertEquals("x", new ShowMove("A", "B", new Did()).accepted(() -> "x"));
+    }
+
+    /** Sender's goodbye: stop for its own show and a move the new TV took; none for a start it refused. */
+    @Test
+    public void aSessionsGoodbyeStopsOnlyWhatTheTvTook() {
+        assertTrue(ShowMove.stopOnEnd(null));
+        ShowMove refused = new ShowMove("A", "B", new Did());
+        refused.failed("busy");
+        assertFalse(ShowMove.stopOnEnd(refused));
+        ShowMove took = new ShowMove("A", "B", new Did());
+        took.ready();
+        assertTrue(ShowMove.stopOnEnd(took));
+    }
+
+    /** CastService's Stop by the person during a move: a TV that never took the request is not told to stop. */
+    @Test
+    public void thePersonsStopTellsOnlyATvThatTookIt() {
+        assertFalse(ShowMove.stopOnStop(false, null));
+        assertTrue(ShowMove.stopOnStop(true, null));
+        ShowMove asked = new ShowMove("A", "B", new Did());
+        assertFalse(ShowMove.stopOnStop(false, asked));
+        asked.ready();
+        assertTrue(ShowMove.stopOnStop(false, asked));
     }
 
     @Test

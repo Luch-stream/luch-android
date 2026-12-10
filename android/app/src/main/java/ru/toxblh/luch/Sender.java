@@ -642,7 +642,7 @@ final class Sender {
             ShowMove m = move;
             try {
                 // a TV that refused a move's start never took it: a stop would end what it shows for someone else (4p)
-                if (m == null || m.requestTaken()) send(new JSONObject().put("t", "stop"));
+                if (ShowMove.stopOnEnd(m)) send(new JSONObject().put("t", "stop"));
                 send(new JSONObject().put("t", "bye"));
             } catch (JSONException | IOException ignored) {
             }
@@ -810,9 +810,8 @@ final class Sender {
             if (movedFrom != null) {
                 // the new TV accepted the start: from here it is told to stop if the move fails; the old session ends
                 // and its capture comes here (4p)
-                move.ready();
                 Session old = movedFrom;
-                taken = old.handOver(this);
+                taken = move.accepted(() -> old.handOver(this));
                 move.oldGone();
                 tookOver = true;
                 movedFrom = null;

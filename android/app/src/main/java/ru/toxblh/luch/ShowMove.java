@@ -89,6 +89,28 @@ final class ShowMove {
         return readyAt >= 0;
     }
 
+    /**
+     * A mirror's start the new TV accepted: the request is taken (from now on the TV is told to stop if the move
+     * fails), then {@code handOver} runs (the old session's end, its capture handed here) and its result returned.
+     */
+    <T> T accepted(java.util.concurrent.Callable<T> handOver) throws Exception {
+        ready();
+        return handOver.call();
+    }
+
+    /**
+     * Whether a session's goodbye tells its TV {@code stop}: always for a show started there, for one moved there only
+     * once the TV took the request (a start it refused outright leaves what it shows for someone else).
+     */
+    static boolean stopOnEnd(ShowMove move) {
+        return move == null || move.requestTaken();
+    }
+
+    /** Whether the person's Stop tells this session's TV {@code stop}: it shows the show, or took the move's request. */
+    static boolean stopOnStop(boolean showing, ShowMove move) {
+        return showing || move != null && move.requestTaken();
+    }
+
     /** What is left of the new TV's time, ms; {@link Long#MAX_VALUE} before it took the request. */
     synchronized long remainingMs() {
         return readyAt < 0 ? Long.MAX_VALUE : Math.max(0, timeoutMs - (clock() - readyAt));
