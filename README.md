@@ -1,140 +1,116 @@
-# Luch — low-latency screen receiver for Android TV and projectors
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Luch-stream/luch-linux/main/assets/luch.png" width="128" height="128" alt="Luch">
+</p>
 
-[Русская версия](README.ru.md)
+<h1 align="center">Luch for Android</h1>
 
-Luch ("ray" in Russian) turns an Android TV, a Google TV box or a projector into a screen your computer can cast
-to, the way AirPlay and Chromecast work, but open and built for the lowest delay. This repository is the
-**receiver** (Android). The sender for Linux is [luch-linux](https://github.com/Toxblh/luch-linux).
+<p align="center">
+  <b>Project anything, anywhere.</b><br>
+  Turns an Android TV, a Google TV box or a projector into a screen you can cast to, and your phone into a sender.
+</p>
 
-- **Push, like AirPlay and Cast.** The receiver is always on and announces itself on the local network
-  (`_luch._tcp`); a sender finds it and starts a session.
-- **Latency like Moonlight.** UDP shards with no jitter buffer, a frame goes to the hardware decoder the moment it
-  is complete and is drawn the moment it is decoded; lost frames are recovered with an IDR request; the decoder is
-  set up with every known low-latency key and the display is asked for its game mode. On a projector with a MediaTek
-  (MStar) chip, capture to decode takes about 13 ms with HEVC.
-- **Knows its hardware.** After install it measures each hardware decoder (H.264, HEVC, VP9, AV1) and tells senders
-  which one decodes fastest, along with sizes, frame rates, 10-bit, HDR and audio formats. Mirroring takes H.264,
-  HEVC and AV1; AV1 is chosen wherever both ends have it in hardware and its decoder is not clearly slower (an Android
-  phone with a hardware AV1 encoder, a Pixel 10 for one, sends its screen in AV1).
-- **Works next to a VPN.** Everything goes over the interface the TV was found on, never the default route.
-- **Small.** About 6 MB of memory when idle; no Google services, no analytics, nothing beyond the local network.
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="https://github.com/Luch-stream/luch-android/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-android/total?style=flat-square" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
+  <a href="https://github.com/Luch-stream/luch-android/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Luch-stream/luch-android/build.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+</p>
 
-## Install
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-you%20are%20here-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android (this repository)">
+  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=windows&logoColor=white" alt="Windows"></a>
+  <a href="https://github.com/Luch-stream/luch-mac"><img src="https://img.shields.io/badge/macOS-555?style=flat-square&logo=apple&logoColor=white" alt="macOS"></a>
+  <a href="https://github.com/Luch-stream/luch-linux"><img src="https://img.shields.io/badge/Linux-555?style=flat-square&logo=linux&logoColor=white" alt="Linux"></a>
+  <a href="https://github.com/Luch-stream/luch-deck"><img src="https://img.shields.io/badge/Steam%20Deck-555?style=flat-square&logo=steamdeck&logoColor=white" alt="Steam Deck"></a>
+  <a href="https://github.com/Luch-stream/luch-obs"><img src="https://img.shields.io/badge/OBS-555?style=flat-square&logo=obsstudio&logoColor=white" alt="OBS"></a>
+  <a href="https://github.com/Luch-stream/luch-linux/tree/main/browser-extension"><img src="https://img.shields.io/badge/Browser%20extension-555?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser extension"></a>
+  <a href="https://luch-stream.github.io/"><img src="https://img.shields.io/badge/Docs-555?style=flat-square&logo=readthedocs&logoColor=white" alt="Docs"></a>
+</p>
 
-Download the APK from [Releases](https://github.com/Luch-stream/luch-android/releases) (or build it, below) and install
-it with adb:
+## Download
 
-```sh
-adb install luch-release.apk
-# start it now (it starts by itself at every boot):
-adb shell am start-foreground-service -n ru.toxblh.luch/.LuchService
-# let it open a show by itself when a sender starts one (where the TV has no settings page for it):
-adb shell appops set ru.toxblh.luch SYSTEM_ALERT_WINDOW allow
-```
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-android/releases/latest/download/luch-release.apk"><img src="https://img.shields.io/badge/Download-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download the APK"></a>
+  <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=for-the-badge&label=Latest%20release&color=555" alt="Latest release"></a>
+</p>
 
-Android 10+ lets an app in the background open its screen only with "display over other apps". Luch's settings on
-the TV say whether it has it ("Open shows by itself") and open Android's page for it where the TV has one, or show
-the adb line above for that very build: a development build is `ru.toxblh.luch.dev` and needs its own. Without it a
-cast shows only a toast "… is showing a video: open Luch"; opening Luch then opens the show, and the sender is told
-`screen_not_shown`.
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/luch-%E2%80%94-send-videos-to-a-t/ekjbcgaelnobmdedabnbedpflgphhdfk"><img src="https://img.shields.io/badge/Add%20to-Chrome-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Add to Chrome"></a>
+  <a href="https://addons.mozilla.org/firefox/addon/luch-send-videos-to-a-tv/"><img src="https://img.shields.io/badge/Add%20to-Firefox-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Add to Firefox"></a>
+</p>
 
-Opening **Luch** from the TV's app list shows the TV's name and address, the connected senders and the senders
-seen on the network.
-
-The APK from Releases updates itself: it checks GitHub once a day and offers a newer release on that screen. After
-the first update, which Android asks you to confirm (and to allow Luch to install apps), later ones install by
-themselves while nothing is playing. Builds from F-Droid or an app store are updated by the store instead.
-Details: [docs/updates.md](docs/updates.md).
-
-## Android versions
-
-Android 5.0 and later, one APK. Android 8.0 and later get everything; older versions work with less, and the receiver
-tells the sender what (`limits` in its welcome, [PROTOCOL.md](PROTOCOL.md) section 5), so the sender can say so:
-
-| Android | What is worse |
-|---|---|
-| 11+ | nothing |
-| 8.0–10 | no low-latency decoder mode and no game mode on the display (Android 11); Wi-Fi low-latency mode needs 10 |
-| 7.x | the same |
-| 5.0–6.0 | **sound lags the picture** by the system's audio buffer (about 50–150 ms; Android 7 lets it be cut to 20 ms). The sender can leave the sound out, let it lag, or have the picture held back to match it (`sync`) |
-| 5.x | no list of the display's modes; the decoder gets no low-latency keys at all |
-
-## Use with luch-linux
-
-Install [luch-linux](https://github.com/Toxblh/luch-linux) on the computer, then:
+On a TV, one command from a computer with adb:
 
 ```sh
-luchctl list                       # receivers on the network
-luchctl mirror "<TV name>"          # mirror a monitor (also: window, virtual, fast)
-luchctl stop "<TV name>"
+curl -LO https://github.com/Luch-stream/luch-android/releases/latest/download/luch-release.apk \
+  && adb install luch-release.apk \
+  && adb shell am start-foreground-service -n ru.toxblh.luch/.LuchService \
+  && adb shell appops set ru.toxblh.luch SYSTEM_ALERT_WINDOW allow
 ```
 
-On the TV, **OK** shows or hides the statistics (latency, bitrate, frames, decoder) and **Back** ends the session. The latency
-lab (luch-linux, `docs/latency-lab.md`) measures the whole way from the computer's screen to the TV's with a phone
-filming both at 240 fps; the receiver then draws its own pattern in the corner (PROTOCOL.md, section 4j).
+On a phone, open the APK and install it. The same app is the sender there.
 
-## From an Android phone
+Luch starts by itself at every boot. The APK checks for a new release once a day; after you confirm the first update,
+the next ones install by themselves while nothing is playing. More: [install](docs/install.md), [updates](docs/updates.md).
 
-The same APK on a phone is also a sender. It opens on three pages under a bar (a rail on a tablet), dark or light as
-the system is:
+## What it can do
 
-- **TVs**: the TVs around, each with **Show screen** (the phone's screen, with its sound on Android 10+) and its
-  photos, the way it is reached and what that can do; **Other ways…** lists every way to it and what each is for.
-  What this phone shows now, with Stop.
-- **Gallery**: the phone's own photos and videos by day and by album. A tap shows the original file on the chosen TV
-  (a 4K video plays as 4K, a photo at the TV's resolution); a swipe in the full screen view turns the TV, and the TV's
-  remote turns the phone's view. A video has play, pause, ±10 s, seek, speed, sound track and subtitles on the phone;
-  photos have a slideshow and zoom (two fingers on the phone, OK and the arrows on the remote; the TV draws the part
-  seen sharp from the original, and a HEIC goes as it is to a TV that reads it). A long press picks several to show together. The github and F-Droid builds read the
-  library with Android's photo and video permission (on Android 14 the person may allow only some); the Play build,
-  and anyone who would rather not give it, chooses files in the system's photo picker instead.
-- **Settings**, with the phone as a receiver itself.
-- **Show on TV** in any app's share sheet sends photos, a video or a sound, a PDF or a link to the TV in its own
-  quality (the TV fetches the file from the phone over the local network); the notification turns photos and pages
-  and pauses a video.
+**📤 Send from**
+- 📱 Your Android phone: its screen with sound (Android 10 and later), photos and videos from its gallery, or **Show on TV** in any app's share sheet.
+- 💻 A computer with [Linux](https://github.com/Luch-stream/luch-linux), [macOS](https://github.com/Luch-stream/luch-mac), [Windows](https://github.com/Luch-stream/luch-win) or a [Steam Deck](https://github.com/Luch-stream/luch-deck).
+- 🌐 Chrome or Firefox: the video on a page.
 
-A TV that was never paired shows a code to type on the phone, once.
+**📺 Show on**
+- 📽️ Android TV, Google TV and projectors, Android 5.0 and later, one APK. [What older versions miss](docs/android-versions.md).
+- 🔁 From the phone, TVs without Luch too: Google Cast, DLNA and AirPlay.
+- 🤳 Another phone: it can be a receiver as well.
 
-## Crash reports
+**⚡ Fast**
+- ⏱️ About 13 ms from capture to decode on a MediaTek projector with HEVC.
+- 🎯 No jitter buffer. Each frame is drawn the moment it is decoded, with the TV in game mode where it has one.
+- 🧪 Tests its own decoders after install and tells the sender which one is fastest. AV1 when both ends have it in hardware.
+- 🛡️ Works while your computer is on a VPN.
 
-When the receiver crashes or a session fails on an error (no decoder, no sound), it keeps a short report on the TV:
-what failed, the stack trace, the Android version, the TV model and the session's settings. No logs, no addresses,
-no names. It gives the reports only to a sender that asks for them, which shows them to you and lets you file them as
-an issue; nothing is sent anywhere by the receiver itself. Details: [PROTOCOL.md](PROTOCOL.md), section 6.
+**🗂️ Any file**
+- 🎬 A 4K video plays as 4K, the original file. Subtitles, sound tracks, speed.
+- 🖼️ Photos at the TV's resolution, HEIC included. Slideshow, and zoom that stays sharp.
+- 📄 PDFs, music and links.
 
-## Build
+**🎮 Control**
+- 🕹️ The TV remote: **OK** shows the stats, **Back** ends the show, the arrows turn photos.
+- 👆 Let the TV control the phone it shows: touch, scroll and type from the TV.
+- 🔔 Pause and turn pages from the phone's notification.
 
-JDK 17 and the Android SDK (platform 34):
+**🔒 Private**
+- 🔑 A new phone or computer types a code shown on the TV, once.
+- 🏠 Your screen and files go over your local network only. No Google services, no analytics. About 6 MB of memory when idle.
+- 🩹 Crash reports carry no log, addresses or names, and one switch turns them off. [Details](docs/crash-reports.md).
 
-```sh
-cd android
-./gradlew assembleFdroidRelease                    # unsigned, as F-Droid builds it (no self-update)
-./gradlew assembleGithubRelease -PluchDebugSign    # signed with the debug key, for adb install
-./gradlew assembleGithubDevRelease -PluchDev       # the same, as ru.toxblh.luch.dev beside a release (timing)
-```
+## See it
 
-There are three builds: `github` (the APK on the Releases page, which updates itself), `fdroid` and `play` (the store
-updates them; no self-update code or permission in them).
+<p align="center">
+  <img src="https://altlinux.space/Luch/luch-site/raw/branch/main/static/img/luch-projector-poster.webp" width="720" alt="A laptop and a projector show the same video, with Luch's stats in the corner">
+</p>
 
-`-PluchReportDsn=https://<key>@<host>/<project>` (a GlitchTip project's DSN) adds "Send to the developers" to
-"Report a problem": the person says or types what went wrong and sends it with one press, no account; the log, the
-device and the versions go with it. Where the device has no speech to text, a press records up to a minute of voice,
-sent inside the report to the developers only (never in the shared file) and deleted from the device once sent.
-Without the DSN (the default, and F-Droid's build) there is no such button, no recording, and Luch sends nothing
-anywhere.
+## Documentation
 
-A build with the DSN also sends its crashes and failures by itself (the player refusing a link, a show that breaks off,
-audio that stops, a crash, sent on the next start): what failed, the stack, the TV's model and chip, Android's and Luch's
-versions. No log, no addresses, links or names; one GlitchTip issue per failure, a repeat at most once an hour, at most
-30 a day. "Send crash reports by themselves" on the status screen turns it off.
+- 🌐 [luch-stream.github.io](https://luch-stream.github.io/): install, use and integrate Luch
+- 📦 [Install on a TV](docs/install.md) and [updates](docs/updates.md)
+- 🧭 [Using Luch](docs/usage.md): with luch-linux, and from an Android phone
+- 🤖 [Android versions](docs/android-versions.md) and [Android 5.0 to 7.x](docs/older-android.md)
+- ⚙️ [How it works](docs/how-it-works.md)
+- 🔊 [Sound](docs/audio.md)
+- 🩹 [Crash reports](docs/crash-reports.md)
+- 🛠️ [Build](docs/build.md)
+- 📡 [Protocol](PROTOCOL.md): discovery, the JSON control channel, the UDP media format, hardware capabilities and the benchmark; its [schemas](protocol/README.md)
+- 🏪 [Google Play and the accessibility service](docs/play-accessibility.md)
+- 🇷🇺 [Русская версия](README.ru.md)
 
-The decoder benchmark clips in `android/app/src/main/assets/bench` are made by `tools/gen_bench.sh` (ffmpeg's test
-pattern); `tools/testsend.py <tv ip>` sends a test pattern to a receiver without luch-linux.
+## Contributing
 
-## Protocol
+Bugs and ideas: [issues](https://github.com/Luch-stream/luch-android/issues). Thanks to everyone who helped:
 
-[PROTOCOL.md](PROTOCOL.md): discovery, the JSON control channel, the UDP media format, hardware capabilities and the
-benchmark.
+<a href="https://github.com/Luch-stream/luch-android/graphs/contributors"><img src="https://contrib.rocks/image?repo=Luch-stream/luch-android" alt="Contributors"></a>
 
 ## License
 

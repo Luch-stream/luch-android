@@ -102,7 +102,7 @@ luchctl stop "<имя ТВ>"
 
 ## Сборка
 
-JDK 17 и Android SDK (platform 34):
+JDK 17 и Android SDK (platform 36, build-tools 36, с NDK и CMake для нативного кода звука (Opus); точные версии в `.forgejo/workflows/build.yml`):
 
 ```sh
 cd android
