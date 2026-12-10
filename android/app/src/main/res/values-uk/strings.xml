@@ -180,6 +180,7 @@
          to the developers in a build with a report DSN. -->
     <string name="report_problem">Повідомити про проблему</string>
     <string name="report_question">Що пішло не так?</string>
+    <string name="report_blank">Поки нічого не написано: скажіть або напишіть кілька слів про те, що пішло не так. Натисніть «Надіслати розробникам» ще раз, щоб надіслати лише журнал.</string>
     <string name="report_hint">Скажіть або напишіть: вистачить кількох слів</string>
     <string name="report_attached">Само додасться: журнал Luch, цей пристрій, версії Android і Luch, останні сеанси та звіти про збої. Звіт %s.</string>
     <string name="report_say">Сказати</string>

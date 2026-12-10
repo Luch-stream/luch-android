@@ -179,6 +179,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="direct_ask">%s vuole connettersi direttamente (Wi-Fi Direct). La TV mantiene il proprio Wi-Fi, se può.</string>
     <string name="report_problem">Segnala un problema</string>
     <string name="report_question">Cosa è andato storto?</string>
+    <string name="report_blank">Non hai ancora scritto nulla: di\' o scrivi qualche parola su cosa non va. Premi di nuovo «Invia agli sviluppatori» per mandare solo il log.</string>
     <string name="report_hint">Dillo o scrivilo: bastano poche parole</string>
     <string name="report_attached">Si allegano da soli: il registro di Luch, questo dispositivo, le versioni di Android e Luch, le ultime sessioni e i rapporti sugli arresti. Rapporto %s.</string>
     <string name="report_say">Dillo</string>

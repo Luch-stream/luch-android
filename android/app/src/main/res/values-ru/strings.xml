@@ -178,6 +178,7 @@
     <!-- «Сообщить о проблеме» (ProblemReport): один файл, который человек отправит сам; приложение ничего не шлёт. -->
     <string name="report_problem">Сообщить о проблеме</string>
     <string name="report_question">Что пошло не так?</string>
+    <string name="report_blank">Пока ничего не написано: скажите или напишите пару слов о том, что пошло не так. Нажмите «Отправить разработчикам» ещё раз, чтобы отправить только журнал.</string>
     <string name="report_hint">Скажите или напишите: хватит пары слов</string>
     <string name="report_attached">Само приложится: журнал Luch, это устройство, версии Android и Luch, последние сеансы и отчёты о сбоях. Отчёт %s.</string>
     <string name="report_say">Сказать</string>
