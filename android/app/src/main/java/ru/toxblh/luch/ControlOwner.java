@@ -19,12 +19,15 @@ final class ControlOwner {
         return claims.isEmpty() ? null : claims.get(claims.size() - 1);
     }
 
-    /** {@code session} takes control; true when another one had it: what that one left on the screen is cleared. */
+    /**
+     * {@code session} takes control; true when another one had it: what that one left on the screen is cleared. A
+     * session already holding a grant (granted again for a new picture) keeps its place: the old session of a move
+     * does not take control back from the new one.
+     */
     boolean claim(Object session) {
         Object was = top();
-        claims.remove(session);
-        claims.add(session);
-        return was != null && was != session;
+        if (!claims.contains(session)) claims.add(session);
+        return was != null && was != top();
     }
 
     /** Whether events of {@code session} are carried out. */

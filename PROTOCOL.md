@@ -1071,9 +1071,13 @@ moves on Android 8+, made at its release on Android 7), the right and back butto
 the Home key is Home, the wheel and two-finger scrolling are swipes. Keys type into the focused text field
 (`KeyText`, `TextEdit`): the US layout with Shift and Caps Lock, Backspace, Delete, arrows (Shift selects), Home, End,
 Enter (a new line in a multi-line field, the field's Enter action in a one-line one, Android 11+), Tab (the next
-field), Ctrl+A/C/X/V; held keys repeat on the phone. Other layouts and dead keys are not typed; in a password field
-Luch types from what it typed there itself (the field's own text cannot be read). Keys a few milliseconds apart can find the field not yet updated, so a field that still reads as Luch left it, or as it was just before, is taken to be what Luch set (text and selection). The question comes up in a task of its own, so answering it from another app goes back to that app. The phone draws no pointer
-of its own, so while the TV's pointer is used the service draws a small arrow in an accessibility overlay (not
+field), Ctrl+A/C/X/V; held keys repeat on the phone. Other layouts and dead keys are not typed; in a password field Luch
+types from what it typed there itself (the field's own text cannot be read). Each key sets the field's whole text (spans
+and the app's undo history do not survive), read fresh from the field (`refresh`); the selection Luch set keeps its
+direction for Shift. Before Android 8 an empty field reads as its hint, so typing into it starts after the hint, and a
+password field typed in otherwise (pasted into) starts again from empty at Luch's next key. The question comes up in a
+task of its own, so answering it from another app goes back to that app. The phone draws no pointer of its own, so while
+the TV's pointer is used the service draws a small arrow in an accessibility overlay (not
 touchable), which the mirrored picture shows. A new `ready` (a new size) is granted again under a new token. The
 service turned off while control is granted: `{"t":"input","grant":"off"}`, everything let go, and the same
 notification; a later `input_request` asks again. While a show moves to another TV (4p) the new session's input has

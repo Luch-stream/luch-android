@@ -122,4 +122,23 @@ public class TypingTest {
         assertEquals("abcd\n|xy\nlonger", show(key(t, 6, 6, KeyText.Kind.HOME)));
         assertEquals("abcd\nxy|\nlonger", show(key(t, 5, 5, KeyText.Kind.END)));
     }
+
+    /** Up or Down never stops between the halves of an emoji: the column counts UTF-16 units. */
+    @Test
+    public void upAndDownNeverSplitAPair() {
+        String t = "\uD83D\uDE00\uD83D\uDE00\nabc";   // two emoji (4 units), then a line from 5
+        assertEquals(0, key(t, 6, 6, KeyText.Kind.UP).start);   // column 1 is inside the first emoji: before it
+        assertEquals(2, key(t, 8, 8, KeyText.Kind.UP).start);   // column 3 is inside the second
+        assertEquals(7, key(t, 2, 2, KeyText.Kind.DOWN).start);  // a whole pair before: column 2 below
+    }
+
+    /** Caps Lock is let go with the rest when control ends: the next TV does not type in capitals. */
+    @Test
+    public void releaseAllTurnsCapsLockOff() {
+        KeyText k = new KeyText();
+        k.modifier(58, true);
+        k.modifier(58, false);
+        k.releaseAll();
+        assertEquals("a", typed(k, 30));
+    }
 }

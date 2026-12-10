@@ -58,4 +58,16 @@ public class ControlOwnerTest {
         assertTrue(o.end(b));
         assertFalse(o.owns(a));   // a, ended before, does not come back
     }
+
+    /** The old session granted again during a move (a new picture there) keeps its place: the new one keeps control. */
+    @Test
+    public void aGrantAgainKeepsItsPlace() {
+        ControlOwner o = new ControlOwner();
+        o.claim(a);
+        o.claim(b);
+        assertFalse(o.claim(a));
+        assertTrue(o.owns(b));
+        assertTrue(o.end(b));
+        assertTrue(o.owns(a));
+    }
 }

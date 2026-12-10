@@ -21,11 +21,12 @@ import java.util.List;
 /**
  * Lets a TV this phone shows its screen on control it (PROTOCOL.md 4i), once the person allowed it (SenderInput).
  * An app cannot inject touches; an accessibility service may make gestures (Android 7+, {@code dispatchGesture}) and
- * ask for Back and Home. It listens to no events and reads no windows. What it does with the tracked events
+ * ask for Back and Home. It listens to no events; of the windows it reads only the text field that has the input
+ * focus, and only to type into it (and the next field, for Tab). What it does with the tracked events
  * (InputTracker): one contact at a time (the first finger, the stylus touching, or the pointer with its left button
  * held) is a stroke, continued as it moves on Android 8+ and made at its release before; the right and back buttons,
  * Esc and the Back key are Back, the Home key is Home; the wheel and two-finger scrolling are swipes (one at a time,
- * what comes meanwhile gathered for the next). Text cannot be typed this way (that would need the windows' content).
+ * what comes meanwhile gathered for the next); keys type into the focused field (KeyText, TextEdit).
  * The phone draws no pointer of its own: while the TV's pointer is used, a small arrow is drawn in an accessibility
  * overlay (not touchable), so the picture on the TV shows where a click goes.
  */
@@ -156,7 +157,7 @@ public class ControlService extends AccessibilityService {
             try {
                 handle(e);
             } catch (RuntimeException broken) {   // nothing of the TV's input may break the phone's main thread
-                Log.w(LuchService.TAG, "control: " + e + ": " + broken);
+                Log.w(LuchService.TAG, "control: " + e.type + ": " + broken);   // no key codes: the log goes in reports
             }
         }
     }
@@ -210,7 +211,7 @@ public class ControlService extends AccessibilityService {
         hidePointer();
         keys.releaseAll();
         stopRepeat();
-        typedField = null;
+        forgetTyped();
         screen = null;
         if (source == NONE) return;
         source = NONE;
@@ -228,6 +229,7 @@ public class ControlService extends AccessibilityService {
         switch (e.type) {
             case TOUCH_DOWN:
                 hidePointer();   // touch is used, not the pointer
+                typedField = null;   // a tap may move the cursor
                 if (source == NONE) contact(e.code, DOWN, e.x, e.y);
                 break;
             case TOUCH_MOVE:
@@ -263,6 +265,7 @@ public class ControlService extends AccessibilityService {
             }
             case BUTTON:
                 if (e.down) showPointer();   // a release (also control's end) shows nothing
+                if (e.down) typedField = null;
                 if (e.code == InputTracker.BTN_LEFT) {
                     if (e.down && source == NONE) contact(LEFT, DOWN, cx, cy);
                     else if (!e.down && source == LEFT) contact(LEFT, UP, 0, 0);
@@ -441,7 +444,10 @@ public class ControlService extends AccessibilityService {
         public void run() {
             if (repeating == 0) return;
             try {
-                type(repeating);
+                if (!type(repeating)) {   // the field is gone: nothing more goes into the next one
+                    repeating = 0;
+                    return;
+                }
             } catch (RuntimeException broken) {
                 Log.w(LuchService.TAG, "control: key repeat: " + broken);
                 repeating = 0;
@@ -454,13 +460,23 @@ public class ControlService extends AccessibilityService {
     private android.view.accessibility.AccessibilityNodeInfo secretField;
     private String secret = "";
     /**
-     * The field Luch last typed into, the text it set there and what the text was before, and the selection it set:
-     * the node it reads next may not have caught up with keys a few milliseconds apart (seen on an emulator: a second
-     * Shift+Left read the selection before the first and selected one character).
+     * The field Luch last typed into, the text it set there and the selection with its direction (Shift+Left selects
+     * backwards; a field holds start <= end). Taken over the field's own when the field reads the same text and range
+     * within {@link #TYPED_FRESH_MS}: keys a few milliseconds apart can find the field not yet updated. A tap, a click
+     * or another action on the field forgets it.
      */
     private android.view.accessibility.AccessibilityNodeInfo typedField;
-    private String typedText, typedBefore;
+    private String typedText;
     private int typedStart, typedEnd;
+    private long typedAt;
+    private static final long TYPED_FRESH_MS = 250;
+
+    private void forgetTyped() {
+        typedField = null;
+        typedText = null;
+        secretField = null;
+        secret = "";
+    }
 
     private void stopRepeat() {
         repeating = 0;
@@ -468,7 +484,10 @@ public class ControlService extends AccessibilityService {
     }
 
     private void key(int code, boolean down) {
-        if (keys.modifier(code, down)) return;
+        if (keys.modifier(code, down)) {
+            stopRepeat();   // a held key does not turn into a shortcut, or select, when a modifier changes
+            return;
+        }
         if (!down) {
             if (code == repeating) stopRepeat();
             return;
@@ -497,7 +516,8 @@ public class ControlService extends AccessibilityService {
     private boolean type(int code) {
         android.view.accessibility.AccessibilityNodeInfo f =
                 findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
-        if (f == null || !f.isEditable()) return false;
+        // the node as the field is now, not as the last events left it in the service's cache
+        if (f == null || !f.refresh() || !f.isEditable()) return false;
         KeyText.Kind kind = keys.kind(code);
         boolean password = f.isPassword();
         CharSequence now = f.getText();
@@ -505,10 +525,10 @@ public class ControlService extends AccessibilityService {
         String text;
         int start, end;
         if (password) {
-            // its text reads as dots or not at all: Luch's own record of what it typed there, which a field typed in
-            // otherwise (its length differs) starts again from empty
-            int len = now == null ? 0 : now.length();
-            if (!f.equals(secretField) || len != secret.length()) secret = "";
+            // its text reads as dots, or not at all before Android 8: Luch's own record of what it typed there, which
+            // a field typed in otherwise (its length differs, where it can be read) starts again from empty
+            boolean same = f.equals(secretField) && (now == null || now.length() == secret.length());
+            if (!same) secret = "";
             secretField = f;
             text = secret;
             start = end = text.length();
@@ -516,34 +536,43 @@ public class ControlService extends AccessibilityService {
             text = now == null ? "" : now.toString();
             start = f.getTextSelectionStart();
             end = f.getTextSelectionEnd();
-            if (f.equals(typedField) && (text.equals(typedText) || text.equals(typedBefore))) {
-                // the field as Luch left it, if it has not caught up yet
-                text = typedText;
+            if (f.equals(typedField) && text.equals(typedText)
+                    && android.os.SystemClock.uptimeMillis() - typedAt < TYPED_FRESH_MS) {
+                // the field as Luch left it a moment ago: its selection with the direction the field does not hold
                 start = typedStart;
+                end = typedEnd;
+            } else if (f.equals(typedField) && text.equals(typedText) && Math.min(typedStart, typedEnd) == start
+                    && Math.max(typedStart, typedEnd) == end) {
+                start = typedStart;   // the same range: Shift+Left keeps selecting backwards
                 end = typedEnd;
             }
         }
+        typedField = null;
         TextEdit e = TextEdit.apply(text, start, end, kind, keys.typed(code), keys.shift(),
                 Build.VERSION.SDK_INT >= 19 && f.isMultiLine());
         android.os.Bundle args = new android.os.Bundle();
         if (e.changed) {
             args.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                     e.text);
-            f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            if (!f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                return false;   // a field that takes no text this way: nothing typed, nothing repeated
+            }
             if (password) secret = e.text;
         }
         if (!password && (e.changed || e.start != start || e.end != end)) {
             args = new android.os.Bundle();
-            args.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, e.start);
-            args.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, e.end);
+            args.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT,
+                    Math.min(e.start, e.end));
+            args.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT,
+                    Math.max(e.start, e.end));
             f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, args);
         }
-        if (!password) {
+        if (!password && e.action == TextEdit.Action.NONE) {
             typedField = f;
-            typedBefore = text;
             typedText = e.text;
             typedStart = e.start;
             typedEnd = e.end;
+            typedAt = android.os.SystemClock.uptimeMillis();
         }
         switch (e.action) {
             case IME_ENTER:

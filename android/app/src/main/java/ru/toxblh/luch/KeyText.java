@@ -76,8 +76,9 @@ final class KeyText {
         return leftCtrl || rightCtrl;
     }
 
-    /** Everything let go (control's end); Caps Lock stays as the TV's keyboard left it. */
+    /** Everything let go, Caps Lock too (control ends or another session takes it). */
     void releaseAll() {
+        capsLock = false;
         leftShift = rightShift = leftCtrl = rightCtrl = leftAlt = rightAlt = leftMeta = rightMeta = false;
     }
 

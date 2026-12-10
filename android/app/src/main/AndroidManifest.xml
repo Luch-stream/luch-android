@@ -239,6 +239,7 @@
             android:name=".ControlDisclosure"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 

@@ -116,6 +116,13 @@ final class TextEdit {
 
     /** The same column on the line above ({@code dir} -1) or below (1), as far as that line goes; the ends past them. */
     private static int line(String t, int at, int dir) {
+        int to = column(t, at, dir);
+        // the column counts UTF-16 units: never between the halves of a pair
+        return to > 0 && to < t.length() && Character.isLowSurrogate(t.charAt(to))
+                && Character.isHighSurrogate(t.charAt(to - 1)) ? to - 1 : to;
+    }
+
+    private static int column(String t, int at, int dir) {
         int start = t.lastIndexOf('\n', at - 1) + 1, col = at - start;
         if (dir < 0) {
             if (start == 0) return 0;
