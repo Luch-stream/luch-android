@@ -25,7 +25,7 @@
     "title": {"description": "What plays: the video's own name when the sender knows it, else the page's title.", "type": "string"},
     "poster": {"description": "A picture for the system's media controls, a link under the media's rules.", "type": "string"},
     "start": {"description": "Where to start, s.", "type": "number", "minimum": 0},
-    "rate": {"description": "The speed, 0.25 to 4.", "type": "number", "exclusiveMinimum": 0},
+    "rate": {"description": "The speed; a receiver holds it to 0.25 to 4.", "type": "number", "exclusiveMinimum": 0},
     "paused": {"type": "boolean"},
     "subs": {"type": "array", "items": {"$ref": "#/$defs/sub"}},
     "nav": {"anyOf": [{"type": "null"}, {"$ref": "media_nav.json#/$defs/nav"}]},

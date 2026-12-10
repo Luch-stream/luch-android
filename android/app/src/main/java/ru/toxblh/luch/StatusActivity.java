@@ -441,8 +441,9 @@ public class StatusActivity extends Activity {
     }
 
     /**
-     * After layout (before it the request is lost): the focus where it was before the redraw ({@link #pathTo}), or on
-     * a pairing request's card when one came, else on a TV the tab.
+     * The focus where it was before the redraw ({@link #pathTo}), or on a pairing request's card when one came, else on
+     * a TV the tab: at once, so a press in between never finds nothing focused, and again after the layout when it
+     * did not take (a screen not attached yet, as from onCreate).
      */
     private void restoreFocus(int[] focusAt) {
         Button ask = pairFocus;
@@ -450,7 +451,9 @@ public class StatusActivity extends Activity {
         // focused (FocusWalkTest). A ScrollView brings it into view once it is laid out.
         View again = ask != null ? ask : viewAt(focusAt);
         if (again != null && again.isFocusable() && again.isShown()) again.requestFocus();
-        if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
+        if (tvMode && getCurrentFocus() == null && nav != null && nav.getChildAt(tab) != null) {
+            nav.getChildAt(tab).requestFocus();
+        }
         root.post(() -> {
             // The request's card is the first thing on the screen: all of it in view, its name and code too.
             if (ask != null && root.getParent() != null && root.getParent().getParent() instanceof ScrollView) {
@@ -459,7 +462,12 @@ public class StatusActivity extends Activity {
             if (ask != null && right != null && right.getParent() instanceof ScrollView) {
                 ((ScrollView) right.getParent()).scrollTo(0, 0);
             }
-            if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
+            if (getCurrentFocus() == null && again != null && again.isFocusable() && again.isShown()) {
+                again.requestFocus();
+            }
+            if (tvMode && getCurrentFocus() == null && nav != null && nav.getChildAt(tab) != null) {
+                nav.getChildAt(tab).requestFocus();
+            }
         });
     }
 

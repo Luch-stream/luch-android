@@ -31,7 +31,7 @@ final class TabPage {
     }
 
     private static String icon(String url, String sender, boolean direct, MediaLink.Resolver dns) {
-        if (url.length() > ICON_MAX || !url.matches("(?i)^https?://.*")) return "";
+        if (url.length() > ICON_MAX || !url.matches("^https?://.*")) return "";
         try {
             MediaLink.check(url, sender, direct, dns);
             return url;
