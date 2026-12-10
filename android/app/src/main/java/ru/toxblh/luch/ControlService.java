@@ -95,10 +95,20 @@ public class ControlService extends AccessibilityService {
      * The session whose input this is now (SenderInput, at its grant). Events and ends of another (an old session
      * still ending while a show moved to another TV, PROTOCOL.md 4p) are ignored when they come to be carried out.
      */
-    private static volatile Object owner;
+    private static final ControlOwner OWNER = new ControlOwner();   // the main thread's only
 
+    /**
+     * {@code session} takes control, on the main thread in order with the events and ends posted before and after it:
+     * a session it takes over from has what it left (a stroke held, the pointer, gathered scrolling) cleared first.
+     */
     static void claim(Object session) {
-        owner = session;
+        MAIN.post(() -> {
+            if (!OWNER.claim(session)) return;
+            ControlService s = running;
+            if (s == null || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
+            s.scroll.clear();
+            s.safeReset();
+        });
     }
 
     /** Carries out tracked events of {@code from} on the main thread; nothing when the service is not running. */
@@ -106,7 +116,7 @@ public class ControlService extends AccessibilityService {
         if (events.isEmpty()) return;
         MAIN.post(() -> {
             ControlService s = running;
-            if (s == null || from != owner || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
+            if (s == null || !OWNER.owns(from) || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
             s.handleAll(events);
         });
     }
@@ -117,8 +127,7 @@ public class ControlService extends AccessibilityService {
      */
     static void end(Object from, List<InputTracker.Event> release) {
         MAIN.post(() -> {
-            if (from != owner) return;
-            owner = null;
+            if (!OWNER.end(from)) return;
             ControlService s = running;
             if (s == null || Build.VERSION.SDK_INT < InputWords.MIN_SDK) return;
             s.scroll.clear();

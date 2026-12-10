@@ -292,8 +292,8 @@ final class SenderInput {
 
     private void grant(String a) {
         Flow f = flow;
+        ControlService.claim(this);   // posted before any of this grant's events
         granted = true;
-        ControlService.claim(this);
         cancelCannot();
         send(a, f.token, f.seal != null);
         Log.i(LuchService.TAG, "input: " + a + " to " + to.name + (f.seal != null ? ", sealed" : ""));
