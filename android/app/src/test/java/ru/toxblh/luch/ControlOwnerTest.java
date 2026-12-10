@@ -33,4 +33,29 @@ public class ControlOwnerTest {
         assertFalse(o.claim(a));
         assertFalse(o.owns(null));
     }
+
+    /** A move that failed (or whose new session ended first): the old session, still granted, has control again. */
+    @Test
+    public void aFailedMoveGivesControlBack() {
+        ControlOwner o = new ControlOwner();
+        o.claim(a);
+        assertTrue(o.claim(b));
+        assertTrue(o.end(b));     // the new session ended: its release and the clearing are carried out
+        assertTrue(o.owns(a));    // and the old one's input counts again
+        assertFalse(o.claim(a));  // its grant again (a new picture): no takeover of itself
+        assertTrue(o.end(a));
+        assertFalse(o.owns(a));
+        assertFalse(o.owns(b));
+    }
+
+    /** A move that worked: the old session ends while the new one has control, which stays. */
+    @Test
+    public void theOldSessionsEndAfterAMoveLeavesTheNewOne() {
+        ControlOwner o = new ControlOwner();
+        o.claim(a);
+        o.claim(b);
+        assertFalse(o.end(a));
+        assertTrue(o.end(b));
+        assertFalse(o.owns(a));   // a, ended before, does not come back
+    }
 }
