@@ -174,8 +174,11 @@ final class Sender {
         // the end message goes over the network: never on the thread that was clicked
         if (s != null) {
             Session next = s.movingTo;
+            // a Stop during a move ends both sessions, and the move says nothing
+            if (next != null && next.move != null) next.move.cancel();
+            if (s.move != null) s.move.cancel();
             new Thread(() -> {
-                if (next != null) next.end("stopped");   // a move under way ends with the show
+                if (next != null) next.end("stopped");
                 s.end("stopped");
             }, "luch-sender-stop").start();
         }
@@ -208,6 +211,7 @@ final class Sender {
         Session s = new Session(old.context, to, old.pref, old.projection, old.wantAudio);
         s.movedFrom = old;
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        Context app = context.getApplicationContext();
         s.move = new ShowMove(old.to.name, to.name, new ShowMove.Actions() {
             @Override
             public void stopOld() {
@@ -221,11 +225,12 @@ final class Sender {
 
             @Override
             public void say(String text) {
-                main.post(() -> android.widget.Toast.makeText(context.getApplicationContext(), text,
-                        android.widget.Toast.LENGTH_LONG).show());
+                String words = MoveWords.local(app, text, to.name, old.to.name);
+                main.post(() -> android.widget.Toast.makeText(app, words, android.widget.Toast.LENGTH_LONG).show());
             }
         });
         old.movingTo = s;
+        main.post(Luch::notifyListeners);   // the screen says it is moving
         new Thread(s::run, "luch-sender-move").start();
         return true;
     }
@@ -592,6 +597,8 @@ final class Sender {
         /** A session moved here from {@code movedFrom}, and the move; null for a show started here. */
         private Session movedFrom;
         private ShowMove move;
+        /** What tells this session the capture ended; taken back when it hands the capture over. */
+        private MediaProjection.Callback projectionEnd;
         /** This session gave its capture to the one it moved to: the capture and the service go on. */
         private volatile boolean handedOver;
         /** A moved session took the capture over: from then on it is this session's to stop. */
@@ -614,7 +621,11 @@ final class Sender {
             // a move that ends before the new TV showed a picture: the move's words (4p)
             if (m != null && !m.over()) m.failed(null);
             Session next = movingTo;
-            if (next != null && !handedOver && next.move != null) next.move.oldGone();
+            if (next != null && next.move != null) {
+                // ended before the hand-over: the capture goes with it, so the move cannot go on (no "Still on")
+                next.move.oldGone();
+                next.end("the old show ended");
+            }
             // the projection and the buttons call this on the main thread; the goodbye goes over the network
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
                 new Thread(() -> finish(why), "luch-sender-end").start();
@@ -630,7 +641,8 @@ final class Sender {
                 send(new JSONObject().put("t", "bye"));
             } catch (JSONException | IOException ignored) {
             }
-            if (feed != null) feed.stop();
+            // handed over, the phone stays quiet: the next session's sound goes on to the new TV
+            if (feed != null) feed.stop(!handedOver);
             Link l = control;
             if (l != null) l.close();
             if (udp != null) udp.close();
@@ -640,8 +652,13 @@ final class Sender {
             if (rotation != null) {
                 ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE)).unregisterDisplayListener(rotation);
             }
+            VirtualDisplay d;
+            synchronized (this) {
+                d = display;
+                display = null;
+            }
             try {
-                if (display != null) display.release();
+                if (d != null) d.release();
             } catch (RuntimeException ignored) {
             }
             MediaCodec e = encoder;
@@ -652,8 +669,22 @@ final class Sender {
                 }
                 e.release();
             }
-            if (handedOver || (movedFrom != null && !tookOver)) {
-                // the capture is (or stays) the other session's: it goes on, and so does the service
+            if (handedOver) {
+                // the capture is the next session's now: it goes on, and so does the service
+                MediaProjection.Callback cb = projectionEnd;
+                if (cb != null) {
+                    try {
+                        projection.unregisterCallback(cb);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                main.post(Luch::notifyListeners);
+                return;
+            }
+            Session from = movedFrom;
+            if (from != null && !tookOver) {
+                // a move that did not take over: the capture stays the old session's, which may be moved again
+                if (from.movingTo == this) from.movingTo = null;
                 main.post(Luch::notifyListeners);
                 return;
             }
@@ -672,9 +703,12 @@ final class Sender {
          * start: the old TV is told stop and this session ends, keeping the projection and the service; its virtual
          * display (null when there was none) now draws for {@code next}.
          */
-        private VirtualDisplay handOver(Session next) {
+        private VirtualDisplay handOver(Session next) throws IOException {
             VirtualDisplay d;
             synchronized (this) {
+                // at once with the end: a session that ended on its own meanwhile has nothing to give
+                if (ended) throw new IOException("the old show ended meanwhile");
+                ended = true;
                 handedOver = true;
                 d = display;
                 display = null;
@@ -682,12 +716,16 @@ final class Sender {
             if (d != null) {
                 try {
                     d.setSurface(null);
-                } catch (RuntimeException ignored) {
+                } catch (RuntimeException broken) {
                     // released under it: the next session makes its own
+                    try {
+                        d.release();
+                    } catch (RuntimeException ignored) {
+                    }
                     d = null;
                 }
             }
-            end("moved to " + next.to.name);
+            finish("moved to " + next.to.name);
             return d;
         }
 
@@ -743,7 +781,8 @@ final class Sender {
                     Session::openOne);
             if (BuildConfig.DEBUG) failAfter = EncoderLadder.failAfter(getprop("debug.luch.encoder"));
             // The encoder before the start: the receiver is told the codec and size that one took.
-            Plan took = openEncoder(ladder(chosen, codecs, wanted[0], wanted[1]));
+            java.util.List<Plan> plans = ladder(chosen, codecs, wanted[0], wanted[1]);
+            Plan took = openEncoder(plans);
             String mime = took.mime;
             int[] size = {took.w, took.h};
             Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoder.getName() + ") " + size[0] + "x"
@@ -760,12 +799,12 @@ final class Sender {
             if (movedFrom != null) {
                 // the new TV accepted the start: the old session ends and its capture comes here (4p)
                 Session old = movedFrom;
-                if (old.ended && !old.handedOver) throw new IOException("the old show ended meanwhile");
-                move.oldGone();
                 taken = old.handOver(this);
+                move.oldGone();
                 tookOver = true;
+                movedFrom = null;
                 synchronized (Sender.class) {
-                    current = this;
+                    if (current == old) current = this;
                 }
                 move.ready();
                 main.postDelayed(() -> {
@@ -776,6 +815,22 @@ final class Sender {
                     }
                 }, move.timeoutMs);
                 SenderService.moved(context, to);
+                if (!same(took, plans.get(0))) {
+                    // the old session's encoder may have kept this one off the hardware: the best rung again, now
+                    // that it is free, as a resize does; the new TV told the codec and size with a new start
+                    releaseEncoder();
+                    Plan best = openEncoder(plans);
+                    if (!same(best, took)) {
+                        Log.i(TAG, EncoderLadder.againLine(best, "after the move"));
+                        took = best;
+                        mime = took.mime;
+                        size = new int[] {took.w, took.h};
+                        JSONObject again = mirrorStart(took, welcome);
+                        if (sound != null) again.put("audio", audioSpec(sound));
+                        if (watchDevice(context)) again.put("watch_device", true);
+                        ready = link.request(again, "ready", pairUi());
+                    }
+                }
             }
             int port = ready.getInt("video_port");
             audioPort = ready.optInt("audio_port");
@@ -787,12 +842,13 @@ final class Sender {
             dpi = dm.densityDpi;
             currentSize = wanted;   // as the rotation watch measures it, also when an encoder took a smaller size
             Surface input = encoderInput;
-            projection.registerCallback(new MediaProjection.Callback() {
+            projectionEnd = new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
                     end("projection");
                 }
-            }, main);
+            };
+            projection.registerCallback(projectionEnd, main);
             if (taken != null) {
                 taken.resize(size[0], size[1], dpi);
                 taken.setSurface(input);
@@ -824,6 +880,12 @@ final class Sender {
             reader.start();
             letIn = true;
             pump(peer, port, mime, size);
+        }
+
+        /** Two rungs of the ladder are the same encoder setting. */
+        private static boolean same(Plan a, Plan b) {
+            return a.mime.equals(b.mime) && a.w == b.w && a.h == b.h && a.extras == b.extras && a.color == b.color
+                    && a.software == b.software;
         }
 
         /** The session's key from a ready: sealed media over TLS, nothing on the plain port. */

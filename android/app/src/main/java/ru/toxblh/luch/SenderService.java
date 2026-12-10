@@ -46,7 +46,15 @@ public class SenderService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_MOVED.equals(intent.getAction())) {
-            goForeground(intent.getStringExtra("rx_name"), intent.getStringExtra("rx"));
+            // only while the session it names sends: one that ended meanwhile leaves nothing to name
+            Sender.Session s = Sender.current;
+            String id = intent.getStringExtra("rx");
+            try {
+                if (Sender.active() && s != null && s.to.id.equals(id)) goForeground(intent.getStringExtra("rx_name"), id);
+                else stopSelf();
+            } catch (RuntimeException notNow) {
+                stopSelf();
+            }
             return START_NOT_STICKY;
         }
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {

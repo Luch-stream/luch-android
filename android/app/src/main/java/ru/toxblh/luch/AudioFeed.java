@@ -135,6 +135,11 @@ final class AudioFeed {
     }
 
     void stop() {
+        stop(true);
+    }
+
+    /** {@code restore}: the phone's volume put back; not when the next session's sound follows at once (a move, 4p). */
+    void stop(boolean restore) {
         running = false;
         if (thread != null && thread != Thread.currentThread()) {
             try {
@@ -143,7 +148,7 @@ final class AudioFeed {
             }
         }
         release();
-        restoreVolume(context);
+        if (restore) restoreVolume(context);
     }
 
     private void release() {
@@ -281,7 +286,8 @@ final class AudioFeed {
     private void muteLocalVolume() {
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         int now = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-        SharedPrefs.put(context, SAVED_VOLUME, now); // survives a crash: the next start puts it back
+        // one already kept (a session moved on to another TV, or a crash) is the person's own: not overwritten by 0
+        if (SharedPrefs.get(context, SAVED_VOLUME) < 0) SharedPrefs.put(context, SAVED_VOLUME, now); // survives a crash
         am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
     }
 
