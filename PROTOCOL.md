@@ -1359,11 +1359,11 @@ after those of 4o.
   is left).
 - **What the new TV is asked.** From the old TV's last `media_state` (Cast, DLNA and AirPlay: the state the sender
   keeps for them; before any, the `start`, `rate` and `paused` of the `media` it sent, as `pos`, `rate` and
-  `playing` or `paused`, from when it was sent), heard `elapsed` ago: `start` the position moved on by `rate` × `elapsed` while `playing` (not while
+  `loading` or `paused`, with no time gone by), heard `elapsed` ago: `start` the position moved on by `rate` × `elapsed` while `playing` (not while
   `loading` or `paused`), at least 0 and at most `dur`, in seconds rounded to the millisecond; none for a live stream. `rate` kept on Luch
   and Cast, 1 on DLNA and AirPlay. `paused` when it was paused. The same `src`, `headers`, `title`, `poster`, `subs`
   and `nav`; a converted stream (4b) is converted again for the new TV's welcome.
-- **Tracks** follow by what they are, not by id: on the first `media_state` of the new TV that lists tracks (once:
+- **Tracks** follow by what they are, not by id: on the first `media_state` of the new TV that lists a track (an empty list while it loads is none; once:
   later the person's own choice there stays), the sender asks
   (`media_cmd` `audio`, `sub`) for the one of the old track's language (its part before `-` or `_`, without case;
   `und` and an empty tag are no language),
