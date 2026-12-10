@@ -824,6 +824,8 @@ final class Sender {
                 move.oldGone();
                 tookOver = true;
                 movedFrom = null;
+                // the capture's state comes with it: Android tells visibility on a change, not to a new callback
+                contentHidden = old.contentHidden;
                 synchronized (Sender.class) {
                     if (current == old) current = this;
                 }
@@ -1036,8 +1038,13 @@ final class Sender {
             contentHidden = hidden;
             Log.i(TAG, "sender capture: the shared app is " + (hidden ? "hidden: no picture, the sound goes on" : "shown again"));
             if (hidden && !ended) {
-                main.post(() -> android.widget.Toast.makeText(context, context.getString(R.string.cast_app_hidden, to.name),
-                        android.widget.Toast.LENGTH_LONG).show());
+                // a moment's hiding (the share's own start, switching apps) is not said: still hidden a second later is
+                main.postDelayed(() -> {
+                    if (contentHidden && !ended) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.cast_app_hidden, to.name),
+                                android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }, 1000);
             }
         }
 
@@ -1306,8 +1313,11 @@ final class Sender {
                         flags = info.flags;
                         pts = info.presentationTimeUs;
                         encoder.releaseOutputBuffer(i, false);
-                        made++;
-                        stall.frame(SystemClock.elapsedRealtime());
+                        // the parameter sets are not a picture: an encoder that gives them and no frame is quiet
+                        if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            made++;
+                            stall.frame(SystemClock.elapsedRealtime());
+                        }
                         if (failAfter >= 0 && made > failAfter) {
                             throw new IllegalStateException("the test switch: fail-after:" + failAfter);
                         }

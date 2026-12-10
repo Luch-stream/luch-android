@@ -545,7 +545,7 @@ is on nobody's screen: nobody is asked, the new show takes its place and its sen
 **When sound comes and no picture.** A receiver that got sound (or `sender_stats`) and not one video datagram, of any
 kind, in the first 5 s of a session (each `start` counts as one) says so on its screen in plain words, in its log and
 in a problem report, and says it again only when the reason changes; the words go when the first video datagram comes,
-and its log then says how late. The reason comes from the sender's latest `sender_stats` (luch-parity's
+and its log then says how late. The reason comes from the sender's latest `sender_stats`, the last `fps` it gave (luch-parity's
 `spec/no_picture.json` is the rule): `capture` `app_hidden` (the person shared one app and it is not on the sender's
 screen: open it there), `screen_off` (the sender's screen is off), else `fps` 0 (the sender makes no picture: stop and
 start again there), `fps` above 0 (it sends and none arrives: the network drops it), no `fps` at all (an older
@@ -558,7 +558,8 @@ still one is, and broken when 3 nudges 2 s apart bring nothing: the ladder's nex
 the same session"). Android's log lines:
 
 ```
-no picture 5 s after the start: <reason>; sound packets N, video datagrams 0, sender says fps F [capture C]
+no picture 5 s after the start: <reason>; sound packets N, video datagrams 0, sender says fps F[, capture C]
+                                                                    (or ", no sender_stats")
 video from <addr>:<port>, <ms> ms after the start[: the picture came late, after the TV said it had none]
 mirror ended: in=.. rendered=.. dropped=.. lost=.. decoder=.. datagrams=<video datagrams> sound=<sound packets>
 ```

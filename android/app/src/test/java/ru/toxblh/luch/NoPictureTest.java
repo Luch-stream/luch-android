@@ -27,7 +27,7 @@ public class NoPictureTest {
         JSONObject spec = new JSONObject(resource("/parity/no_picture.json"));
         assertEquals(spec.getLong("after_ms"), NoPicture.AFTER_MS);
         JSONArray cases = spec.getJSONArray("cases");
-        assertEquals("luch-parity spec/no_picture.json has 13 cases", 13, cases.length());
+        assertEquals("luch-parity spec/no_picture.json has 14 cases", 14, cases.length());
         for (int i = 0; i < cases.length(); i++) {
             JSONObject c = cases.getJSONObject(i);
             String id = c.getString("id");

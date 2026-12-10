@@ -423,6 +423,7 @@ final class MirrorSession {
         lastStart = msg.toString();
         lastStats = null;
         lastNoPicture = null;
+        MirrorActivity.notice(null);   // what an earlier session said is not this one's
         broadcast(context, true, false);
         if (!again) Wake.screen(context);
         if (!s.audioOnly) thread(s::videoLoop, "luch-video");
@@ -1989,13 +1990,17 @@ final class MirrorSession {
      */
     private void sayNoPicture() {
         long now = SystemClock.uptimeMillis();
-        if (noPicture.cleared()) MirrorActivity.notice(null);
-        NoPicture.Why why = noPicture.changed(now);
-        if (why == null) return;
+        NoPicture.Why why;
+        synchronized (MirrorSession.class) {
+            if (ended || current != this) return;   // an ended session's words would stay over the next one's picture
+            if (noPicture.cleared()) MirrorActivity.notice(null);
+            why = noPicture.changed(now);
+            if (why == null) return;
+        }
         JSONObject st = senderStats;
         String line = "no picture " + (now - upAt) / 1000 + " s after the start: " + why.wire + "; sound packets "
                 + soundPackets + ", video datagrams " + videoDatagrams + (st == null ? ", no sender_stats"
-                : ", sender says fps " + st.opt("fps") + (st.has("capture") ? " capture " + st.opt("capture") : ""));
+                : ", sender says fps " + st.opt("fps") + (st.has("capture") ? ", capture " + st.opt("capture") : ""));
         Log.w(LuchService.TAG, line);
         lastNoPicture = line;
         String who = senderName.isEmpty() ? context.getString(R.string.offer_someone) : senderName;
@@ -2007,7 +2012,10 @@ final class MirrorSession {
             case NOT_ARRIVING: text = R.string.no_picture_not_arriving; break;
             default: text = R.string.no_picture_unknown; break;
         }
-        MirrorActivity.notice(context.getString(text, who));
+        String words = context.getString(text, who);
+        synchronized (MirrorSession.class) {
+            if (!ended && current == this) MirrorActivity.notice(words);
+        }
     }
 
     /** The on-screen overlay, after Moonlight's: the estimate first, then where it comes from. */
@@ -2349,7 +2357,10 @@ final class MirrorSession {
         Log.i(LuchService.TAG, "mirror ended" + (byReceiver != null ? " here (" + byReceiver + ")" : "") + ": in=" + framesIn + " rendered="
                 + framesRendered + " dropped=" + framesDropped + " lost=" + framesLost + " decoder=" + decoderName
                 + " datagrams=" + videoDatagrams + " sound=" + soundPackets);
-        MirrorActivity.notice(null);   // a later start judges its own picture again
+        synchronized (MirrorSession.class) {
+            // a later start judges its own picture again; under the lock, so a late sayNoPicture cannot put it back
+            if (current == null) MirrorActivity.notice(null);
+        }
         broadcast(context, false, false);
         // Only close the screen when nothing newer took over: on a codec switch the picture stays up.
         if (!replaced) {

@@ -163,6 +163,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             return in;
         });
         shown = this;
+        notice(noticeText);   // one said between the view's making and here would otherwise be lost
         requestFastDisplay();
 
         TextView badge = new TextView(this);
