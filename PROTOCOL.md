@@ -676,8 +676,13 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   track it plays against `hw.play.audio`. What does not fit it converts on the fly, the cheapest way first: the
   container only (the streams copied), then the sound only (to AAC stereo, or to AC-3 where the TV takes it, the
   picture copied), then the picture too, with the sender's hardware encoder (VA-API or NVENC, VideoToolbox, Media
-  Foundation), in the best codec the TV plays in hardware and no bigger than its screen (`hw.display.output`, else
-  `current`) and the decoder's size at the source's rate. The converted stream goes `via:"sender"` as an HLS VOD
+  Foundation; H.264 on the processor where none of them opens), in the best codec the TV plays in hardware and no
+  bigger than its screen (`hw.display.output`, else `current`) and the decoder's size at the source's rate. An HDR
+  picture (PQ or HLG) stays HDR in 10 bits where the TV's decoder and screen take them and the sender's encoder makes
+  that codec in 10 bits; else it goes in 8 bits tone-mapped to SDR BT.709 (linear light from PQ or HLG, the brightest
+  channel rolled off so that the picture's peak, its MaxCLL, else its mastering display's, else 1000 nits, is SDR
+  white and HDR's reference white of 203 nits a little under it, BT.2020's colours into BT.709's by BT.2087's matrix,
+  then a 2.4 gamma), never an HDR picture marked SDR. The converted stream goes `via:"sender"` as an HLS VOD
   playlist (`application/vnd.apple.mpegurl`) of fMP4 pieces that the sender makes as they are asked for, so the TV
   can seek anywhere; its `src` has the codec and size of what it carries. A `media_failed` or `media_state`
   `error` with `"why":"cannot_decode"` for a source the sender did not convert makes it send the same `media` again,
