@@ -103,9 +103,18 @@ final class OtherDiscovery {
                 Log.w(LuchService.TAG, "other TVs: cannot browse " + type + ": " + e);
             }
         }
-        Thread t = new Thread(this::searchLoop, "luch-ssdp");
-        t.setDaemon(true);
-        t.start();
+        startSearch();
+    }
+
+    /** The SSDP loop: once at the start, again by a refresh if it ended (its socket failed: no network then). */
+    private Thread ssdpThread;
+
+    private synchronized void startSearch() {
+        if (stopped || (ssdpThread != null && ssdpThread.isAlive())) return;
+        ssdpFailed = false;
+        ssdpThread = new Thread(this::searchLoop, "luch-ssdp");
+        ssdpThread.setDaemon(true);
+        ssdpThread.start();
     }
 
     /**
@@ -140,7 +149,9 @@ final class OtherDiscovery {
                         d.browseFailed = true;
                     }
                 }
+                d.ssdpFailed = false;
                 d.searchAgain = true;
+                d.startSearch();
                 later = () -> {
                     end();
                     done.done(!d.stopped && !d.browseFailed && !d.ssdpFailed);
@@ -153,7 +164,8 @@ final class OtherDiscovery {
             public void cancel() {
                 if (d == null) return;
                 d.main.removeCallbacks(later);
-                d.main.post(this::end);
+                if (Looper.myLooper() == Looper.getMainLooper()) end();
+                else d.main.post(this::end);
             }
 
             private void end() {
@@ -313,7 +325,12 @@ final class OtherDiscovery {
                     }
                 }
                 if (now >= next) {
-                    s.send(new DatagramPacket(ask, ask.length, group, Dlna.SSDP_PORT));
+                    try {
+                        s.send(new DatagramPacket(ask, ask.length, group, Dlna.SSDP_PORT));
+                    } catch (IOException unreachable) {
+                        // Wi-Fi off or changing: this search is not whole, the loop goes on for the next
+                        ssdpFailed = true;
+                    }
                     // twice at first: one packet of UDP multicast is often lost on Wi-Fi
                     next = now + (++sent < 2 ? 1500 : SEARCH_EVERY_MS);
                 }

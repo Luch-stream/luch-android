@@ -143,7 +143,8 @@ final class ReceiverBrowse {
             public void cancel() {
                 if (b == null) return;
                 b.main.removeCallbacks(later);
-                b.main.post(this::end);
+                if (Looper.myLooper() == Looper.getMainLooper()) end();   // before the page lets its look go
+                else b.main.post(this::end);
             }
 
             private void end() {

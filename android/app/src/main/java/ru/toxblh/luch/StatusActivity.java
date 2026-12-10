@@ -266,6 +266,10 @@ public class StatusActivity extends Activity {
         render();
         stir();
         if (SleepService.returnedTooSoon(this) || !askSleepOnce()) hintCecOnce();
+        if (refreshOnResume) {
+            refreshOnResume = false;
+            if (!tvMode && page == PAGE_TVS) startRefresh();
+        }
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
         // Back from Android's page for "display over other apps" still without it: the adb way.
         ScreenOpener.afterAsking(this);
@@ -342,6 +346,7 @@ public class StatusActivity extends Activity {
     @Override
     protected void onPause() {
         inFront = false;
+        stopRefresh();   // before the looks are let go: its own finds go with theirs
         if (browsing) {
             ReceiverBrowse.release(true);
             browsing = false;
@@ -354,7 +359,6 @@ public class StatusActivity extends Activity {
             OtherDiscovery.release();
             othersHeld = false;
         }
-        stopRefresh();
         updateAnswer = null;
         Luch.removeListener(listener);
         TvLevels.onChange(null);
@@ -922,9 +926,9 @@ public class StatusActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == REQUEST_AUDIO && pending != null) askCapture(); // without it the picture goes alone
         if (request == REQUEST_NEARBY) Nearby.start(this);
-        if (request == REQUEST_WFD && results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (request == REQUEST_WFD && WfdScout.granted(this)) {
             refreshHints = Collections.emptyList();
-            startRefresh();
+            refreshOnResume = true;
         }
         if (gallery != null) gallery.onRequestPermissionsResult(request);
     }
@@ -2097,6 +2101,8 @@ public class StatusActivity extends Activity {
         scroll.setVisibility(grid ? View.GONE : View.VISIBLE);
         // only the TVs page refreshes; a refresh under way keeps its spinner where it may still be pulled
         boolean pullable = page == PAGE_TVS && live == null && !sendingNow && !demo;
+        // a show starting stops it: no search off the channel, no second sweep, while the stream comes up
+        if (live != null || sendingNow) stopRefresh();
         swipe.setEnabled(pullable || refresh != null);
         swipe.setVisibility(grid ? View.GONE : View.VISIBLE);
         gallery.view().setVisibility(grid ? View.VISIBLE : View.GONE);
@@ -2194,7 +2200,9 @@ public class StatusActivity extends Activity {
 
     // ---- pull to refresh (luch-parity spec/refresh.json) ----
 
-    private static final int REQUEST_WFD = 81;
+    private static final int REQUEST_WFD = 84;   // GalleryPane takes 81 and 82, Nearby 80
+    /** Granted from the note: the refresh starts once the page is back in front (the looks are held then). */
+    private boolean refreshOnResume;
 
     /**
      * Every look for TVs again at once (Luch's announcements, the sweep, Cast, AirPlay and DLNA, Wi-Fi Direct for
@@ -2259,8 +2267,8 @@ public class StatusActivity extends Activity {
                     + getString(R.string.refresh_miracast_why);
         } else if (refreshHints.contains(Refresh.Start.NO_PERMISSION)) {
             text = getString(R.string.refresh_wfd_permission);
-            String p = WfdScout.permission();
-            if (p != null && Build.VERSION.SDK_INT >= 23) tap = v -> requestPermissions(new String[] {p}, REQUEST_WFD);
+            String[] p = WfdScout.permissions();
+            if (p.length > 0 && Build.VERSION.SDK_INT >= 23) tap = v -> requestPermissions(p, REQUEST_WFD);
         } else if (refreshHints.contains(Refresh.Start.WIFI_OFF)) {
             text = getString(R.string.refresh_wfd_wifi_off);
         } else if (refreshHints.contains(Refresh.Start.LOCATION_OFF)) {

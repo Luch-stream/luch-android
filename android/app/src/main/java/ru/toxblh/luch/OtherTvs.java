@@ -199,7 +199,14 @@ final class OtherTvs {
 
     /** The refresh is over: what its sources that finished whole ({@code finished}: "mdns", "ssdp") did not hear leaves. */
     static void recheckEnd(java.util.Collection<String> finished) {
-        for (String k : RECHECK.end(finished)) gone(k);
+        boolean differs = false;
+        synchronized (FOUND) {   // a find coming meanwhile is not dropped after it was heard
+            for (String k : RECHECK.end(finished)) {
+                differs |= FOUND.remove(k) != null;
+                SINCE.remove(k);
+            }
+        }
+        if (differs) tell();
     }
 
     /** The keys found, in order. */

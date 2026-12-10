@@ -39,21 +39,40 @@ final class WfdScout {
         return peers;
     }
 
-    /** The permission a search needs here, or null when none is asked for (granted at install). */
-    static String permission() {
-        if (Build.VERSION.SDK_INT >= 33) return "android.permission.NEARBY_WIFI_DEVICES";
-        if (Build.VERSION.SDK_INT >= 29) return "android.permission.ACCESS_FINE_LOCATION";
-        if (Build.VERSION.SDK_INT >= 23) return "android.permission.ACCESS_COARSE_LOCATION";
-        return null;
+    private static final String FINE = "android.permission.ACCESS_FINE_LOCATION",
+            COARSE = "android.permission.ACCESS_COARSE_LOCATION";
+
+    /**
+     * What to ask for so a search may run: Nearby Wi-Fi devices on 13+; before, the location permissions both at
+     * once (Android 12 shows no dialog for the fine one asked alone); none before 6.0 (granted at install).
+     */
+    static String[] permissions() {
+        if (Build.VERSION.SDK_INT >= 33) return new String[] {"android.permission.NEARBY_WIFI_DEVICES"};
+        if (Build.VERSION.SDK_INT >= 23) return new String[] {FINE, COARSE};
+        return new String[0];
     }
 
-    private static boolean granted(Context c) {
-        String p = permission();
-        if (p == null || Build.VERSION.SDK_INT < 23) return true;
-        if (c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true;
-        // the fine one does for the coarse
-        return "android.permission.ACCESS_COARSE_LOCATION".equals(p)
-                && c.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED;
+    /** Whether a search may run: Nearby Wi-Fi devices on 13+, the fine location on 10 to 12, either before. */
+    static boolean granted(Context c) {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        if (Build.VERSION.SDK_INT >= 33) {
+            return c.checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") == PackageManager.PERMISSION_GRANTED;
+        }
+        if (c.checkSelfPermission(FINE) == PackageManager.PERMISSION_GRANTED) return true;
+        return Build.VERSION.SDK_INT < 29 && c.checkSelfPermission(COARSE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * One channel for every search: before Android 8.1 a channel cannot be closed, so one per pull would pile up in
+     * the system service. Made on the main thread.
+     */
+    private static WifiP2pManager.Channel channel;
+
+    private static WifiP2pManager.Channel channel(Context app, WifiP2pManager p2p) {
+        if (channel == null) {
+            channel = p2p.initialize(app, Looper.getMainLooper(), () -> channel = null);   // the service went: made anew next time
+        }
+        return channel;
     }
 
     /** Android 10 to 12 search only with location on (13+ with Nearby Wi-Fi devices does not need it). */
@@ -71,8 +90,14 @@ final class WfdScout {
             private WifiP2pManager.Channel channel;
             private BroadcastReceiver receiver;
             private Refresh.Done done;
+            /** The search was taken: a DISCOVERY_STOPPED before it is the state it found (sticky), not its end. */
+            private boolean searching;
             private boolean over;
-            private final Runnable timeUp = () -> finish(true);
+            /** The time is up: the system's list as it stands is the answer, read once more before the end. */
+            private final Runnable timeUp = () -> {
+                ask(() -> finish(true));
+                main.postDelayed(() -> finish(true), 1000);   // no answer to the last ask
+            };
 
             @Override
             public String source() {
@@ -104,19 +129,33 @@ final class WfdScout {
                 if (wifi != null && !wifi.isWifiEnabled()) return Refresh.Start.WIFI_OFF;
                 if (!granted(app)) return Refresh.Start.NO_PERMISSION;
                 if (locationOff(app)) return Refresh.Start.LOCATION_OFF;
-                channel = p2p.initialize(app, Looper.getMainLooper(), null);
+                // this TV's own Wi-Fi Direct group (PROTOCOL.md 4m) is serving someone: a search would take its radio
+                if (DirectGroup.up()) return Refresh.Start.UNSUPPORTED;
+                channel = channel(app, p2p);
                 if (channel == null) return Refresh.Start.UNSUPPORTED;
                 this.done = done;
+                try {
+                    return search();
+                } catch (RuntimeException e) {   // a SecurityException from a permission taken back meanwhile
+                    Log.w(LuchService.TAG, "refresh: Wi-Fi Direct search refused (" + e + ")");
+                    end();
+                    return Refresh.Start.UNSUPPORTED;
+                }
+            }
+
+            @SuppressLint("MissingPermission")   // checked in begin (granted)
+            private Refresh.Start search() {
                 receiver = new BroadcastReceiver() {
                     @Override
                     public void onReceive(Context c, Intent i) {
+                        if (isInitialStickyBroadcast()) return;   // the state before this search, not news of it
                         if (WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION.equals(i.getAction())) {
                             WifiP2pDeviceList l = i.getParcelableExtra(WifiP2pManager.EXTRA_P2P_DEVICE_LIST);
                             if (l != null) take(l);
                             else ask();
                         } else if (WifiP2pManager.WIFI_P2P_DISCOVERY_CHANGED_ACTION.equals(i.getAction())
                                 && i.getIntExtra(WifiP2pManager.EXTRA_DISCOVERY_STATE, 0)
-                                == WifiP2pManager.WIFI_P2P_DISCOVERY_STOPPED) {
+                                == WifiP2pManager.WIFI_P2P_DISCOVERY_STOPPED && searching) {
                             finish(true);   // the system ended the search itself (it does after some 2 minutes, or busy)
                         }
                     }
@@ -130,6 +169,8 @@ final class WfdScout {
                     @Override
                     public void onSuccess() {
                         Log.i(LuchService.TAG, "refresh: Wi-Fi Direct search started");
+                        searching = true;
+                        ask(null);   // the peers the system knows already: no broadcast comes for them
                     }
 
                     @Override
@@ -143,14 +184,20 @@ final class WfdScout {
                 return Refresh.Start.OK;
             }
 
-            @SuppressLint("MissingPermission")
             private void ask() {
+                ask(null);
+            }
+
+            /** The system's list of peers now, taken as it is; {@code then} after the answer. */
+            @SuppressLint("MissingPermission")
+            private void ask(Runnable then) {
                 if (over || channel == null) return;
                 try {
                     p2p.requestPeers(channel, l -> {
-                        if (l != null) take(l);
+                        if (l != null && !over) take(l);
+                        if (then != null) then.run();
                     });
-                } catch (SecurityException e) {
+                } catch (RuntimeException e) {
                     Log.w(LuchService.TAG, "refresh: peers refused (" + e + ")");
                 }
             }
@@ -182,14 +229,15 @@ final class WfdScout {
 
             @Override
             public void cancel() {
-                main.post(this::end);
+                if (Looper.myLooper() == Looper.getMainLooper()) end();
+                else main.post(this::end);
             }
 
             @SuppressLint("MissingPermission")
             private void end() {
                 if (over) return;
                 over = true;
-                main.removeCallbacks(timeUp);
+                main.removeCallbacksAndMessages(null);
                 if (receiver != null) {
                     try {
                         app.unregisterReceiver(receiver);
@@ -197,13 +245,12 @@ final class WfdScout {
                         // not registered
                     }
                 }
-                if (channel != null) {
+                if (channel != null && searching) {
                     try {
                         p2p.stopPeerDiscovery(channel, null);
                     } catch (RuntimeException ignored) {
                         // gone
                     }
-                    if (Build.VERSION.SDK_INT >= 27) channel.close();
                 }
             }
         };

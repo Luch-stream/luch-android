@@ -355,6 +355,8 @@ final class LanSweep {
         Context app = context.getApplicationContext();
         java.util.concurrent.atomic.AtomicBoolean on = new java.util.concurrent.atomic.AtomicBoolean(true);
         return new Refresh.Scan() {
+            private Thread t;
+
             @Override
             public String source() {
                 return "sweep";
@@ -362,7 +364,7 @@ final class LanSweep {
 
             @Override
             public Refresh.Start start(Refresh.Done done) {
-                Thread t = new Thread(() -> {
+                t = new Thread(() -> {
                     lastStart = System.currentTimeMillis();
                     Set<String> found = sweep(app, on);
                     if (on.get()) done.done(found != null);
@@ -375,6 +377,7 @@ final class LanSweep {
             @Override
             public void cancel() {
                 on.set(false);   // a probe still in flight lists nothing now
+                if (t != null) t.interrupt();   // its pool stops asking (sweep's awaitTermination)
             }
         };
     }

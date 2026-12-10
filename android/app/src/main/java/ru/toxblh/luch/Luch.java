@@ -319,7 +319,7 @@ final class Luch {
     }
 
     /** The refresh is over: what its sources that finished whole ("luch", "sweep") did not hear leaves. */
-    static void recheckEnd(java.util.Collection<String> finished) {
+    static synchronized void recheckEnd(java.util.Collection<String> finished) {
         for (String k : RECHECK.end(finished)) receiverGone(k);
     }
 
