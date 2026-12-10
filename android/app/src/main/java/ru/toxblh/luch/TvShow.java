@@ -73,7 +73,8 @@ final class TvShow {
         return "paused".equals(show.opt("state"));
     }
 
-    private static String title(Object t) {
+    /** A name or title by the text rule of 4b, at most 60 code points with "…" (as luch-proto's show::short). */
+    static String title(Object t) {
         if (!(t instanceof String)) return "";
         String s = EpisodeNav.text((String) t, EpisodeNav.TEXT_MAX);
         if (s.codePointCount(0, s.length()) <= TITLE_MAX) return s;
