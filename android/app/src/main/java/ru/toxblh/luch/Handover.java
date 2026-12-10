@@ -76,7 +76,10 @@ final class Handover {
     private static String refusal(String kind, String way, List<String> modes, List<String> mirrors) {
         switch (kind) {
             case "media":
-                return way.equals("miracast") || way.equals("luch") && !has(modes, "media") ? NO_VIDEO : null;
+                // a file or a link plays on these only: Miracast and a TV's browser take the screen alone
+                boolean plays = way.equals("cast") || way.equals("dlna") || way.equals("airplay")
+                        || way.equals("luch") && has(modes, "media");
+                return plays ? null : NO_VIDEO;
             case "mirror":
                 return !mirrors.contains(way) || way.equals("luch") && !has(modes, "mirror") ? NO_SCREEN : null;
             default:
@@ -110,6 +113,7 @@ final class Handover {
                 reason = first != null ? first : "media".equals(kind) ? NO_VIDEO : "mirror".equals(kind) ? NO_SCREEN : NO_SOUND;
             }
             String name = TvShow.title(tv.name);
+            if (name.isEmpty()) name = "TV";
             out.add(new Item(tv.id, reason == null ? name : name + " — " + reason, reason));
         }
         return out;
@@ -227,8 +231,12 @@ final class Handover {
         return new Plan(start, keeps ? rate : 1, "paused".equals(st), audio, sub);
     }
 
-    /** A language's own part (before {@code -} or {@code _}), lowercased: {@code en-US} and {@code EN} are the same. */
+    /**
+     * A language's own part (before {@code -} or {@code _}), lowercased: {@code en-US} and {@code EN} are the same.
+     * {@code und} and an empty tag are no language (null).
+     */
     static String language(String tag) {
+        if (tag == null) return null;
         int cut = tag.length();
         for (int i = 0; i < tag.length(); i++) {
             char c = tag.charAt(i);
@@ -237,7 +245,8 @@ final class Handover {
                 break;
             }
         }
-        return tag.substring(0, cut).toLowerCase(Locale.ROOT);
+        String l = tag.substring(0, cut).toLowerCase(Locale.ROOT);
+        return l.isEmpty() || l.equals("und") ? null : l;
     }
 
     /**
@@ -246,7 +255,7 @@ final class Handover {
      */
     private static String matching(Track want, JSONArray list) {
         JSONObject found = null;
-        String lang = want.lang == null ? null : language(want.lang);
+        String lang = language(want.lang);
         for (int i = 0; i < list.length(); i++) {
             JSONObject t = list.optJSONObject(i);
             if (t == null) continue;
@@ -258,8 +267,7 @@ final class Handover {
                 }
                 continue;
             }
-            String l = text(t.opt("lang"));
-            if (l == null || !language(l).equals(lang)) continue;
+            if (!lang.equals(language(text(t.opt("lang"))))) continue;
             if (label) {
                 found = t;
                 break;
@@ -336,6 +344,10 @@ final class Handover {
     /** The new TV refused, or could not be reached. */
     synchronized List<String> failed(String detail) {
         String why = detail == null ? "" : EpisodeNav.text(detail, EpisodeNav.TEXT_MAX);
+        // the words end with their own full stop: the refusal's is not doubled
+        int end = why.length();
+        while (end > 0 && ".!… ".indexOf(why.charAt(end - 1)) >= 0) end--;
+        why = why.substring(0, end);
         return giveUp(why.isEmpty() ? "it did not start" : why);
     }
 
@@ -360,7 +372,8 @@ final class Handover {
         if (over) return did;
         over = true;
         did.add(STOP_NEW);
-        did.add(SAY + "Could not move to " + to + ": " + why + ". Still playing on " + from + ".");
+        // "Still on" only while the old show is there to be on
+        did.add(SAY + "Could not move to " + to + ": " + why + "." + (oldGone ? "" : " Still on " + from + "."));
         return did;
     }
 }
