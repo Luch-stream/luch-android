@@ -265,6 +265,15 @@
     <string name="move_to_title">Move to</string>
     <string name="move_none">No other TV to move to</string>
     <string name="move_nothing">Nothing to move now</string>
+    <string name="move_done">Moved to %1$s</string>
+    <string name="move_failed_still">Could not move to %1$s: %2$s. Still on %3$s.</string>
+    <string name="move_failed">Could not move to %1$s: %2$s.</string>
+    <string name="move_why_not_started">it did not start</string>
+    <string name="move_why_timeout">it did not start within 30 s</string>
+    <string name="move_no_video">does not play videos</string>
+    <string name="move_no_screen">cannot show this screen</string>
+    <string name="move_no_sound">cannot play this sound</string>
+    <string name="move_moving">Moving to %s…</string>
     <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
     <string name="cast_vpn">A VPN is on and takes this phone\'s local traffic into its tunnel, so the TV can\'t be reached. In the VPN app, exclude Luch (WireGuard: Excluded applications) or let local network traffic through, then try again.</string>
     <string name="cast_no_link">Nothing to show: no file and no link</string>

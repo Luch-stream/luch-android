@@ -101,6 +101,10 @@ final class OtherLink implements TvLink {
     /** When lastPos was told (ms on {@link #now}): while playing, the TV is that much further on. */
     private long lastPosAt;
     private long lastToldAt;
+    /** The last state told was assumed (after Play), not the TV's: its first own state is told whatever it is. */
+    private boolean lastAssumed;
+    /** Where a video moved here from another TV goes on (PROTOCOL.md 4p), s; sought once the TV says it plays. */
+    private volatile double pendingStart;
     /**
      * Counts shows sent to the TV: odd while one is on its way. A poll that overlapped a show may describe the thing
      * before it (the old link, its STOPPED during the switch): its state is not news and is dropped.
@@ -312,20 +316,19 @@ final class OtherLink implements TvLink {
                 photos = null;
                 media = true;
                 lastState = "";
+                double start = msg.optDouble("start", 0);
+                pendingStart = start > 0 && !Double.isNaN(start) ? start : 0;
                 lastPos = -2;
             }
             shows++;
             try {
                 player.show(new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
                         msg.optBoolean("paused")));
-                // a show moved here from another TV goes on where it was (PROTOCOL.md 4p): the TV seeks once loaded
-                double start = msg.optDouble("start", 0);
-                if (start > 0 && !Double.isNaN(start)) player.command("seek", start);
                 if (msg.optBoolean("paused")) player.command("pause", 0);
             } finally {
                 shows++;
             }
-            tellState(seenAfterShow(msg.optBoolean("paused")), true);
+            tellAssumed(seenAfterShow(msg.optBoolean("paused")));
         } else {
             throw new Link.Failure("unsupported", "a TV without Luch shows no " + t);
         }
@@ -435,6 +438,7 @@ final class OtherLink implements TvLink {
                 }
                 if (!media) continue;   // a picture's play state says nothing (many TVs stop once it is shown)
                 tellState(s, false);
+                if ("playing".equals(s.state) || "paused".equals(s.state)) seekToStart();
                 if ("ended".equals(s.state)) {
                     end("ended");
                     return;
@@ -442,6 +446,29 @@ final class OtherLink implements TvLink {
             } catch (JSONException e) {
                 // cannot happen
             }
+        }
+    }
+
+    /**
+     * A video moved here (4p) goes on where it was: once the TV says it plays (a seek while it starts the link is
+     * refused, DLNA's 701), asked again for a few seconds while it answers 701. A seek that fails leaves it playing
+     * from the start: the move is not undone for it.
+     */
+    private void seekToStart() {
+        double at = pendingStart;
+        if (at <= 0) return;
+        pendingStart = 0;
+        long until = now() + 5000;
+        while (!closed && !stopped) {
+            try {
+                player.command("seek", at);
+                return;
+            } catch (IOException e) {
+                if (now() > until || e.getMessage() == null || !e.getMessage().contains("701")) {
+                    return;   // plays from the start: the person sees it, the show goes on
+                }
+            }
+            pause(300);
         }
     }
 
@@ -453,11 +480,16 @@ final class OtherLink implements TvLink {
 
     /** A media_state on a change of state or a jump, and every 5 s while it plays (the gallery's clock follows it). */
     private synchronized void tellState(Seen s, boolean force) throws JSONException {
+        tell(s, force, false);
+    }
+
+    private synchronized void tell(Seen s, boolean force, boolean assumed) throws JSONException {
         String state = s.state;
         long now = now();
         double expected = position();
         boolean jump = s.pos >= 0 && expected >= 0 && Math.abs(s.pos - expected) > 2.5;
-        if (!force && state.equals(lastState) && !jump && now - lastToldAt < 5000) return;
+        if (!force && !lastAssumed && state.equals(lastState) && !jump && now - lastToldAt < 5000) return;
+        lastAssumed = false;
         lastState = state;
         lastPos = s.pos;
         lastPosAt = now;
@@ -465,7 +497,17 @@ final class OtherLink implements TvLink {
         JSONObject m = new JSONObject().put("t", "media_state").put("state", state).put("rate", 1);
         if (s.pos >= 0) m.put("pos", s.pos);
         if (s.dur > 0) m.put("dur", s.dur);
+        if (assumed) m.put("assumed", true);
         inbox.add(m);
+    }
+
+    /**
+     * The state right after Play, before the TV said any (AirPlay's TVs often never do): told with {@code assumed},
+     * so a move does not take it for the TV playing (4p).
+     */
+    private synchronized void tellAssumed(Seen s) throws JSONException {
+        tell(s, true, true);
+        lastAssumed = true;
     }
 
     /** The show is over on the TV's side: told as a receiver's stop, then next() says the link is gone. */

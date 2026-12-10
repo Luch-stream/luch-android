@@ -264,6 +264,15 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="move_to_title">Sposta su</string>
     <string name="move_none">Nessun’altra TV su cui spostare</string>
     <string name="move_nothing">Niente da spostare ora</string>
+    <string name="move_done">Spostato su %1$s</string>
+    <string name="move_failed_still">Impossibile spostare su %1$s: %2$s. Resta su %3$s.</string>
+    <string name="move_failed">Impossibile spostare su %1$s: %2$s.</string>
+    <string name="move_why_not_started">non è partito</string>
+    <string name="move_why_timeout">non è partito entro 30 s</string>
+    <string name="move_no_video">non riproduce video</string>
+    <string name="move_no_screen">non può mostrare questo schermo</string>
+    <string name="move_no_sound">non può riprodurre questo suono</string>
+    <string name="move_moving">Spostamento su %s…</string>
     <string name="sender_capture_refused">Android non ha permesso a Luch di catturare lo schermo: riprova</string>
     <string name="cast_vpn">È attiva una VPN che manda il traffico locale del telefono nel suo tunnel, quindi la TV non si raggiunge. Nell\'app della VPN escludi Luch (WireGuard: Applicazioni escluse) o lascia passare la rete locale, poi riprova.</string>
     <string name="cast_no_link">Niente da mostrare: nessun file e nessun link</string>

@@ -40,7 +40,7 @@ final class ShowMove {
     /** How long the new TV has, from when it took the request; {@link Handover#TIMEOUT_MS}, less in tests. */
     final long timeoutMs;
     private long readyAt = -1;
-    private boolean tracksAsked, failed;
+    private boolean tracksAsked, failed, cancelled;
 
     ShowMove(String from, String to, Actions actions) {
         this(from, to, actions, Handover.TIMEOUT_MS);
@@ -58,6 +58,9 @@ final class ShowMove {
     }
 
     private void apply(List<String> did) {
+        synchronized (this) {
+            if (cancelled) return;
+        }
         for (String d : did) {
             if (Handover.STOP_OLD.equals(d)) {
                 actions.stopOld();
@@ -102,13 +105,22 @@ final class ShowMove {
         apply(handover.oldGone());
     }
 
-    boolean over() {
-        return handover.over();
+    /** Over: taken, given up, or cancelled. */
+    synchronized boolean over() {
+        return cancelled || handover.over();
+    }
+
+    /**
+     * The person ended the show (Stop) while it moved: the move ends with nothing more done and nothing said; the
+     * shows are ended by the Stop itself.
+     */
+    synchronized void cancel() {
+        if (!handover.over()) cancelled = true;
     }
 
     /** The move is over and the new TV has the show. */
     synchronized boolean taken() {
-        return handover.over() && !failed;
+        return !cancelled && handover.over() && !failed;
     }
 
     /**
@@ -123,6 +135,8 @@ final class ShowMove {
                 cmds = Handover.tracks(plan, m);
             }
         }
+        // a state the link assumed (a DLNA or AirPlay TV told Play, not heard yet) is not the TV playing
+        if (m.optBoolean("assumed")) return cmds;
         String detail = m.optString("detail", null);
         apply(handover.newState(m.optString("state"), detail));
         return cmds;
@@ -139,7 +153,8 @@ final class ShowMove {
      * A video's move over {@code link}, a TV that said its welcome: sends {@code media} (its start, rate and paused
      * those of {@code plan}) and waits for it to play. The new TV's last {@code media_state} once it has the show; null
      * when the move failed (the new TV told to stop, the words said). Whatever else the TV said goes to {@code heard}.
-     * The phone converts nothing (4b): a {@code cannot_decode} is a refusal like any other.
+     * The phone converts nothing (4b): a {@code cannot_decode} is a refusal like any other. Tracks the new TV lists
+     * only after it plays are asked by the show's own reading of its states ({@link #state}, once).
      */
     JSONObject media(TvLink link, JSONObject media, Handover.Plan plan, Heard heard, Link.Ui ui) {
         try {

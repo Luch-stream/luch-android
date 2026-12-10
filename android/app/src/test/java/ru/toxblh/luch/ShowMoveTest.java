@@ -234,6 +234,71 @@ public class ShowMoveTest {
     }
 
     @Test
+    public void anAssumedStateIsNotTheTvPlaying() throws Exception {
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        Handover.Plan plan = Handover.plan(oldState(), "dlna", 0);
+        move.state(new JSONObject("{\"t\":\"media_state\",\"state\":\"playing\",\"assumed\":true}"), plan);
+        assertFalse(move.over());
+        move.state(new JSONObject("{\"t\":\"media_state\",\"state\":\"playing\",\"pos\":3}"), plan);
+        assertTrue(move.taken());
+        assertEquals(java.util.Arrays.asList("stop_old", "say:Moved to Bedroom TV"), did.did);
+    }
+
+    @Test
+    public void tracksWaitForAListWithATrackAndFollowAfterTheMoveToo() throws Exception {
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        Handover.Plan plan = Handover.plan(oldState(), "luch", 0);
+        // a receiver lists empty tracks while it loads: none yet
+        assertTrue(move.state(new JSONObject("{\"t\":\"media_state\",\"state\":\"loading\","
+                + "\"tracks\":{\"audio\":[],\"sub\":[]}}"), plan).isEmpty());
+        // it plays before it lists any: the move is taken, the tracks still to come
+        assertTrue(move.state(new JSONObject("{\"t\":\"media_state\",\"state\":\"playing\"}"), plan).isEmpty());
+        assertTrue(move.taken());
+        List<JSONObject> cmds = move.state(newTracks("playing", "a0"), plan);
+        assertEquals(2, cmds.size());
+        assertEquals("a1", cmds.get(0).getString("id"));
+        // once: the person's own choice there stays
+        assertTrue(move.state(newTracks("playing", "a0"), plan).isEmpty());
+    }
+
+    @Test
+    public void aMoveCancelledByTheEndOfTheShowSaysNothing() throws Exception {
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        move.cancel();
+        move.failed("gone");
+        move.timeout();
+        assertTrue(move.over());
+        assertFalse(move.taken());
+        assertTrue(did.did.isEmpty());
+    }
+
+    @Test
+    public void beforeAnyStateTheSentVideoIsLoadingAtItsStart() throws Exception {
+        // what CastService keeps of a video sent and not heard of yet (4p): loading at its start, no time gone by
+        JSONObject sent = new JSONObject().put("t", "media_state").put("state", "loading").put("pos", 110).put("rate", 2);
+        Handover.Plan p = Handover.plan(sent, "luch", 50);
+        assertEquals(110, p.start, 0.0001);
+        assertEquals(2, p.rate, 0.0001);
+        assertFalse(p.paused);
+    }
+
+    @Test
+    public void theWordsInThePersonsLanguage() {
+        assertEquals(java.util.Arrays.asList("done", null, "false"),
+                java.util.Arrays.asList(MoveWords.parse("Moved to Bedroom TV", "Bedroom TV", "Living room")));
+        assertEquals(java.util.Arrays.asList("failed", "Kitchen: no: really", "true"), java.util.Arrays.asList(
+                MoveWords.parse("Could not move to A: B: Kitchen: no: really. Still on Living room.", "A: B", "Living room")));
+        assertEquals(java.util.Arrays.asList("failed", MoveWords.NOT_STARTED, "false"), java.util.Arrays.asList(
+                MoveWords.parse("Could not move to TV: it did not start.", "", "Living room")));
+        assertEquals(java.util.Arrays.asList("failed", MoveWords.TIMEOUT, "true"), java.util.Arrays.asList(
+                MoveWords.parse("Could not move to Den: it did not start within 30 s. Still on TV.", "Den", "  ")));
+        assertNull(MoveWords.parse("something else", "Den", "TV"));
+    }
+
+    @Test
     public void toCastThroughOtherLinkTheTvSeeksToWhereItWas() throws Exception {
         try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
             byte[] d = "not really a film".getBytes(StandardCharsets.UTF_8);

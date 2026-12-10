@@ -262,6 +262,15 @@
     <string name="move_to_title">Перенести на</string>
     <string name="move_none">Нет другого телевизора, куда перенести</string>
     <string name="move_nothing">Сейчас нечего переносить</string>
+    <string name="move_done">Перенесено на «%1$s»</string>
+    <string name="move_failed_still">Не удалось перенести на «%1$s»: %2$s. Остаётся на «%3$s».</string>
+    <string name="move_failed">Не удалось перенести на «%1$s»: %2$s.</string>
+    <string name="move_why_not_started">не запустилось</string>
+    <string name="move_why_timeout">не запустилось за 30 с</string>
+    <string name="move_no_video">не воспроизводит видео</string>
+    <string name="move_no_screen">не может показать этот экран</string>
+    <string name="move_no_sound">не может воспроизвести этот звук</string>
+    <string name="move_moving">Переносится на «%s»…</string>
     <string name="sender_capture_refused">Android не дал Лучу снять экран: попробуйте ещё раз</string>
     <string name="cast_vpn">Включён VPN, и он уводит локальный трафик телефона в туннель, поэтому до ТВ не достучаться. В приложении VPN исключите Луч (в списке приложений он называется Luch; в WireGuard это «Исключённые приложения») или пропустите локальную сеть мимо туннеля и попробуйте снова.</string>
     <string name="cast_no_link">Нечего показать: ни файла, ни ссылки</string>

@@ -112,8 +112,7 @@ final class Handover {
             if (!any) {
                 reason = first != null ? first : "media".equals(kind) ? NO_VIDEO : "mirror".equals(kind) ? NO_SCREEN : NO_SOUND;
             }
-            String name = TvShow.title(tv.name);
-            if (name.isEmpty()) name = "TV";
+            String name = name(tv.name);
             out.add(new Item(tv.id, reason == null ? name : name + " — " + reason, reason));
         }
         return out;
@@ -310,8 +309,14 @@ final class Handover {
 
     /** One move, from the TV named {@code from} to the one named {@code to}. */
     Handover(String from, String to) {
-        this.from = TvShow.title(from);
-        this.to = TvShow.title(to);
+        this.from = name(from);
+        this.to = name(to);
+    }
+
+    /** A TV's name in the words: by the text rule, {@code TV} when nothing is left (as under "Move to"). */
+    static String name(String n) {
+        String t = TvShow.title(n);
+        return t.isEmpty() ? "TV" : t;
     }
 
     /** The move begins. */

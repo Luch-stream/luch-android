@@ -446,6 +446,16 @@ final class FakeTvs {
                         }
                         state = "PAUSED_PLAYBACK";
                         break;
+                    case "Seek":
+                        if ("TRANSITIONING".equals(state)) {
+                            log.add("Seek refused");
+                            answer(out, 500, "text/xml", ("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                                    + "<s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode><errorDescription>Transition not available"
+                                    + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
+                            continue;
+                        }
+                        log.add("Seek " + TvXml.text(body, "Target"));
+                        break;
                     case "Stop": state = "STOPPED"; break;
                     case "GetTransportInfo":
                         outArgs.append("<CurrentTransportState>").append(state).append("</CurrentTransportState>")
