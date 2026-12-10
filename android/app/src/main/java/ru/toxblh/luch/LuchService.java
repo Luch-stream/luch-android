@@ -152,7 +152,7 @@ public class LuchService extends Service {
             builder = new Notification.Builder(this).setPriority(Notification.PRIORITY_MIN);
         }
         Notification n = builder
-                .setSmallIcon(R.drawable.ic_luch)
+                .setSmallIcon(R.drawable.ic_tray_idle)   // ready to receive, nothing shown
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(getString(R.string.notification_text))
                 .setOngoing(true)

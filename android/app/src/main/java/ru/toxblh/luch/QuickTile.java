@@ -49,7 +49,7 @@ public class QuickTile extends TileService {
         MirrorSession s = MirrorSession.current;
         boolean live = s != null && !s.ended();
         boolean on = Luch.enabled(this);
-        tile.setIcon(Icon.createWithResource(this, R.drawable.ic_luch));
+        tile.setIcon(Icon.createWithResource(this, Icons.drawable(Icons.tray(false, false, false, false, live))));
         tile.setLabel(getString(R.string.app_name));
         tile.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         if (Build.VERSION.SDK_INT >= 29) {

@@ -2068,7 +2068,7 @@ final class MirrorSession {
         PendingIntent open = PendingIntent.getActivity(context, 0,
                 screenIntent(),
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
-        nm.notify(OFFER_ID, b.setSmallIcon(R.drawable.ic_luch)
+        nm.notify(OFFER_ID, b.setSmallIcon(R.drawable.ic_tray_attention)   // a sender asks: the person answers
                 .setContentTitle(context.getString(audioOnly ? R.string.offer_title_audio : R.string.offer_title, who))
                 .setContentText(context.getString(R.string.offer_text))
                 .setCategory(Notification.CATEGORY_CALL)

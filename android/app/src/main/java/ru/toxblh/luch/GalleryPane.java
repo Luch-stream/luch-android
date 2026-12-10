@@ -331,7 +331,7 @@ final class GalleryPane implements CastService.Watcher {
         chip.setBackground(Ui.round(a, n != null ? Ui.AMBER_CONTAINER : Color.TRANSPARENT, 20, n != null ? 0 : Ui.OUTLINE));
         chip.setPadding(dp(12), 0, dp(8), 0);
         ImageView icon = new ImageView(a);
-        icon.setImageResource(n != null ? R.drawable.ic_cast : R.drawable.ic_tv);
+        icon.setImageResource(n != null ? Icons.drawable(Icons.row(null, true, n.paused, false, false)) : R.drawable.ic_kind_tv);
         icon.setColorFilter(n != null ? Ui.AMBER : Ui.MUTED);
         chip.addView(icon, new LinearLayout.LayoutParams(dp(20), dp(20)));
         TextView t = Ui.text(a, name, 14, n != null || r != null ? Ui.TEXT : Ui.MUTED, n != null);

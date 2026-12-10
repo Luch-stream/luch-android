@@ -92,7 +92,7 @@ public class ShowTile extends TileService {
         Tile tile = getQsTile();
         if (tile == null || !listening) return;
         ShowTileLook look = ShowTileLook.of(showingOn(), receiving());
-        tile.setIcon(Icon.createWithResource(this, R.drawable.ic_luch));
+        tile.setIcon(Icon.createWithResource(this, Icons.drawable(Icons.tray(false, false, false, showingOn() != null, receiving()))));
         tile.setState(look.state == ShowTileLook.ACTIVE ? Tile.STATE_ACTIVE
                 : look.state == ShowTileLook.UNAVAILABLE ? Tile.STATE_UNAVAILABLE : Tile.STATE_INACTIVE);
         String sub = look.tv != null ? look.tv : getString(look.subtitle);

@@ -141,7 +141,7 @@ public class SenderService extends Service {
         }
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SenderService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        b.setSmallIcon(R.drawable.ic_luch).setContentTitle(getString(R.string.sender_notification, to))
+        b.setSmallIcon(R.drawable.ic_tray_showing).setContentTitle(getString(R.string.sender_notification, to))
                 .setContentText(getString(R.string.action_stop_send)).setContentIntent(stop).setOngoing(true);
         if (id != null) {
             b.addAction(android.R.drawable.ic_menu_share, getString(R.string.move_to), PendingIntent.getActivity(this, 2,

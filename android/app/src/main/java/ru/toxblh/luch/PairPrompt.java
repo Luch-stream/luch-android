@@ -319,7 +319,7 @@ final class PairPrompt {
         String text = question != null ? question
                 : asking ? context.getString(unencrypted ? R.string.pair_unencrypted : R.string.pair_ask, name)
                 : context.getString(R.string.pair_type_code, name) + " " + code;
-        b.setSmallIcon(R.drawable.ic_luch)
+        b.setSmallIcon(R.drawable.ic_tray_attention)
                 .setContentTitle(context.getString(R.string.pair_title, name))
                 .setContentText(text)
                 .setDeleteIntent(answerIntent("close", 3));

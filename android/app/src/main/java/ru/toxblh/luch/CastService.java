@@ -1422,7 +1422,8 @@ public class CastService extends Service {
             } else {
                 b = new Notification.Builder(service);
             }
-            b.setSmallIcon(R.drawable.ic_luch).setOngoing(true).setOnlyAlertOnce(true)
+            // The tray's mark by the show's state (luch-parity spec/icons.json): starting, paused, showing.
+            b.setSmallIcon(Icons.drawable(Icons.tray(false, !showing, paused, showing, false))).setOngoing(true).setOnlyAlertOnce(true)
                     .setContentTitle(service.getString(R.string.cast_notification, to.name))
                     .setVisibility(Notification.VISIBILITY_PRIVATE)   // its public version on the lock screen
                     .setCategory(Notification.CATEGORY_TRANSPORT);
