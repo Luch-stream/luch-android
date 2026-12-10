@@ -216,26 +216,28 @@ public class CastService extends Service {
                     .getString("way_" + to.id, null), Luch.receivers());
             if (other == null) return false;
         }
-        Session next = new Session(s.service, to, s.uris, s.text);
+        // what plays now, as the gallery last changed it: the new TV gets the same thing
+        List<Uri> uris;
+        List<SharePlan.Shared> shared;
+        int startIndex;
+        synchronized (s) {
+            if (s.lastState == null) return false;
+            uris = s.uris;
+            shared = s.shared;
+            startIndex = s.startIndex;
+        }
+        Session next = new Session(s.service, to, uris, s.text);
         next.other = other;
         next.isOther = other != null;
-        next.shared = s.shared;
-        next.startIndex = s.startIndex;
-        JSONObject state;
-        long at;
-        synchronized (s) {
-            state = s.lastState;
-            at = s.lastStateAt;
-        }
-        if (state == null) return false;
-        next.movePlan = Handover.plan(state, other != null ? other.way : "luch",
-                (SystemClock.elapsedRealtime() - at) / 1000.0);
+        next.shared = shared;
+        next.startIndex = startIndex;
         next.movedFrom = s;
         next.move = new ShowMove(s.to.name, to.name, new ShowMove.Actions() {
             @Override
             public void stopOld() {
                 // the new show is the one this service shows from now; the old one ends without words
                 current = next;
+                s.movingTo = null;
                 s.stop();
                 next.notifyState();
             }
@@ -253,10 +255,12 @@ public class CastService extends Service {
 
             @Override
             public void say(String text) {
-                next.say(text);
+                next.say(MoveWords.local(next.service, text, to.name, s.to.name));
             }
         });
         s.movingTo = next;
+        s.status = s.service.getString(R.string.move_moving, to.name);   // "Moving to …" until the move is over
+        s.notifyState();
         new Thread(next::run, "luch-move").start();
         return true;
     }
@@ -638,7 +642,7 @@ public class CastService extends Service {
         private Boolean volumeWantedMuted;
         private boolean volumeQueued;
         private final java.util.concurrent.ExecutorService volumes = java.util.concurrent.Executors.newSingleThreadExecutor();
-        private static final String STOP_ACTION = "stop";
+        private static final String STOP_ACTION = "stop", MOVE_ACTION = "move";
 
         Session(CastService service, Luch.Receiver to, List<Uri> uris, String text) {
             this.service = service;
@@ -698,6 +702,10 @@ public class CastService extends Service {
                 @Override
                 public void onCustomAction(String action, android.os.Bundle extras) {
                     if (STOP_ACTION.equals(action)) stop();
+                    if (MOVE_ACTION.equals(action)) {
+                        service.startActivity(new Intent(service, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                                | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(StatusActivity.EXTRA_MOVE, to.id));
+                    }
                 }
             }, main);
         }
@@ -828,12 +836,17 @@ public class CastService extends Service {
                     .putString(android.media.MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, n.subtitle)
                     .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, n.durMs)
                     .build());
-            media.setPlaybackState(new android.media.session.PlaybackState.Builder()
+            android.media.session.PlaybackState.Builder state = new android.media.session.PlaybackState.Builder()
                     .setActions(n.actions)
                     .setState(n.state, n.posMs, n.speed, SystemClock.elapsedRealtime())
                     .addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(STOP_ACTION,
-                            service.getString(R.string.action_stop_send), R.drawable.ic_stop).build())
-                    .build());
+                            service.getString(R.string.action_stop_send), R.drawable.ic_stop).build());
+            // "Move to ▸" (4p): Android 13+ draws the media notification's buttons from these, not its actions
+            if (movable(to.id) != null) {
+                state.addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(MOVE_ACTION,
+                        service.getString(R.string.move_to), R.drawable.ic_cast).build());
+            }
+            media.setPlaybackState(state.build());
             if (!media.isActive()) media.setActive(true);
         }
 
@@ -866,14 +879,23 @@ public class CastService extends Service {
                     return;
                 }
                 plan = plan.forReceiver(welcome, ImageProbe.types(service));
-                if (move != null) plan = plan.moved(movePlan.start, movePlan.rate, movePlan.paused);
+                if (move != null) {
+                    // the plan from where the old TV is now, not from the tap (4p); only a video moves
+                    if (plan.kind != SharePlan.Kind.MEDIA) {
+                        fail(null, false);
+                        return;
+                    }
+                    movePlan = movedFrom.planForMove(isOther ? other.way : "luch");
+                    plan = plan.moved(movePlan.start, movePlan.rate, movePlan.paused);
+                }
                 shown = plan.message(links());
                 index = plan.index;
                 turns.reset(index, SystemClock.uptimeMillis());   // the receiver says which photo is up once it shows it
                 paused = plan.paused;
                 if (plan.kind == SharePlan.Kind.MEDIA) {
                     synchronized (this) {
-                        lastState = new JSONObject().put("t", "media_state").put("state", paused ? "paused" : "playing")
+                        // before any media_state: loading at its start, no time gone by (4p)
+                        lastState = new JSONObject().put("t", "media_state").put("state", paused ? "paused" : "loading")
                                 .put("pos", plan.start).put("rate", plan.rate);
                         lastStateAt = SystemClock.elapsedRealtime();
                     }
@@ -1007,6 +1029,14 @@ public class CastService extends Service {
                         break;
                     case "media_state":
                         heardState(m);
+                        if (move != null) {
+                            // the tracks of a moved show, on the first state that lists one, also after it was taken
+                            try {
+                                for (JSONObject c : move.state(m, movePlan)) link.send(c);
+                            } catch (JSONException ignored) {
+                                // cannot happen
+                            }
+                        }
                         break;
                     case "stop":
                         if ((replacing || awaiting > 0) && "replaced".equals(m.optString("reason"))) {
@@ -1081,7 +1111,28 @@ public class CastService extends Service {
         /** A move to this TV is over without it: the old show may be moved again. */
         private void movedAway() {
             Session from = movedFrom;
-            if (from != null && from.movingTo == this) from.movingTo = null;
+            if (from != null && from.movingTo == this) {
+                from.movingTo = null;
+                from.status = null;
+                from.notifyState();
+            }
+        }
+
+        /**
+         * What a TV reached by {@code way} is asked to start when this show moves there (4p): from its last
+         * media_state (before any, what was sent: loading at its start, or paused), moved on by the time since; a
+         * state without a position takes the one this show kept.
+         */
+        private Handover.Plan planForMove(String way) throws JSONException {
+            JSONObject st;
+            long at;
+            synchronized (this) {
+                st = lastState;
+                at = lastStateAt;
+            }
+            if (st == null) st = new JSONObject().put("t", "media_state").put("state", "loading");
+            if (!st.has("pos")) st = new JSONObject(st.toString()).put("pos", pos);
+            return Handover.plan(st, way, Math.max(0, SystemClock.elapsedRealtime() - at) / 1000.0);
         }
 
         /** A notification's button, on the main thread: the message goes from a thread of its own. */
@@ -1157,7 +1208,13 @@ public class CastService extends Service {
             JSONObject msg;
             synchronized (this) {
                 uris = nextUris;
+                shared = nextShared;
+                startIndex = at;
+                startPaused = pause;
                 plan = next;
+                lastState = next.kind != SharePlan.Kind.MEDIA ? null : new JSONObject().put("t", "media_state")
+                        .put("state", pause ? "paused" : "loading").put("pos", 0).put("rate", 1);
+                lastStateAt = SystemClock.elapsedRealtime();
                 msg = next.message(links());
                 shown = msg;
                 index = next.index;
@@ -1460,9 +1517,16 @@ public class CastService extends Service {
 
         /** Stop from here: the receiver is told, then everything closes. */
         void stop() {
+            // a Stop during a move ends both shows, and the move says nothing
+            ShowMove m = move;
+            if (m != null) m.cancel();
+            Session next = movingTo;
+            movingTo = null;
+            if (next != null) next.stop();
             new Thread(() -> {
                 TvLink l = link;
-                if (l != null && showing) {
+                // a show being moved here is on the TV before it is showing here: it is told too
+                if (l != null && (showing || m != null)) {
                     try {
                         l.send(new JSONObject().put("t", "stop"));
                     } catch (IOException | JSONException ignored) {
@@ -1490,7 +1554,7 @@ public class CastService extends Service {
                 media.setActive(false);
                 media.release();
                 if (current != this) return;
-                if (next != null && !next.ended && next.move != null && !next.move.over()) {
+                if (next != null && !next.ended && next.move != null && (!next.move.over() || next.move.taken())) {
                     // ended while its move runs: the show to the new TV keeps the service
                     current = next;
                     next.notifyState();
