@@ -53,6 +53,8 @@ import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MergingMediaSource;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -100,6 +102,12 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private String lastBy = "receiver";
     /** The labels of the subtitles the sender listed, by their ids. */
     private final Map<String, String> senderSubs = new HashMap<>();
+    /** The sender's picture subtitle files (PROTOCOL.md 4b), merged with the film in this order: their ids. */
+    private final List<String> sidecars = new ArrayList<>();
+    /** The sender's subtitles it marks forced, by their ids: shown from the start, as a file's forced track is. */
+    private final java.util.Set<String> senderForced = new java.util.HashSet<>();
+    /** Picture subtitles over the video (the text ones are {@link #subtitle}). */
+    private BitmapCuesView bitmapCues;
 
     private FrameLayout root;
     private SurfaceView surface;
@@ -187,6 +195,10 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         surface = new SurfaceView(this);
         surface.getHolder().addCallback(this);
         root.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
+        bitmapCues = new BitmapCuesView(this);
+        root.addView(bitmapCues, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
         subtitle = Ui.text(this, "", 26, Color.WHITE, false);
@@ -311,6 +323,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         stateLine.setVisibility(View.GONE);
         message.setText(m.title.isEmpty() ? getString(R.string.media_loading) : m.title + "\n" + getString(R.string.media_loading));
         subtitle.setText("");
+        bitmapCues.show(java.util.Collections.emptyList());
         state = "loading";
         livePlayed = 0;
         liveCounted = -1;
@@ -363,18 +376,36 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             }
                     .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
                     .setEnableDecoderFallback(true);
+            DefaultMediaSourceFactory sources = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http));
             ExoPlayer p = new ExoPlayer.Builder(this, renderers)
-                    .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http)))
+                    .setMediaSourceFactory(sources)
                     .build();
             player = p;
             p.addListener(this);
             p.addAnalyticsListener(analytics);
             p.setVideoSurfaceHolder(surface.getHolder());
-            // The sender's subtitles start switched off, as a file's own do.
+            // The sender's subtitles start switched off, as a file's own do; a forced one is chosen once the tracks
+            // are known (showForced).
             p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
             p.setPlaybackParameters(new PlaybackParameters(rate));
-            p.setMediaItem(item(m));
+            MediaItem it = item(m);
+            if (sidecars.isEmpty()) {
+                p.setMediaItem(it);
+            } else {
+                // Each picture subtitle file merged with the film: a subtitle track of it, from the same start.
+                SenderPath path = SenderPath.of(m.control);
+                List<MediaSource> merged = new ArrayList<>();
+                merged.add(sources.createMediaSource(it));
+                for (JSONObject s : m.subs) {
+                    if (!PictureSubs.is(s)) continue;
+                    merged.add(sources.createMediaSource(new MediaItem.Builder()
+                            .setUri(Uri.parse(SenderPath.fetchUrl(path, s.optString("url"))))
+                            .setMimeType(MimeTypes.APPLICATION_MATROSKA)
+                            .build()));
+                }
+                p.setMediaSource(new MergingMediaSource(merged.toArray(new MediaSource[0])));
+            }
             p.setPlayWhenReady(wantPlaying);
             p.prepare();
         } catch (RuntimeException e) {
@@ -392,11 +423,19 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         if (kind != null) b.setMimeType(kind);
         List<MediaItem.SubtitleConfiguration> subs = new ArrayList<>();
         senderSubs.clear();
+        sidecars.clear();
+        senderForced.clear();
         for (int i = 0; i < m.subs.size(); i++) {
             JSONObject s = m.subs.get(i);
             String id = s.optString("id", "s" + i);
             String label = s.optString("label", s.optString("lang", "#" + (i + 1)));
             senderSubs.put(id, label);
+            if (s.optBoolean("forced")) senderForced.add(id);
+            // A picture track's Matroska file: merged with the film (prepare), not a subtitle file.
+            if (PictureSubs.is(s)) {
+                sidecars.add(id);
+                continue;
+            }
             subs.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(SenderPath.fetchUrl(path, s.optString("url"))))
                     .setMimeType(MediaLink.subtitleMime(s.optString("mime"), s.optString("url")))
                     .setLanguage(s.optString("lang", null))
@@ -419,6 +458,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                 message.setText("");
                 if (!prepared) {
                     prepared = true;
+                    showForced();
                     // A live stream ignores where the page was in its own window of it.
                     if (resumeAt > 0 && !p.isCurrentMediaItemLive()) seek(resumeAt);
                     setState(wantPlaying ? "playing" : "paused");
@@ -488,6 +528,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     @Override
     public void onCues(CueGroup cues) {
+        bitmapCues.show(cues.cues);
         StringBuilder text = new StringBuilder();
         for (Cue c : cues.cues) {
             if (c.text == null) continue;
@@ -734,6 +775,9 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     /** A text group's id: the sender's own for a subtitle it listed, "t<n>" for one in the stream. */
     private String subId(Tracks.Group g, int n) {
         String id = g.getTrackFormat(0).id;
+        // A track of a picture subtitle file merged with the film.
+        String sidecar = sidecars.isEmpty() ? null : PictureSubs.sidecarId(id, sidecars);
+        if (sidecar != null) return sidecar;
         if (id != null) {
             // Side-loaded tracks' ids come with the player's own prefix ("1:s0").
             String bare = id.substring(id.lastIndexOf(':') + 1);
@@ -741,6 +785,21 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             if (senderSubs.containsKey(id)) return id;
         }
         return "t" + n;
+    }
+
+    /**
+     * A forced subtitle track (the file's mark, a forced HLS rendition, or the sender's) is shown from the start, as
+     * players show one; the rest stay off until chosen (PROTOCOL.md 4b).
+     */
+    private void showForced() {
+        List<Tracks.Group> text = groups(C.TRACK_TYPE_TEXT);
+        List<Boolean> forced = new ArrayList<>();
+        for (int i = 0; i < text.size(); i++) {
+            Format f = text.get(i).getTrackFormat(0);
+            forced.add((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0 || senderForced.contains(subId(text.get(i), i)));
+        }
+        int k = PictureSubs.shownAtStart(forced);
+        if (k >= 0) selectSub(subId(text.get(k), k));
     }
 
     private void selectAudio(String id) {
@@ -760,6 +819,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         ExoPlayer p = player;
         if (p == null || !prepared) return;
         subtitle.setText("");
+        bitmapCues.show(java.util.Collections.emptyList());
         TrackSelectionParameters.Builder b = p.getTrackSelectionParameters().buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT);
         Tracks.Group chosen = null;
@@ -1046,6 +1106,12 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         lp.height = Math.round(videoH * scale);
         lp.gravity = Gravity.CENTER;
         surface.setLayoutParams(lp);
+        // Picture subtitles are placed on the video's own rectangle.
+        FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) bitmapCues.getLayoutParams();
+        bp.width = lp.width;
+        bp.height = lp.height;
+        bp.gravity = Gravity.CENTER;
+        bitmapCues.setLayoutParams(bp);
     }
 
     /** The buttons under the video, the focus on speed; they close by themselves when left alone. */
@@ -1145,6 +1211,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         quality = url;
         releasePlayer();
         subtitle.setText("");
+        bitmapCues.show(java.util.Collections.emptyList());
         state = "loading";
         livePlayed = 0;
         liveCounted = -1;

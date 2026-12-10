@@ -58,6 +58,9 @@ final class Welcome {
                 .put("media_types", new JSONArray(mediaTypes))
                 // The picture formats "photo" shows here, read from samples by this decoder (PROTOCOL.md 4a, 5).
                 .put("image_types", new JSONArray(imageTypes))
+                // The picture subtitle formats media's subs shows, a Matroska file each (PROTOCOL.md 4b): a sender sends
+                // them beside a converted film instead of burning one in.
+                .put("sub_types", new JSONArray(PictureSubs.TYPES))
                 // Whether {"t":"sleep"} works here: "on", "off" (not turned on in Accessibility), "no" (Android < 9).
                 .put("sleep", sleep);
         // The music volume, when apps may set it (4e).

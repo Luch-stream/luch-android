@@ -676,7 +676,8 @@ sender   → {"t":"media","via":"direct"|"sender",
             "headers":{"Referer":"...","User-Agent":"...","Cookie":"..."},
             "title":"...","poster":"<url>","start":12.5,"rate":1.0,"paused":false,
             "page":{"title":"<the tab's title>","icon":"<url of the tab's icon>"},
-            "subs":[{"id":"s1","url":"...","mime":"text/vtt"|"application/x-subrip","lang":"en","label":"English"}]}
+            "subs":[{"id":"s1","url":"...","mime":"text/vtt"|"application/x-subrip"|"application/pgs","lang":"en","label":"English",
+                     "default":false,"forced":false}]}
 receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link"|"screen_not_shown","for":"media","detail":"...",
                                               "why":"cannot_decode","format":{"codec":"video/x-vnd.on2.vp9","w":3840,"h":2160}}
 receiver → {"t":"media_state","state":"loading"|"playing"|"paused"|"ended"|"error","pos":12.5,"dur":3600.0,
@@ -743,7 +744,15 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   when it is that track and the file marks it forced, and only then (one marked default alone is left out, the
   picture untouched): the picture is then re-encoded even where it could have been copied, and the plan says so
   (`why`). Its bitmaps are scaled with the picture and blended into it in the encoder's colours (an HDR picture kept
-  in 10 bits gets them at SDR's reference white, 203 nits). Other picture tracks are left out.
+  in 10 bits gets them at SDR's reference white, 203 nits). Other picture tracks are left out. A receiver whose
+  welcome lists a picture track's format in `sub_types` gets every such track instead, nothing burnt in: each as a
+  file of its own in `media`'s `subs`, `p<k>.mks` beside the playlist (k its place among the subtitle tracks, from
+  0), a Matroska file of that track alone, its packets as they are (no decoding), their times from the film's start
+  as the pieces' are and its default and forced marks as the film's; the entry gives the format as `mime` (the
+  track's, `application/pgs`...), `id` `p<k>`, `lang` as the file tags it, `label` as a rendition's `NAME`, and
+  `default` (the track shown first) and `forced` (the file marks it forced). The receiver shows the forced one from
+  the start, as its player does a forced track of a file sent as it is; the rest are there to choose, off. Only
+  Cast, AirPlay and DLNA TVs, and receivers that list none, still get a forced one burnt in.
 - **Cast, AirPlay and DLNA TVs.** A sender plans a local file for them the same way, as if their welcome said what
   follows; they send no `cannot_decode`. A DLNA TV that refuses a converted playlist (a SOAP error for
   `SetAVTransportURI` or `Play`) is sent the file as it is, once. Only what such a TV surely does not play is
@@ -799,7 +808,8 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   when there are any), the quality playing and the speed: `Subtitles: English  ·  1080p  ·  Speed 1×`.
 - A new `media` replaces the one playing; with anything else on the screen, see "Who may take the screen" in
   section 4. Subtitles from
-  `subs` are fetched under the same rules as the media; WebVTT, SubRip and ASS/SSA (text only) are understood.
+  `subs` are fetched under the same rules as the media; WebVTT, SubRip and ASS/SSA (text only) are understood, and
+  the picture formats the welcome lists in `sub_types` (a Matroska file each).
 
 ### Episodes: previous and next
 
@@ -1694,6 +1704,8 @@ when there is no result yet, but only while nothing plays (a video would lose it
 `bench_result`, or `{"t":"error","code":"busy","for":"bench"}` during a session).
 
 - `image_types`: the picture formats `photo` shows here, each checked with a sample (section 4a).
+- `sub_types`: the picture subtitle formats `media`'s `subs` shows here (`application/pgs`, `application/vobsub`,
+  `application/dvbsubs`), each sent as a Matroska file of that one track (section 4b); left out where it shows none.
 - `sdk`: the Android API level (21 = Android 5.0 ... 34 = Android 14).
 - `limits`: `{"audio_latency_ms":N, "limits":[...]}`, what works worse here than on Android 8.0+, for the sender to
   show and to pick modes by. `audio_latency_ms` here is how long the sound will trail the picture (about 20 on Android 7+), what
