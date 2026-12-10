@@ -1491,6 +1491,8 @@ public class StatusActivity extends Activity {
             card.addView(divider());
             card.addView(autoReportsRow());
         }
+        card.addView(divider());
+        card.addView(quitRow());
         content.addView(card, Ui.below(this, 20));
     }
 
@@ -1588,6 +1590,30 @@ public class StatusActivity extends Activity {
         if (AutoReports.available()) diag.add(autoReportsRow());
         if (BuildConfig.DEBUG) diag.add(dryRunRow());
         group(getString(R.string.group_diagnostics), diag.toArray(new View[0]));
+
+        // Last, as in a computer's tray menu.
+        LinearLayout last = new LinearLayout(this);
+        last.setOrientation(LinearLayout.VERTICAL);
+        last.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        last.addView(quitRow());
+        content.addView(last, Ui.below(this, 22));
+    }
+
+    /**
+     * "Quit Luch": everything stops until Luch is opened again, or the next boot where the receiver is on
+     * (QuitReceiver).
+     */
+    private View quitRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.addView(Ui.text(this, getString(R.string.quit), 17, Ui.TEXT, false));
+        String what = getString(Luch.enabled(this) ? R.string.quit_what : R.string.quit_what_off);
+        row.addView(Ui.text(this, what, 14, Ui.MUTED, false));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(v -> QuitReceiver.quit(this));
+        return row;
     }
 
     /** "Paired computers: N": one press of OK would undo every pairing, so it is asked first, "Cancel" in focus. */

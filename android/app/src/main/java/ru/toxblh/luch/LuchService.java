@@ -4,6 +4,7 @@ package ru.toxblh.luch;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
@@ -27,6 +28,9 @@ import java.util.Map;
 public class LuchService extends Service {
     /** The control port this receiver listens on (47800 unless taken), 0 until started; for on-device tests. */
     static volatile int listening;
+
+    /** Whether the receiver runs now: on, it may still have been quit (QuitReceiver) or refused the foreground. */
+    static volatile boolean running;
 
     static final String TAG = "Luch";
     private static final String CHANNEL = "luch";
@@ -70,7 +74,9 @@ public class LuchService extends Service {
         // The foreground first, before anything that could take time.
         goForeground();
         if (refused) return;
+        running = true;
         Luch.addListener(marks);
+        Luch.notifyListeners();   // the tile says the receiver is on
         // Battery, charging and thermal: cached from system callbacks, reported only on change.
         DeviceState.attach(this);
         nsd = Compat.service(this, NsdManager.class);
@@ -121,6 +127,9 @@ public class LuchService extends Service {
     public void onDestroy() {
         // First: a session ending while the rest stops must not post the notification again after the service is gone.
         destroyed = true;
+        running = false;
+        // What was put off for later (a name tried again, the first benchmark, the update checks) stops with it.
+        main.removeCallbacksAndMessages(null);
         Luch.removeListener(marks);
         try {
             if (registration != null) nsd.unregisterService(registration);
@@ -136,6 +145,7 @@ public class LuchService extends Service {
         Nearby.stop();
         DirectGroup.stop();
         DeviceState.detach(this);
+        Luch.notifyListeners();   // the tile says the receiver is off
         super.onDestroy();
     }
 
@@ -172,12 +182,16 @@ public class LuchService extends Service {
         }
     }
 
+    @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
     private Notification notification(Notification.Builder builder, String mark) {
+        PendingIntent quit = PendingIntent.getBroadcast(this, 0, new Intent(this, QuitReceiver.class),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return builder
                 .setSmallIcon(Icons.drawable(mark))
                 .setContentTitle(getString(R.string.app_name))
                 .setContentText(getString(R.string.notification_text))
                 .setOngoing(true)
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.quit), quit)
                 .build();
     }
 

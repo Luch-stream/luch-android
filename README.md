@@ -88,7 +88,9 @@ the system is:
   seen sharp from the original, and a HEIC goes as it is to a TV that reads it). A long press picks several to show together. The github and F-Droid builds read the
   library with Android's photo and video permission (on Android 14 the person may allow only some); the Play build,
   and anyone who would rather not give it, chooses files in the system's photo picker instead.
-- **Settings**, with the phone as a receiver itself.
+- **Settings**, with the phone as a receiver itself. **Quit Luch** at their end, and on the receiver's notification,
+  stops everything (what is shown, the receiver and its notification) until Luch is opened again, or until the next
+  start of the phone where *Receive in the background* is on.
 - **Show on TV** in any app's share sheet sends photos, a video or a sound, a PDF or a link to the TV in its own
   quality (the TV fetches the file from the phone over the local network); the notification turns photos and pages
   and pauses a video.

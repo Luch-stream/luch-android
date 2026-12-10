@@ -46,6 +46,9 @@
     <string name="hint_choose_tv">Per mostrare uno schermo qui, scegli questa TV in Luch sul mittente.</string>
     <string name="setting_background">Ricevi in background</string>
     <string name="setting_offer">Avvisi di condivisione in arrivo</string>
+    <string name="quit">Esci da Luch</string>
+    <string name="quit_what">Tutto si ferma finché non riapri Luch o non riavvii il dispositivo.</string>
+    <string name="quit_what_off">Tutto si ferma finché non riapri Luch.</string>
     <string name="settings">Impostazioni</string>
     <string name="sleep_service_label">Luch: spegnimento da un computer</string>
     <string name="sleep_service_description">Permette a un computer con Luch di mettere in standby questo dispositivo, come il tasto di accensione del telecomando. Luch non usa questo accesso per altro: non legge lo schermo né ciò che digiti.</string>

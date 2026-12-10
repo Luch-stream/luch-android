@@ -46,6 +46,9 @@
     <string name="hint_choose_tv">Чтобы показать экран сюда, выберите этот телевизор в Луче на отправителе.</string>
     <string name="setting_background">Принимать в фоне</string>
     <string name="setting_offer">Уведомления о показе</string>
+    <string name="quit">Выключить Luch</string>
+    <string name="quit_what">Всё останавливается, пока вы снова не откроете Luch или не перезапустите устройство.</string>
+    <string name="quit_what_off">Всё останавливается, пока вы снова не откроете Luch.</string>
     <string name="sleep_service_label">Luch: выключение с компьютера</string>
     <string name="sleep_service_description">Позволяет компьютеру с Luch переводить это устройство в режим ожидания, как кнопка питания на пульте. Больше Luch этот доступ ни для чего не использует: экран и то, что вы вводите, он не читает.</string>
     <string name="sleep_ask_title">Выключать этот телевизор с компьютера?</string>

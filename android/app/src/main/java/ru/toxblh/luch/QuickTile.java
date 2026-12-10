@@ -29,7 +29,8 @@ public class QuickTile extends TileService {
     @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")   // the Intent form only before Android 14
     public void onClick() {
         MirrorSession s = MirrorSession.current;
-        if (s != null && !s.ended()) {
+        ReceiverTile.Click click = ReceiverTile.click(s != null && !s.ended(), Luch.enabled(this), LuchService.running);
+        if (click == ReceiverTile.Click.OPEN_SHOW) {
             // While a picture is coming, the tile leads to it.
             Intent show = new Intent(this, MirrorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (Build.VERSION.SDK_INT >= 34) {
@@ -39,7 +40,11 @@ public class QuickTile extends TileService {
             }
             return;
         }
-        Luch.setEnabled(this, !Luch.enabled(this));
+        if (click == ReceiverTile.Click.START) {
+            LuchService.start(this);
+        } else {
+            Luch.setEnabled(this, !Luch.enabled(this));
+        }
         refresh();
     }
 
@@ -48,7 +53,7 @@ public class QuickTile extends TileService {
         if (tile == null) return;
         MirrorSession s = MirrorSession.current;
         boolean live = s != null && !s.ended();
-        boolean on = Luch.enabled(this);
+        boolean on = ReceiverTile.on(Luch.enabled(this), LuchService.running);
         tile.setIcon(Icon.createWithResource(this, Icons.drawable(LuchService.mark())));   // as the receiver's notification
         tile.setLabel(getString(R.string.app_name));
         tile.setState(on ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
