@@ -193,6 +193,9 @@ public class ControlService extends AccessibilityService {
     private void reset() {
         scroll.clear();
         hidePointer();
+        keys.releaseAll();
+        stopRepeat();
+        typedField = null;
         screen = null;
         if (source == NONE) return;
         source = NONE;
@@ -253,9 +256,7 @@ public class ControlService extends AccessibilityService {
                 }
                 break;
             case KEY:
-                if (!e.down) break;
-                if (e.code == KEY_ESC || e.code == KEY_BACK) performGlobalAction(GLOBAL_ACTION_BACK);
-                else if (e.code == KEY_HOMEPAGE) performGlobalAction(GLOBAL_ACTION_HOME);
+                key(e.code, e.down);
                 break;
             case NOTCHES:
                 showPointer();
@@ -414,6 +415,151 @@ public class ControlService extends AccessibilityService {
         }
     }
 
+    // ---- the keyboard -------------------------------------------------------------------------------------------
+
+    /** Held keys repeat after this long, this often (the sender's own key repeat, PROTOCOL.md 4i). */
+    private static final long REPEAT_DELAY_MS = 500, REPEAT_EVERY_MS = 40;
+    private final KeyText keys = new KeyText();
+    private int repeating;
+    private final Runnable repeat = new Runnable() {
+        @Override
+        public void run() {
+            if (repeating == 0) return;
+            try {
+                type(repeating);
+            } catch (RuntimeException broken) {
+                Log.w(LuchService.TAG, "control: key repeat: " + broken);
+                repeating = 0;
+                return;
+            }
+            MAIN.postDelayed(this, REPEAT_EVERY_MS);
+        }
+    };
+    /** A password field's text as Luch typed it there (its own text cannot be read), and which field that is. */
+    private android.view.accessibility.AccessibilityNodeInfo secretField;
+    private String secret = "";
+    /**
+     * The field Luch last typed into, the text it set there and what the text was before, and the selection it set:
+     * the node it reads next may not have caught up with keys a few milliseconds apart (seen on an emulator: a second
+     * Shift+Left read the selection before the first and selected one character).
+     */
+    private android.view.accessibility.AccessibilityNodeInfo typedField;
+    private String typedText, typedBefore;
+    private int typedStart, typedEnd;
+
+    private void stopRepeat() {
+        repeating = 0;
+        MAIN.removeCallbacks(repeat);
+    }
+
+    private void key(int code, boolean down) {
+        if (keys.modifier(code, down)) return;
+        if (!down) {
+            if (code == repeating) stopRepeat();
+            return;
+        }
+        stopRepeat();
+        if (code == KEY_ESC || code == KEY_BACK) {
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            return;
+        }
+        if (code == KEY_HOMEPAGE) {
+            performGlobalAction(GLOBAL_ACTION_HOME);
+            return;
+        }
+        KeyText.Kind k = keys.kind(code);
+        if (k == KeyText.Kind.NONE) return;
+        if (type(code) && k != KeyText.Kind.ENTER && k != KeyText.Kind.TAB && k.ordinal() < KeyText.Kind.SELECT_ALL.ordinal()) {
+            repeating = code;
+            MAIN.postDelayed(repeat, REPEAT_DELAY_MS);
+        }
+    }
+
+    /**
+     * A key into the text field that has the input focus, the only part of the windows the service reads: its text,
+     * its selection, whether it is one line or a password. False when no field is being edited.
+     */
+    private boolean type(int code) {
+        android.view.accessibility.AccessibilityNodeInfo f =
+                findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT);
+        if (f == null || !f.isEditable()) return false;
+        KeyText.Kind kind = keys.kind(code);
+        boolean password = f.isPassword();
+        CharSequence now = f.getText();
+        if (Build.VERSION.SDK_INT >= 26 && f.isShowingHintText()) now = "";
+        String text;
+        int start, end;
+        if (password) {
+            // its text reads as dots or not at all: Luch's own record of what it typed there, which a field typed in
+            // otherwise (its length differs) starts again from empty
+            int len = now == null ? 0 : now.length();
+            if (!f.equals(secretField) || len != secret.length()) secret = "";
+            secretField = f;
+            text = secret;
+            start = end = text.length();
+        } else {
+            text = now == null ? "" : now.toString();
+            start = f.getTextSelectionStart();
+            end = f.getTextSelectionEnd();
+            if (f.equals(typedField) && (text.equals(typedText) || text.equals(typedBefore))) {
+                // the field as Luch left it, if it has not caught up yet
+                text = typedText;
+                start = typedStart;
+                end = typedEnd;
+            }
+        }
+        TextEdit e = TextEdit.apply(text, start, end, kind, keys.typed(code), keys.shift(),
+                Build.VERSION.SDK_INT >= 19 && f.isMultiLine());
+        android.os.Bundle args = new android.os.Bundle();
+        if (e.changed) {
+            args.putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
+                    e.text);
+            f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, args);
+            if (password) secret = e.text;
+        }
+        if (!password && (e.changed || e.start != start || e.end != end)) {
+            args = new android.os.Bundle();
+            args.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, e.start);
+            args.putInt(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, e.end);
+            f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_SELECTION, args);
+        }
+        if (!password) {
+            typedField = f;
+            typedBefore = text;
+            typedText = e.text;
+            typedStart = e.start;
+            typedEnd = e.end;
+        }
+        switch (e.action) {
+            case IME_ENTER:
+                if (Build.VERSION.SDK_INT >= 30) {
+                    f.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER
+                            .getId());
+                }
+                break;
+            case NEXT_FIELD:
+            case PREVIOUS_FIELD: {
+                android.view.accessibility.AccessibilityNodeInfo next = f.focusSearch(
+                        e.action == TextEdit.Action.NEXT_FIELD ? android.view.View.FOCUS_FORWARD
+                                : android.view.View.FOCUS_BACKWARD);
+                if (next != null) next.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_FOCUS);
+                break;
+            }
+            case COPY:
+                f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_COPY);
+                break;
+            case CUT:
+                f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CUT);
+                break;
+            case PASTE:
+                f.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_PASTE);
+                break;
+            default:
+                break;
+        }
+        return true;
+    }
+
     // ---- the pointer ----------------------------------------------------------------------------------------------
 
     private void showPointer() {
@@ -451,11 +597,13 @@ public class ControlService extends AccessibilityService {
         private final android.graphics.Paint edge = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final Path arrow = new Path();
         private final int size;
+        private final int tip;   // the arrow's point sits this far into the view: the view moves back by it
 
         PointerView(Context c, float density) {
             super(c);
             size = Math.round(20 * density);
             float u = size / 20f;
+            tip = Math.round(u);
             arrow.moveTo(u, u);
             arrow.lineTo(u, 17 * u);
             arrow.lineTo(5.5f * u, 12.5f * u);
@@ -478,8 +626,8 @@ public class ControlService extends AccessibilityService {
             // LEFT, not START: x counts from the screen's left edge in a right-to-left language too
             p.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
             if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);   // not moved off the bars
-            p.x = x;
-            p.y = y;
+            p.x = x - tip;
+            p.y = y - tip;
             if (Build.VERSION.SDK_INT >= 28) {
                 p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             }

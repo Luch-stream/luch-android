@@ -346,7 +346,9 @@ final class SenderInput {
                 .setStyle(new android.app.Notification.BigTextStyle().bigText(w[1])).setAutoCancel(true);
         if (r == InputWords.Reason.SERVICE_OFF) {
             b.setContentIntent(PendingIntent.getActivity(context, CANNOT_NOTIFICATION,
-                    ControlService.settings(context).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                    // what the service does first, then the settings (Play's prominent disclosure)
+                    new android.content.Intent(context, ControlDisclosure.class)
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).notify(CANNOT_NOTIFICATION, b.build());

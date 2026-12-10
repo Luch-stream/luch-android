@@ -35,8 +35,11 @@ sides together.
     "input", the answer to `input_request`, the datagrams off the mirror's video socket), `InputWire.parse` and
     `InputTracker` (state to events as luchd's tracker; plain Java, JVM-tested against luch-parity's
     `spec/input.json`, copied into the test resources), `InputWords` (why a TV cannot control the phone; JVM test),
-    `InputAsk` ("May <TV> control this phone?"), `ControlService` (the accessibility service that makes the gestures
-    and Back/Home; reads nothing).
+    `InputAsk` ("May <TV> control this phone?"), `ControlService` (the accessibility service that makes the gestures,
+    Back/Home and typing; of the windows it reads only the focused text field), `ControlDisclosure` (what it does,
+    before the settings: Play's prominent disclosure, docs/play-accessibility.md). Plain Java with JVM tests:
+    `ControlPlan` (pixels, swipes, gathered scrolling), `ControlOwner` (which session has control), `KeyText` (keys
+    as characters, US layout), `TextEdit` (a key applied to a field's text and selection).
   - `Nearby`: Bluetooth LE (the card, PROTOCOL.md 1c, and another TV's wake for a sender, 4l); `BleWake`: the
     wake request's checks, plain Java with a JVM test.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS

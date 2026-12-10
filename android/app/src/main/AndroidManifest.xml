@@ -234,11 +234,21 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
-        <!-- "May <TV> control this phone?" while the phone shows its screen there (PROTOCOL.md 4i, InputAsk). -->
+        <!-- What the control service does, before the person turns it on (Play's prominent disclosure). -->
+        <activity
+            android:name=".ControlDisclosure"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- "May <TV> control this phone?" while the phone shows its screen there (PROTOCOL.md 4i, InputAsk).
+             Its own task: asked from the background, answering goes back to the app that was open, not Luch. -->
         <activity
             android:name=".InputAsk"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
@@ -369,7 +379,8 @@
         </service>
 
         <!-- Lets a TV this phone shows its screen on tap, swipe and press Back and Home here, once the person allowed
-             it (PROTOCOL.md 4i): gestures (Android 7+) and global actions only, no events, no window content.
+             it (PROTOCOL.md 4i): gestures (Android 7+), global actions and typing into the focused text field only (the
+             one part of the windows it reads), no events.
              Turned on by the person in Accessibility. -->
         <service
             android:name=".ControlService"
