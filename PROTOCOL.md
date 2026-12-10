@@ -141,6 +141,14 @@ The receiver's screen shows a QR code (byte mode, error correction H):
 camera, or a person passes it as text (luchd `AddReceiver`). Unknown parameters are ignored; `id=<8 hex>` may be
 given and is then checked against the welcome.
 
+`host` is an IPv4 address, or an IPv6 one in brackets as in a URL (RFC 3986): `host=[2001:db8::20]`,
+`host=[fe80::1c2b:3cff:fe4d:5e6f]`. A receiver with an IPv4 address on its LAN puts that in; IPv6 only when it has
+none (an IPv6-only network). A zone (`%en0`, written `%25en0`) names an interface of the receiver, which means nothing
+on the sender: a receiver never writes one, a reader drops it, and reaches a link-local address with the scope of its
+own interface (section 2: the LAN it is on, each one in turn when it has several). Readers take an IPv6 address
+without brackets too (`host=fe80::1`) and a person's `[2001:db8::20]:47800` as well as `192.168.1.20:47800`; a host
+that is no address (a name) is refused. spec/addresses.json in luch-parity has the cases.
+
 The **token** is 8 hex digits, random, kept in the receiver's memory only, shown in the QR code and said by sound,
 never put on the air or the network by the receiver. A sender that has it puts it in its hello:
 
@@ -170,8 +178,9 @@ What a receiver says about itself where there is no room for JSON (1c, 1d), big-
 
 The length tells the last two apart: 15 bytes carry a PSM, 17 a token; a sender that reads only the first 13 bytes
 works as before. A card of another version, kind or magic is ignored; a receiver's card without an address too,
-unless it has a PSM: a receiver with no usable LAN address sends `0.0.0.0` and port 0 with its PSM. Test vector:
-id `0b6f1c2a-…`, IPv4 `0.0.0.0`, port 0, PSM `0x0080` → `4c 75 01 0b 6f 1c 2a 00 00 00 00 00 00 00 80`.
+unless it has a PSM: a receiver with no usable LAN address sends `0.0.0.0` and port 0 with its PSM. The card has no
+room for IPv6: a receiver on an IPv6-only network sends `0.0.0.0` too and is found by mDNS (1a) or its QR code
+(1e). Test vector: id `0b6f1c2a-…`, IPv4 `0.0.0.0`, port 0, PSM `0x0080` → `4c 75 01 0b 6f 1c 2a 00 00 00 00 00 00 00 80`.
 
 ## 2. Networks with a VPN (must work without any setting)
 
@@ -183,7 +192,23 @@ route:
 - **Connections**: every service found comes with the interface it was found on. All sockets to that peer, TCP and
   UDP, are bound to that interface (`SO_BINDTODEVICE`, or bind to that interface's IPv4 address before
   `connect`). Never let the kernel pick the source address by the default route.
-- Prefer the peer's IPv4 address on that interface; use IPv6 link-local only with the scope id of that interface.
+- **Which of the peer's addresses** (mDNS resolves a host to all of them, spec/addresses.json in luch-parity
+  `pick`): an IPv4 address on a LAN interface first, outside 169.254/16; else a global or unique-local IPv6 address
+  (not `fe80::/10`); else an IPv6 link-local one, always with the scope id of the interface it was found on
+  (`fe80::1%en0`: without it the address means no interface); an IPv4 link-local address (169.254/16) last. A
+  service found on several interfaces is reached on the LAN one when it has a usable address there. The media goes
+  to the same address as the control connection (section 4), the receiver takes it only from there.
+- **IPv6 sockets** are bound to the interface like IPv4 ones (`IPV6_BOUND_IF` on Apple systems,
+  `SO_BINDTODEVICE`, or the scope id of a link-local address). A receiver listens on IPv4 and IPv6 (two sockets, or
+  one dual-stack socket with `IPV6_V6ONLY` off) on the same port numbers, and announces both families in mDNS.
+  A link the sender serves (4a, 4b) names an IPv6 address in brackets (`http://[fe80::1]:47810/…`), without a zone:
+  the receiver fetches a link-local one through the interface its control connection came on, and checks it against
+  that connection's address with the zone left out.
+- **Apple peer-to-peer Wi-Fi (AWDL, `awdl0`, and its `llw0`)**: two Apple devices with Wi-Fi on reach each other
+  over it without a router, with IPv6 link-local addresses only. It is never swept (1b: `awdl` and `llw` stay in
+  `not_a_lan`), never carries a stream to a device that is on the same LAN with an address there, and is used only
+  for a service that mDNS found on it (`kDNSServiceFlagsIncludeP2P`, Network.framework's `includePeerToPeer`),
+  only with that service's link-local IPv6 address scoped to `awdl0`. Other systems have no AWDL and need nothing.
 
 ## 3. Control channel
 
@@ -386,7 +411,8 @@ Android 7+ the receiver cuts the audio buffer to about 20 ms and `sync` is not w
 cannot (`limits` in the welcome, section 5), and the sender should let its user choose between the three.
 
 The sender sends from a socket bound to the LAN interface (section 2); the receiver takes media only from the
-address of the control connection (the same address family: IPv4 control, IPv4 media). `codec` should be
+address of the control connection (the same address family: IPv4 control, IPv4 media; IPv6 control, IPv6 media,
+the link-local address with the same scope). `codec` should be
 `bench.prefer` (section 5) when the sender can encode it.
 
 **Sealed media (v1).** With a `key` in `ready`, every frame is sealed with AES-128-GCM as a whole before it is cut
@@ -1341,8 +1367,8 @@ saying yes, except for a TV they told to be let in always.
    TV's receiver certificate, the sender's own). Each side checks the other's fingerprint against its pin: the TV the
    one it paired under the sender's `id`, the sender the one it pinned for the receiver the request names. No plain
    port: a request is never taken without TLS. The TV binds its socket to the interface the sender was found on
-   (section 2); the sender listens on all of its IPv4 interfaces (luchd: port 47804, else any free one). One JSON
-   object per line, as section 3. A first line that is neither `screen_request` nor `report_started` (6d) is answered
+   (section 2); the sender listens on all of its interfaces, IPv4 and IPv6 (luchd: port 47804, else any free one).
+   One JSON object per line, as section 3. A first line that is neither `screen_request` nor `report_started` (6d) is answered
    `{"t":"error","code":"unknown","for":"<t>"}` and closed; a TV reads that, as any `error`, as `unavailable`.
 
 ```
