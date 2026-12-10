@@ -1249,6 +1249,7 @@ final class ControlServer {
             // The same connection's same kind of show replaces itself (another quality, a new screen mode, the next
             // photos): that goes through as before. Anything else of this computer's ends what is shown first.
             if (shown != null && !(shown == control && what.equals(onScreenKind()))) clearScreen();
+            ShowWatch.appGone();   // a show of Luch's own comes in front of an app a sender opened (4o)
             show.run(msg);
             return;
         }
@@ -1296,6 +1297,7 @@ final class ControlServer {
             new Thread(() -> {
                 try {
                     clearScreen();
+                    ShowWatch.appGone();
                     show.run(msg);
                 } catch (IOException | JSONException ignored) {
                     // the connection went while the TV was asking

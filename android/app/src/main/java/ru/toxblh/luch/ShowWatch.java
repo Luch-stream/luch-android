@@ -29,11 +29,23 @@ final class ShowWatch {
     /**
      * The TV's own app a sender opened (open_app, PROTOCOL.md 4f): the connection that opened it and the app's name,
      * from the app's start until a stop, another show or the screen going off. Android tells no ordinary app which app
-     * is in front, so the person leaving it with the remote is not seen.
+     * is in front, so the person leaving it with the remote is not seen. Set and cleared as one (APP).
      */
-    private static volatile MirrorSession.Control appFrom;
-    private static volatile String appName;
-    private static volatile android.content.Context appContext;
+    private static final java.util.concurrent.atomic.AtomicReference<App> APP =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** One app opened: who opened it and its name, set and cleared as one. */
+    private static final class App {
+        final MirrorSession.Control from;
+        final String name;
+        final android.content.Context context;
+
+        App(MirrorSession.Control from, String name, android.content.Context context) {
+            this.from = from;
+            this.name = name;
+            this.context = context;
+        }
+    }
 
     private static JSONObject told;
     private static long toldAt;
@@ -82,35 +94,37 @@ final class ShowWatch {
 
     /** open_app started the TV's app {@code name} for connection {@code c}: it is the TV's show now. */
     static void appOpened(android.content.Context context, MirrorSession.Control c, String name) {
-        appContext = context.getApplicationContext();
-        appName = name;
-        appFrom = c;
+        APP.set(new App(c, name, context.getApplicationContext()));
         tell();
     }
 
-    /** The app opened is no longer the show (the screen went off). */
+    /** The app opened is no longer the show: the screen went off, or a show of Luch's own takes the screen. */
     static void appGone() {
-        if (appFrom == null) return;
-        appFrom = null;
-        appName = null;
-        tell();
+        if (APP.getAndSet(null) != null) tell();
     }
 
     /** The show's connection: a show of Luch's own, else the app a sender opened, else null. */
     private static MirrorSession.Control owner() {
         MirrorSession.Control c = ControlServer.onScreen();
-        return c != null ? c : appFrom;
+        if (c != null) return c;
+        App a = APP.get();
+        return a == null ? null : a.from;
     }
 
-    /** Stops the app opened: the TV goes to its home screen, as after the remote's Home. */
-    private static void closeApp() {
-        android.content.Context c = appContext;
-        appFrom = null;
-        appName = null;
-        if (c == null) return;
+    /**
+     * Whether Luch may take the TV to its home screen from the background: Android 10+ lets such a start through only
+     * with "Display over other apps" (ScreenOpener), and blocks it silently without; before 10 it may.
+     */
+    private static boolean mayLeaveApp(android.content.Context c) {
+        return android.os.Build.VERSION.SDK_INT < 29 || (c != null && ScreenOpener.canOverlay(c));
+    }
+
+    /** Stops the app {@code a}: the TV goes to its home screen, as after the remote's Home. */
+    private static void closeApp(App a) {
+        if (!mayLeaveApp(a.context)) return;   // Android would block it without a word: the app stays the show
+        APP.compareAndSet(a, null);   // only this one: an app opened a moment later stays
         try {
-            // Started from the background: Android lets it through with "Display over other apps" (ScreenOpener).
-            c.startActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN)
+            a.context.startActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN)
                     .addCategory(android.content.Intent.CATEGORY_HOME)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
         } catch (RuntimeException e) {
@@ -166,20 +180,18 @@ final class ShowWatch {
         ShowState.Facts f = new ShowState.Facts();
         MirrorSession.Control c = ControlServer.onScreen();
         String kind = ControlServer.onScreenKind();
+        App app = APP.get();
         if (c == null || kind == null) {
-            MirrorSession.Control app = appFrom;
-            String name = appName;
             if (app == null) return f;
             f.kind = "app";
-            f.fromId = ControlServer.senderId(app);
-            f.fromName = NAMES.get(app);
-            f.title = name;
-            f.can = ShowState.appCan();
+            f.fromId = ControlServer.senderId(app.from);
+            f.fromName = NAMES.get(app.from);
+            f.title = app.name;
+            f.can = ShowState.appCan(mayLeaveApp(app.context));
             return f;
         }
-        // A show of Luch's own is in front of the app opened before it.
-        appFrom = null;
-        appName = null;
+        // A show of Luch's own is in front of the app opened before it (one that took the screen another way).
+        if (app != null) APP.compareAndSet(app, null);
         f.fromId = ControlServer.senderId(c);
         f.fromName = NAMES.get(c);
         long now = android.os.SystemClock.elapsedRealtime();
@@ -280,7 +292,8 @@ final class ShowWatch {
         String kind = show.optString("kind");
         if ("stop".equals(what)) {
             if (!mine) owner.send(ShowState.stoppedElsewhere(who));
-            if ("app".equals(kind)) closeApp();
+            App app = APP.get();
+            if ("app".equals(kind) && app != null) closeApp(app);
             MirrorSession.stopFromSender(owner);
             PhotoSession.closeFrom(owner);
             MediaCast.closeFrom(owner);

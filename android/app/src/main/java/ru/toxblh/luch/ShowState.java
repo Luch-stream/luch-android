@@ -115,9 +115,12 @@ final class ShowState {
         return c.toArray(new String[0]);
     }
 
-    /** One of the TV's own apps a sender opened: it plays on its own, only stopping it (going home) is the TV's. */
-    static String[] appCan() {
-        return new String[] {"stop"};
+    /**
+     * One of the TV's own apps a sender opened: it plays on its own, only stopping it (going home) is the TV's, and only
+     * when Android lets Luch start the home screen from the background ({@code mayLeave}).
+     */
+    static String[] appCan(boolean mayLeave) {
+        return mayLeave ? new String[] {"stop"} : new String[0];
     }
 
     private static void add(java.util.List<String> c, String... what) {

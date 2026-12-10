@@ -1315,7 +1315,8 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
   when its `nav` has that episode (4b). A mirror or sound: `stop`, and from its sender's last `now_playing.can`:
   `play_pause` gives `play`, `pause` and `toggle`; `next` gives `next`; `previous` gives `prev`; `seek` gives `skip`.
   Photos: `next` unless the last one is shown, `prev` unless the first, `stop`. A document: the same by page, `stop`.
-  An app: `stop` (the app plays on its own: the TV cannot tell it more).
+  An app: `stop`, when the TV may go to its home screen from the background (the Android receiver: before Android 10,
+  or with "Display over other apps"; else nothing); the app plays on its own, the TV cannot tell it more.
 - **What the TV does.** Media: `play`, `pause`, `toggle`, `seek`, `skip` go to its player, `next` and `prev` to its
   sender as `media_go` (4b); the sender's `media_state` says `"by":"receiver"` for a change another device made. A
   mirror or sound: the command goes to its sender as the `media_key` the remote would send (4d): `toggle`

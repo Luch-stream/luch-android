@@ -110,7 +110,7 @@ public class ShowStateTest {
         f.fromId = "5d2e8a41-7c3b-4f60-9a1e-3b8c2f7d9e05";
         f.fromName = "Pixel 8";
         f.title = "YouTube";
-        f.can = ShowState.appCan();
+        f.can = ShowState.appCan(true);
         JSONObject s = ShowState.show(f, true);
         valid(s);
         assertEquals("app", s.getString("kind"));
@@ -123,6 +123,8 @@ public class ShowStateTest {
         assertNull(ShowState.refusal(s, "stop", false, true));
         assertEquals("cannot", ShowState.refusal(s, "toggle", false, true));
         assertEquals("not_allowed", ShowState.refusal(s, "stop", false, false));
+        // Where Android would not let Luch go to the home screen from the background, nobody may stop it.
+        assertEquals(0, ShowState.appCan(false).length);
         // An app has no pages: a show that said it had would not validate.
         assertFalse(ProtocolSchema.errors("show_state",
                 new JSONObject().put("t", "show_state").put("show", new JSONObject(s.toString()).put("at", 0)).toString())

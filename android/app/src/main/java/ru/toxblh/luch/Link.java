@@ -518,7 +518,8 @@ final class Link implements TvLink {
     static JSONObject plainShow(JSONObject w) throws JSONException {
         if (w == null || !w.has("show")) return w;
         Object s = w.opt("show");
-        String kind = s instanceof JSONObject ? ((JSONObject) s).optString("kind", "none") : "none";
+        Object k = s instanceof JSONObject ? ((JSONObject) s).opt("kind") : null;
+        String kind = k instanceof String ? (String) k : "none";   // a kind that is no string is none, as elsewhere
         return w.put("show", new JSONObject().put("kind", "none".equals(kind) ? "none" : "busy"));
     }
 
