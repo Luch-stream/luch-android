@@ -613,6 +613,11 @@ public class StatusActivity extends Activity {
                 content.addView(grid, Ui.below(this, 6));
             }
             spacer();
+            Sender.Session moving = session == null ? null : session.movingTo;
+            if (moving != null) {
+                content.addView(Ui.text(this, getString(R.string.move_moving, moving.to.name), 16, Ui.MUTED, false),
+                        Ui.below(this, 8));
+            }
             if (session != null && Sender.movable(session.to.id) != null) {
                 // "Move to ▸" (PROTOCOL.md 4p): the screen goes on on another TV
                 String on = session.to.id;
@@ -2220,7 +2225,12 @@ public class StatusActivity extends Activity {
             return false;
         }
         String[] labels = new String[items.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = items.get(i).label;
+        for (int i = 0; i < labels.length; i++) {
+            // the reason in the person's language; Handover's English is the one parity holds
+            Handover.Item it = items.get(i);
+            labels[i] = it.enabled() ? it.label : it.label.substring(0, it.label.length() - it.reason.length())
+                    + MoveWords.reason(this, it.reason);
+        }
         android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<String>(this,
                 android.R.layout.select_dialog_item, labels) {
             @Override
