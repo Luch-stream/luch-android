@@ -154,6 +154,7 @@ public class OpusNativeTest {
     }
 
     private void vectors(String name) throws Exception {
+        assertTrue("libluchaudio with libopus", OpusNative.LOADED);
         JSONObject e = expected().getJSONObject(name);
         int ch = e.getInt("channels"), frame = e.getInt("frame"), skip = e.getInt("pre_skip");
         List<byte[]> packets = packets(name);
@@ -182,6 +183,7 @@ public class OpusNativeTest {
     }
 
     private static short[] decodeAll(byte[] head, List<byte[]> packets, int lost) {
+        assertTrue("libluchaudio with libopus", OpusNative.LOADED);
         List<short[]> chunks = new ArrayList<>();
         try (OpusNative opus = OpusNative.open(head, RATE)) {
             assertNotNull(opus);

@@ -107,7 +107,7 @@ final class Sharpness {
         FAIL,
         /** It could not be told: asked again {@link #CHECK_AFTER_MS} later. */
         AGAIN,
-        /** Never told: no more checks, the try over, nothing kept against the firmware. */
+        /** Not told after the last: the try over, nothing kept against the firmware; the next frame tries again. */
         UNTOLD
     }
 

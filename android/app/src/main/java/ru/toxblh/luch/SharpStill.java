@@ -406,10 +406,11 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
 
     /**
      * What follows a check ({@link Sharpness#afterCheck}): a verdict ends the try; one that could not tell (a dark
-     * picture, PixelCopy failing) is asked again a moment later, and after the last no verdict ends it. Never left
-     * open until the next frame (a still page may have none).
+     * picture, PixelCopy failing) is asked again a moment later, and after the last the try ends with no verdict: the
+     * next frame drawn tries again. Never left open until that frame (a still page may have none).
      */
     private void next(Boolean blank, String why, Sharpness s) {
+        if (!trying || checkedHere) return;   // a late answer: the screen went, failed, or was told already
         switch (Sharpness.afterCheck(blank, ++checks)) {
             case FAIL:
                 Log.w(LuchService.TAG, "still screen: the first frame at " + s.width + "x" + s.height
@@ -426,8 +427,10 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
                 postDelayed(check, Sharpness.CHECK_AFTER_MS);
                 break;
             default:
-                Log.i(LuchService.TAG, "still screen: the first frame could not be checked (" + why + ")");
-                checkedHere = true;
+                // Not told yet (a photo still on its way on a black screen, a dark picture): this try ends, and the
+                // next frame drawn starts another with its own checks, so the real picture is still checked.
+                Log.i(LuchService.TAG, "still screen: the first frame could not be checked yet (" + why + ")");
+                checks = 0;
                 stopTrying();
         }
     }
