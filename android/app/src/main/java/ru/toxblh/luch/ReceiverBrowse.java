@@ -18,6 +18,7 @@ import java.util.Map;
  * which keeps that list otherwise, is not running then, and switching it on would announce the phone as a TV.
  */
 final class ReceiverBrowse {
+    private final Context context;
     private final NsdManager nsd;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
@@ -57,6 +58,7 @@ final class ReceiverBrowse {
     };
 
     private ReceiverBrowse(Context context) {
+        this.context = context.getApplicationContext();
         nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
         ownId = Luch.id(context);
     }
@@ -137,7 +139,7 @@ final class ReceiverBrowse {
                         }
                         found.add(s.getServiceName());
                         Luch.receiver(s.getServiceName(), new Luch.Receiver(id, text(txt, "name", s.getServiceName()),
-                                text(txt, "model", ""), s.getHost().getHostAddress(), s.getPort(), text(txt, "dec", ""), tls));
+                                text(txt, "model", ""), Compat.nsdHost(context, s), s.getPort(), text(txt, "dec", ""), tls));
                     }
                     resolveNext();
                 });

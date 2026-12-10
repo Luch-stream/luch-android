@@ -79,6 +79,120 @@ final class Compat {
         }
     }
 
+    /** IFA_F_TEMPORARY and IFA_F_DEPRECATED (linux/if_addr.h), as LinkAddress.getFlags says them. */
+    private static final int IFA_F_TEMPORARY = 0x01, IFA_F_DEPRECATED = 0x20;
+
+    /**
+     * The host of this receiver's QR code and its other links (PROTOCOL.md 1e, Address.qrHost): IPv4 on the LAN,
+     * else a stable global or unique-local IPv6 in brackets, else the link-local one; "?" for none.
+     */
+    static String lanHost(Context context) {
+        String h = Address.qrHost(ownAddresses(context));
+        return h == null ? "?" : h;
+    }
+
+    /**
+     * This device's addresses on the Wi-Fi and Ethernet networks, with whether each is a temporary IPv6 one (RFC
+     * 4941: it rotates, so no QR code names it). LinkProperties' flags say that (Android 5.0); NetworkInterface, the
+     * fallback, cannot.
+     */
+    static java.util.List<Address.Own> ownAddresses(Context context) {
+        java.util.List<Address.Own> out = new java.util.ArrayList<>();
+        ConnectivityManager cm = context == null ? null : service(context, ConnectivityManager.class);
+        if (cm != null) {
+            try {
+                for (android.net.Network n : cm.getAllNetworks()) {
+                    android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                    if (c == null || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                            || !(c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                            || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                        continue;
+                    }
+                    android.net.LinkProperties lp = cm.getLinkProperties(n);
+                    if (lp == null) continue;
+                    String iface = lp.getInterfaceName();
+                    for (android.net.LinkAddress a : lp.getLinkAddresses()) {
+                        boolean temporary = (a.getFlags() & (IFA_F_TEMPORARY | IFA_F_DEPRECATED)) != 0;
+                        out.add(new Address.Own(Address.text(a.getAddress()), iface, temporary));
+                    }
+                }
+            } catch (RuntimeException e) {
+                out.clear();   // a system that refuses: the interfaces then
+            }
+        }
+        if (!out.isEmpty()) return out;
+        try {
+            for (NetworkInterface i : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!i.isUp() || i.isLoopback() || tunnel(i.getName())) continue;
+                for (InetAddress a : Collections.list(i.getInetAddresses())) {
+                    out.add(new Address.Own(Address.text(a), i.getName(), false));
+                }
+            }
+        } catch (Exception ignored) {
+            // no network
+        }
+        return out;
+    }
+
+    /**
+     * A link-local {@code host} (a QR code's, without a zone) with the zone of the LAN interface it answers on: each of
+     * this device's LAN interfaces in turn (PROTOCOL.md 1e), the first when none answers within a second and a half.
+     */
+    static String reachLinkLocal(Context context, String host, int port) {
+        java.util.List<String> ifaces = new java.util.ArrayList<>();
+        for (Address.Own o : ownAddresses(context)) {
+            Address a = Address.parse(o.addr);
+            if (a != null && a.isV6() && a.isLinkLocal() && !o.iface.isEmpty() && !ifaces.contains(o.iface)
+                    && !Address.notALan(o.iface) && !o.iface.startsWith("p2p")) {
+                ifaces.add(o.iface);
+            }
+        }
+        Address h = Address.parse(host);
+        if (h == null || ifaces.isEmpty()) return host;
+        if (ifaces.size() > 1) {
+            for (String i : ifaces) {
+                java.net.InetAddress at = Address.inet(h.zoned(i).toString());
+                if (at == null) continue;
+                try (java.net.Socket s = new java.net.Socket()) {
+                    s.connect(new java.net.InetSocketAddress(at, port), 1500);
+                    return h.zoned(i).toString();
+                } catch (IOException | RuntimeException none) {
+                    // not on this one
+                }
+            }
+        }
+        return h.zoned(ifaces.get(0)).toString();
+    }
+
+    /**
+     * Which of a resolved service's addresses to connect to (PROTOCOL.md 2, Address.pick): all of them with the
+     * interface they came on from Android 14 (getHostAddresses, getNetwork), else the one address resolved; a
+     * link-local IPv6 one with its zone. "" for none.
+     */
+    @android.annotation.SuppressLint("NewApi")   // each newer call behind its SDK_INT check
+    static String nsdHost(Context context, android.net.nsd.NsdServiceInfo s) {
+        java.util.List<Address.Found> found = new java.util.ArrayList<>();
+        String iface = "";
+        if (Build.VERSION.SDK_INT >= 33 && s.getNetwork() != null) {
+            ConnectivityManager cm = service(context, ConnectivityManager.class);
+            android.net.LinkProperties lp = cm == null ? null : cm.getLinkProperties(s.getNetwork());
+            if (lp != null && lp.getInterfaceName() != null) iface = lp.getInterfaceName();
+        }
+        java.util.List<InetAddress> all = new java.util.ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 34) all.addAll(s.getHostAddresses());
+        else if (s.getHost() != null) all.add(s.getHost());
+        for (InetAddress a : all) {
+            Address x = Address.of(a);
+            if (x == null) continue;
+            // the interface the service was found on, else the scope its address came with
+            found.add(new Address.Found(x.toString(), iface.isEmpty() ? x.zone : iface));
+        }
+        String picked = Address.pick(found);
+        if (picked != null) return picked;
+        // nothing the rule takes (an older Android said no interface): the one address as it came
+        return s.getHost() == null ? "" : Address.text(s.getHost());
+    }
+
     /** A VPN's or the mobile network's interface: not where senders on the LAN find us. */
     static boolean tunnel(String name) {
         return name != null && name.matches("(tun|tap|ppp|wg|ipsec|rmnet|ccmni|clat).*");

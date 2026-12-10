@@ -64,6 +64,11 @@ final class MirrorSession {
         default long heardAt() {
             return 0;
         }
+
+        /** The way back to the sender for the links it serves (PROTOCOL.md 2); null when not over IP. */
+        default SenderPath path() {
+            return null;
+        }
     }
 
     /** The sender's app name from its hello; a phone running Luch is shown without its own black bars by default. */
@@ -458,7 +463,7 @@ final class MirrorSession {
 
     /** A UDP socket with as large a receive buffer as the system gives (Moonlight asks for 2048 × 1400 bytes). */
     private static DatagramSocket openSocket() throws SocketException {
-        DatagramSocket s = new DatagramSocket(0);
+        DatagramSocket s = DualStack.udp(0);   // IPv4 and IPv6 (PROTOCOL.md 2)
         for (int size = 2048 * 1400; size >= 64 * 1024; size /= 2) {
             try {
                 s.setReceiveBufferSize(size);
@@ -643,7 +648,7 @@ final class MirrorSession {
                     input.setPeer(videoSocket, p.getAddress(), p.getPort());
                 }
                 int n = p.getLength();
-                if (n < HEADER || (buf[0] & 0xff) != KIND_VIDEO || !from.equals(p.getAddress())) continue;
+                if (n < HEADER || (buf[0] & 0xff) != KIND_VIDEO || !Address.sameSource(from, p.getAddress())) continue;
                 int flags = buf[1] & 0xff;
                 int idx = h.getShort(2) & 0xffff;
                 int dataShards = h.getShort(4) & 0xffff;
@@ -1351,7 +1356,7 @@ final class MirrorSession {
         private void onPacket(RxPacket r) throws IOException {
             byte[] buf = r.buf;
             int n = r.p.getLength();
-            if (n < HEADER || (buf[0] & 0xff) != KIND_AUDIO || !from.equals(r.p.getAddress())) return;
+            if (n < HEADER || (buf[0] & 0xff) != KIND_AUDIO || !Address.sameSource(from, r.p.getAddress())) return;
             if (soundPackets++ == 0) noPicture.audio(SystemClock.uptimeMillis());
             if (sync != null) sync.mediaFrom(audioSocket, r.p.getAddress(), r.p.getPort());
             ByteBuffer h = r.h;

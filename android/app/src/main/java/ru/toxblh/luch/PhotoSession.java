@@ -32,12 +32,15 @@ final class PhotoSession {
 
     final MirrorSession.Control control;
     final String address;
+    /** The way to the sender's links (a link-local one through the control connection's interface); null: the system's. */
+    final SenderPath path;
     final List<Item> items = new ArrayList<>();
     volatile int index;
 
     private PhotoSession(MirrorSession.Control control, String address) {
         this.control = control;
         this.address = address;
+        this.path = SenderPath.of(control);
     }
 
     /** Takes the list, checks that every link points at the sender; the caller opens the screen (ScreenOpener). */
@@ -57,7 +60,8 @@ final class PhotoSession {
             } catch (java.net.URISyntaxException e) {
                 throw new IOException("bad url");
             }
-            if (!"http".equals(u.getScheme()) || u.getHost() == null || !u.getHost().equals(senderAddress)) {
+            // The host as an address (an IPv6 one in brackets, without a zone: PROTOCOL.md 2), the sender's.
+            if (!"http".equals(u.getScheme()) || u.getHost() == null || !Address.sameHost(u.getHost(), senderAddress)) {
                 throw new IOException("link not on the sender");
             }
             s.items.add(new Item(url, o.optString("mime", "image/jpeg"), o.optString("name")));

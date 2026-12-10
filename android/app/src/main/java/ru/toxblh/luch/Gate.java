@@ -200,7 +200,7 @@ final class Gate {
         Map<String, Blocked> byWho = new HashMap<>();
         for (Strikes s : strikes.values()) {
             if (s.bannedUntil <= now) continue;
-            String who = s.address != null ? s.address : s.fp;
+            String who = s.address != null ? Address.peerKey(s.address) : s.fp;
             Blocked had = byWho.get(who);
             if (had == null || had.until < s.bannedUntil) {
                 byWho.put(who, new Blocked(s.name, s.address, s.fp, s.bannedUntil, s.bannedUntil - now));
@@ -221,7 +221,7 @@ final class Gate {
         strikes.keySet().removeAll(keys(b.fp, b.address));
         for (Iterator<Strikes> i = strikes.values().iterator(); i.hasNext(); ) {
             Strikes s = i.next();
-            if ((b.address != null && b.address.equals(s.address)) || (b.fp != null && b.fp.equals(s.fp))) i.remove();
+            if ((b.address != null && s.address != null && Address.samePeer(b.address, s.address)) || (b.fp != null && b.fp.equals(s.fp))) i.remove();
         }
     }
 
@@ -290,7 +290,8 @@ final class Gate {
     private static List<String> keys(String fp, String address) {
         List<String> k = new ArrayList<>(2);
         if (fp != null) k.add("key:" + fp);
-        if (address != null) k.add("ip:" + address);
+        // a global IPv6 address by its /64, which one device has whole and changes addresses in (PROTOCOL.md 2)
+        if (address != null) k.add("ip:" + Address.peerKey(address));
         return k;
     }
 

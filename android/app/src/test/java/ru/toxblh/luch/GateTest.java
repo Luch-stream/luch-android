@@ -82,6 +82,23 @@ public class GateTest {
                 ask("aa", "192.168.1.20"));
     }
 
+    /**
+     * A ban counts a global IPv6 address by its /64 (PROTOCOL.md 2, 3a): a device changes addresses inside it (RFC
+     * 4941), so a new temporary address is the same sender; another /64, and a link-local address, are not.
+     */
+    @Test
+    public void anIpv6BanHoldsForItsSlash64() {
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike(null, "2001:db8:0:1::a", "Linux Laptop");
+        assertEquals(Gate.Verdict.BANNED, gate.check(null, "2001:db8:0:1:1c2b:3cff:fe4d:5e6f"));
+        assertEquals(Gate.Verdict.PROMPT, ask(null, "2001:db8:0:2::a"));
+        for (int i = 0; i < Gate.STRIKES; i++) gate.strike(null, "fe80::a%wlan0", "Linux Laptop");
+        assertEquals(Gate.Verdict.BANNED, gate.check(null, "fe80::a%wlan0"));
+        assertEquals(Gate.Verdict.PROMPT, ask(null, "fe80::b%wlan0"));
+        assertEquals("one line per sender, not per address", 2, gate.blocked().size());
+        gate.unblock(gate.blocked().get(1));
+        assertEquals(1, gate.blocked().size());
+    }
+
     /** A takeover or "direct" question and a pairing prompt share the TV's one card. */
     @Test
     public void otherQuestionsShareTheOneCard() {

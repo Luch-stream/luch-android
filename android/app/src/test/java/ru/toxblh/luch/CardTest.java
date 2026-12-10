@@ -27,6 +27,20 @@ public class CardTest {
         assertEquals("luch://connect?host=192.168.1.20&port=47800&t=0badf00d", c.link());
     }
 
+    /**
+     * On an IPv6-only network the QR code names the IPv6 address in brackets without its zone (PROTOCOL.md 1e), read
+     * back the same; the card has no room for it and says no address (1c).
+     */
+    @Test
+    public void anIpv6Host() {
+        Card c = new Card(Card.RECEIVER, "3f0c2a8e", "fe80::1c2b:3cff:fe4d:5e6f%wlan0", 47800, "0badf00d");
+        assertEquals("luch://connect?host=[fe80::1c2b:3cff:fe4d:5e6f]&port=47800&t=0badf00d", c.link());
+        assertEquals("fe80::1c2b:3cff:fe4d:5e6f", Address.readLink(c.link(), 47800).host);
+        assertEquals("luch://connect?host=[2001:db8::20]&port=47800",
+                new Card(Card.RECEIVER, "3f0c2a8e", "[2001:db8::20]", 47800, null).link());
+        assertEquals(7, c.encode().length);
+    }
+
     @Test
     public void overBluetoothThereIsNoTokenAndItFits() {
         Card c = new Card(Card.RECEIVER, "3f0c2a8e", "192.168.1.20", 47800, null);

@@ -362,7 +362,7 @@ public class LuchService extends Service {
                 Map<String, byte[]> txt = s.getAttributes();
                 String id = text(txt, "id", s.getServiceName());
                 String name = text(txt, "name", s.getServiceName());
-                String host = s.getHost() == null ? "" : s.getHost().getHostAddress();
+                String host = Compat.nsdHost(LuchService.this, s);   // IPv4 first, IPv6 with its zone (PROTOCOL.md 2)
                 if (s.getServiceType() != null && s.getServiceType().contains("luchsrc")) {
                     Log.i(TAG, "sender nearby: " + name + " " + host + " id=" + id + " ask=" + text(txt, "ask", "-"));
                     Luch.nearby(s.getServiceName(), new Luch.Peer(id, name, host, ScreenAsk.port(text(txt, "ask", "")),

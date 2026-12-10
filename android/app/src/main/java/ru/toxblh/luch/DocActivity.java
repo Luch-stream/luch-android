@@ -209,7 +209,8 @@ public class DocActivity extends Activity {
             ParcelFileDescriptor f = null;
             try {
                 File file = new File(getCacheDir(), "doc.pdf");
-                fetch(d.url, file);
+                // a link-local IPv6 link through the control connection's relay (PROTOCOL.md 2)
+                fetch(SenderPath.fetchUrl(SenderPath.of(d.control), d.url), file);
                 f = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
                 r = new PdfRenderer(f);
             } catch (IOException | RuntimeException e) {

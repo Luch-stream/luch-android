@@ -335,7 +335,7 @@ final class ScreenAsk {
                 JSONObject req = request(Luch.id(app), name(Luch.name(app), Luch.model()),
                         "luch-android/" + BuildConfig.VERSION_NAME);
                 Socket raw = new Socket();
-                InetSocketAddress at = new InetSocketAddress(p.address, p.askPort);
+                InetSocketAddress at = Address.socketAddress(p.address, p.askPort);
                 LanRoute.bind(app, raw, at.getAddress());
                 run.ask(raw, at, Identity.keyManager(me.key, me.cert), pins, req, l);
             } catch (IOException | GeneralSecurityException | JSONException | RuntimeException e) {

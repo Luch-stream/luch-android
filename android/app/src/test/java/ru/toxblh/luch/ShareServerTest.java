@@ -67,7 +67,11 @@ public class ShareServerTest {
     }
 
     private static Answer get(int port, String method, String path, String range) throws IOException {
-        try (Socket s = new Socket(LOOPBACK, port)) {
+        return get(LOOPBACK, port, method, path, range);
+    }
+
+    private static Answer get(InetAddress at, int port, String method, String path, String range) throws IOException {
+        try (Socket s = new Socket(at, port)) {
             OutputStream o = s.getOutputStream();
             o.write((method + " " + path + " HTTP/1.1\r\nHost: x\r\n" + (range == null ? "" : "Range: " + range + "\r\n")
                     + "\r\n").getBytes(StandardCharsets.US_ASCII));
@@ -142,6 +146,23 @@ public class ShareServerTest {
             assertTrue(get(srv.port(), "POST", path(url), null).head.startsWith("HTTP/1.1 404 "));
             // the photo receiver's plain GET of /<token>/<n>, without a name
             assertTrue(get(srv.port(), "GET", "/" + token + "/0", null).head.startsWith("HTTP/1.1 200 "));
+        }
+    }
+
+    /**
+     * Over IPv6 (PROTOCOL.md 2): the link names this phone in brackets without its zone, and the receiver's fetch is
+     * taken from its control address.
+     */
+    @Test
+    public void overIpv6() throws Exception {
+        InetAddress v6 = InetAddress.getByName("::1");
+        try (ShareServer srv = new ShareServer(v6, v6)) {
+            String url = srv.share(source(data(), true), "image/jpeg", "a.jpg", "fe80::1c2b:3cff:fe4d:5e6f%wlan0");
+            assertTrue(url, url.startsWith("http://[fe80::1c2b:3cff:fe4d:5e6f]:" + srv.port() + "/"));
+            assertTrue(srv.share(source(data(), true), "image/jpeg", "b.jpg", "2001:db8:0:0:0:0:0:20")
+                    .startsWith("http://[2001:db8::20]:" + srv.port() + "/"));
+            Answer a = get(v6, srv.port(), "GET", path(url), null);
+            assertTrue(a.head, a.head.startsWith("HTTP/1.1 200 OK\r\n"));
         }
     }
 

@@ -82,7 +82,7 @@ final class ReportTell {
                     JSONObject m = message(Luch.id(app), ScreenAsk.name(Luch.name(app), Luch.model()), report,
                             "luch-android/" + BuildConfig.VERSION_NAME);
                     Socket raw = new Socket();
-                    InetSocketAddress at = new InetSocketAddress(p.address, p.askPort);
+                    InetSocketAddress at = Address.socketAddress(p.address, p.askPort);
                     LanRoute.bind(app, raw, at.getAddress());
                     boolean told = tell(raw, at, Identity.keyManager(me.key, me.cert), ScreenAsk.pinsOf(paired, p.id), m);
                     Log.i(LuchService.TAG, "report " + ReportUpload.number(report) + ": " + p.name

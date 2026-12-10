@@ -391,7 +391,7 @@ final class Link implements TvLink {
             }
         }
         Socket s = new Socket();
-        InetSocketAddress at = new InetSocketAddress(to.address, to.port);
+        InetSocketAddress at = Address.socketAddress(to.address, to.port);
         boolean vpn = LanRoute.bind(context, s, at.getAddress());
         try {
             s.connect(at, 4000);
@@ -438,7 +438,7 @@ final class Link implements TvLink {
         SSLContext ctx = SSLContext.getInstance("TLS");
         ctx.init(new KeyManager[]{Identity.keyManager(me.key, me.cert)}, new TrustManager[]{pin}, null);
         Socket raw = new Socket();
-        InetSocketAddress at = new InetSocketAddress(host, port);
+        InetSocketAddress at = Address.socketAddress(host, port);
         boolean vpn = route.bind(raw, at.getAddress());
         try {
             raw.connect(at, connectMs);
@@ -505,7 +505,7 @@ final class Link implements TvLink {
         long left = until - System.currentTimeMillis();
         if (left <= 100) return null;
         try (Socket s = new Socket()) {
-            InetSocketAddress at = new InetSocketAddress(to.address, to.port);
+            InetSocketAddress at = Address.socketAddress(to.address, to.port);
             route.bind(s, at.getAddress());
             return plainShow(probe(s, at, new JSONObject(hello.toString()), (int) left));
         } catch (IOException | JSONException | RuntimeException e) {
@@ -538,7 +538,7 @@ final class Link implements TvLink {
      */
     static JSONObject probe(Context context, Luch.Receiver to, int ms) {
         try (Socket s = new Socket()) {
-            InetSocketAddress at = new InetSocketAddress(to.address, to.port);
+            InetSocketAddress at = Address.socketAddress(to.address, to.port);
             LanRoute.bind(context, s, at.getAddress());
             return probe(s, at, helloFrom(context), ms);
         } catch (IOException | JSONException | RuntimeException e) {

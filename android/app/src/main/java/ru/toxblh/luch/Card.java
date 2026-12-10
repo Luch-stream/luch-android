@@ -106,7 +106,9 @@ final class Card {
      * id: only this TV takes the token, which says as much, and the code stays a size a camera reads from afar.
      */
     String link() {
-        StringBuilder sb = new StringBuilder("luch://connect?host=").append(host).append("&port=").append(port);
+        // an IPv6 host in brackets, never a zone (PROTOCOL.md 1e)
+        String h = Address.linkHost(host);
+        StringBuilder sb = new StringBuilder("luch://connect?host=").append(h != null ? h : host).append("&port=").append(port);
         if (token != null) sb.append("&t=").append(token);
         return sb.toString();
     }

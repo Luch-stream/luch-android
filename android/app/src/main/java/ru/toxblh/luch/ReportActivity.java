@@ -126,7 +126,7 @@ public final class ReportActivity extends Activity {
     /** On a TV that sends reports: the page and its QR code. A phone's own form has its gallery at hand. */
     private void openPage() {
         if (!tv || dsn == null) return;
-        String address = Compat.ipv4();
+        String address = Compat.lanHost(this);   // IPv4, else IPv6 in brackets (PROTOCOL.md 1e)
         if (address.equals("?")) return;   // no network: no page nobody could reach
         synchronized (PAGES) {
             page = PAGES.get(form.id);

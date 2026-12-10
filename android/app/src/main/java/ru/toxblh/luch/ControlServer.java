@@ -14,7 +14,6 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
-import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -88,12 +87,15 @@ final class ControlServer {
     /** Listens on the default port, or any free one if it is taken; returns the port, or -1. */
     int start() {
         try {
+            // IPv4 and IPv6 on the same port (PROTOCOL.md 2)
             socket = new ServerSocket();
             socket.setReuseAddress(true);
             try {
-                socket.bind(new InetSocketAddress(Luch.PORT));
+                DualStack.bind(socket, Luch.PORT);
             } catch (IOException taken) {
-                socket = new ServerSocket(0);
+                socket.close();
+                socket = new ServerSocket();
+                DualStack.bind(socket, 0);
             }
         } catch (IOException e) {
             Log.w(LuchService.TAG, "listen failed", e);
@@ -118,14 +120,17 @@ final class ControlServer {
                     identity.tls().getServerSocketFactory().createServerSocket();
             ss.setReuseAddress(true);
             try {
-                ss.bind(new InetSocketAddress(TLS_PORT));
+                DualStack.bind(ss, TLS_PORT);
             } catch (IOException taken) {
-                ss.bind(new InetSocketAddress(0));
+                ss.close();
+                ss = (javax.net.ssl.SSLServerSocket) identity.tls().getServerSocketFactory().createServerSocket();
+                DualStack.bind(ss, 0);
             }
             ss.setNeedClientAuth(true);
-            tlsSocket = ss;
-            tlsPort = ss.getLocalPort();
-            Thread accept = new Thread(() -> acceptLoop(ss, true), "luch-accept-tls");
+            javax.net.ssl.SSLServerSocket bound = ss;
+            tlsSocket = bound;
+            tlsPort = bound.getLocalPort();
+            Thread accept = new Thread(() -> acceptLoop(bound, true), "luch-accept-tls");
             accept.setDaemon(true);
             accept.start();
         } catch (IOException | java.security.GeneralSecurityException | RuntimeException e) {
@@ -201,7 +206,10 @@ final class ControlServer {
         boolean onlyReport = false;
         // Over Bluetooth (BleLink's bridge on loopback): the device, not 127.0.0.1, is who this is and what counts.
         String ble = secure ? BleLink.via(s) : null;
-        String address = ble != null ? ble : s.getInetAddress().getHostAddress();
+        // An IPv4 sender on the dual-stack port is its IPv4 address; IPv6 as RFC 5952, a link-local one with its zone.
+        String address = ble != null ? ble : Address.text(s.getInetAddress());
+        // The way back for the links it serves (4a, 4b): through the interface it came on, from this end's address.
+        SenderPath path = ble != null ? null : new SenderPath(s.getLocalAddress(), s.getInetAddress());
         // Over a Wi-Fi Direct group of ours: it stays while this connection is open.
         Direct.Lifetime overGroup = DirectGroup.arrived(s.getLocalAddress());
         // This connection paired just now: its code on the TV was the person's yes to a "direct" request too.
@@ -231,7 +239,7 @@ final class ControlServer {
             s.setSoTimeout(PING_MS);
             BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
             OutputStream out = s.getOutputStream();
-            Conn conn = new Conn(out);
+            Conn conn = new Conn(out, path);
             control = conn;
             long lastHeard = System.currentTimeMillis();
             int pings = 0;
@@ -613,6 +621,7 @@ final class ControlServer {
             if (overGroup != null) overGroup.left();
             open.remove(s);
             closeQuietly(s);
+            if (path != null) path.close();
             if (control != null) {
                 SENDERS.remove(control);
                 ShowWatch.left(control);
@@ -1375,10 +1384,17 @@ final class ControlServer {
     /** One connection's way back to its sender, and when that sender last said anything on it. */
     private static final class Conn implements MirrorSession.Control {
         private final OutputStream out;
+        private final SenderPath path;
         private volatile long heardAt = android.os.SystemClock.uptimeMillis();
 
-        Conn(OutputStream out) {
+        Conn(OutputStream out, SenderPath path) {
             this.out = out;
+            this.path = path;
+        }
+
+        @Override
+        public SenderPath path() {
+            return path;
         }
 
         /** Callers may be on the main thread (the screen closing): the write goes to a thread of its own. */

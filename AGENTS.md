@@ -14,6 +14,14 @@ sides together.
   Mirroring decodes with MediaCodec itself and uses none of it.
   - `LuchService`: the always-on service; `ControlServer`: the control ports, plain 47800 (older senders, asked
     about every time) and TLS 47802 (pairing, PROTOCOL.md 3a).
+  - Addresses of both families (PROTOCOL.md 1e, 2): `Address` (plain Java, JVM test against luch-parity's
+    `spec/addresses.json`, copied into the test resources): links read and written (`host=[v6]`, no zone), which of a
+    peer's resolved addresses is taken (`pick`: IPv4, global/ULA IPv6, link-local with its zone), the QR host
+    (`qrHost`: IPv4, else a stable IPv6, never a temporary one; `Compat.lanHost` reads LinkProperties' flags), what
+    limits count a peer by (`peerKey`: a global IPv6 by its /64), media only from the control address (`sameSource`).
+    `DualStack`: the ports on `::` with IPv4 too. `SenderPath`: per control connection, the way to the links its
+    sender serves (4a, 4b); a link-local IPv6 one goes through a relay on loopback (the player and HttpURLConnection
+    take no zone), from the control connection's own address. `Compat.nsdHost`: the pick over NsdManager's addresses.
   - `Identity` (the TV's certificate, key in the keystore), `Pairing` (the code check), `Gate` (who is paired,
     refusal limits, guest mode; plain logic with a test clock), `PairPrompt` (the card in the corner),
     `MediaCrypt` (sealed frames). On-device: `PairingFlowTest` installs a `Gate` of its own; `TestSender` is a

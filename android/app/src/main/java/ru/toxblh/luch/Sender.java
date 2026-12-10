@@ -53,7 +53,16 @@ final class Sender {
 
     /** A socket for one kind of media, marked; the mark is a wish, the session goes on unmarked where it is refused. */
     static DatagramSocket media(int tos) throws java.net.SocketException {
-        DatagramSocket s = new DatagramSocket();
+        return media(tos, null);
+    }
+
+    /**
+     * As {@link #media(int)}, bound to {@code local}, the control connection's own address (PROTOCOL.md 2): the
+     * receiver takes media only from there, and a kernel's pick could be a temporary IPv6 address that rotates.
+     */
+    static DatagramSocket media(int tos, InetAddress local) throws java.net.SocketException {
+        DatagramSocket s = local == null || local.isAnyLocalAddress() ? new DatagramSocket()
+                : new DatagramSocket(new java.net.InetSocketAddress(local, 0));
         try {
             s.setTrafficClass(tos);
         } catch (java.net.SocketException e) {
@@ -860,9 +869,10 @@ final class Sender {
             int port = ready.getInt("video_port");
             audioPort = ready.optInt("audio_port");
             crypt = crypt(ready);
-            InetAddress peer = InetAddress.getByName(to.address);
+            // the control connection's own peer: the same address, an IPv6 link-local one with its scope
+            InetAddress peer = link.peerAddress();
             this.peer = peer;
-            udp = media(TOS_VIDEO);
+            udp = media(TOS_VIDEO, link.localAddress());
             LanRoute.bind(context, udp, peer);
             input.started(udp, peer, port, ready.optString("key"));
             wifi = WifiHold.take(context, "luch-send");
@@ -892,7 +902,7 @@ final class Sender {
             watchRotation();
             if (sound != null && audioPort > 0) {
                 // the sound goes to the receiver and the phone itself goes quiet while it does
-                soundUdp = media(TOS_AUDIO);
+                soundUdp = media(TOS_AUDIO, link.localAddress());
                 LanRoute.bind(context, soundUdp, peer);
                 feed = new AudioFeed(context, projection, soundUdp, peer, audioPort, true, MirrorSession.PCM.equals(sound),
                         redundant(welcome));

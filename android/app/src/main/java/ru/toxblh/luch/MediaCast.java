@@ -62,7 +62,8 @@ final class MediaCast {
         this.direct = !"sender".equals(msg.optString("via", "direct"));
         this.url = url;
         this.title = msg.optString("title");
-        this.poster = poster(msg.optString("poster"), sender, direct);
+        // fetched for the system's media controls only: a link-local IPv6 one through the relay (PROTOCOL.md 2)
+        this.poster = SenderPath.fetchUrl(SenderPath.of(control), poster(msg.optString("poster"), sender, direct));
         this.headers = MediaLink.headers(msg.optJSONObject("headers"));
         this.start = Math.max(0, msg.optDouble("start", 0));
         double r = msg.optDouble("rate", 1);

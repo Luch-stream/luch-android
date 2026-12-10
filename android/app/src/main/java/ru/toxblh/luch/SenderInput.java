@@ -391,7 +391,7 @@ final class SenderInput {
                     udp.receive(p);
                     Flow f = flow;
                     // before the grant, from elsewhere or to another picture's port: dropped
-                    if (f != null && granted && f.peer.equals(p.getAddress()) && f.port == p.getPort()) {
+                    if (f != null && granted && Address.sameSource(f.peer, p.getAddress()) && f.port == p.getPort()) {
                         f.take(buf, p.getLength(), SystemClock.elapsedRealtime());
                     }
                 } catch (SocketTimeoutException quiet) {

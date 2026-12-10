@@ -8,8 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
-import android.net.LinkAddress;
-import android.net.LinkProperties;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
@@ -30,7 +28,6 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.net.Inet4Address;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -187,22 +184,38 @@ public class StatusActivity extends Activity {
         android.net.Uri u = intent == null ? null : intent.getData();
         if (u == null || !"luch".equals(u.getScheme()) || !"connect".equals(u.getHost())) return;
         setIntent(new Intent(this, StatusActivity.class));
-        String host = u.getQueryParameter("host");
+        // An IPv6 host in brackets, its zone dropped (PROTOCOL.md 1e); a name, a signed port: refused.
+        Address.Link link = Address.readLink(u.toString(), Luch.PORT);
         String name = u.getQueryParameter("name");
-        int port;
-        try {
-            port = Integer.parseInt(u.getQueryParameter("port"));
-        } catch (RuntimeException e) {
-            return;
-        }
-        if (host == null || host.isEmpty() || Sender.active()) return;
+        if (link == null || Sender.active()) return;
+        String host = link.host;
+        int port = link.port;
         if (name == null) name = host;
         Luch.Receiver known = null;
-        for (Luch.Receiver r : Luch.receivers()) if (host.equals(r.address)) known = r;
-        final Luch.Receiver target = known != null ? known : new Luch.Receiver(host, name, "", host, port, "");
+        for (Luch.Receiver r : Luch.receivers()) if (host.equals(r.address) || Address.sameHost(host, r.address)) known = r;
         tab = 1;
         page = PAGE_TVS;
         render();
+        if (known != null) {
+            askToShow(known, host);
+            return;
+        }
+        String title = name;
+        Address a = Address.parse(host);
+        if (a == null || !a.isV6() || !a.isLinkLocal()) {
+            askToShow(new Luch.Receiver(host, title, "", host, port, ""), host);
+            return;
+        }
+        // A link-local address means nothing without an interface: this phone's own LAN one, each in turn (PROTOCOL.md 1e).
+        new Thread(() -> {
+            String zoned = Compat.reachLinkLocal(this, host, port);
+            runOnUiThread(() -> {
+                if (!isFinishing()) askToShow(new Luch.Receiver(host, title, "", zoned, port, ""), host);
+            });
+        }, "luch-link-zone").start();
+    }
+
+    private void askToShow(Luch.Receiver target, String host) {
         new android.app.AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.link_title, target.name))
                 .setMessage(getString(R.string.link_message, host))
@@ -1941,16 +1954,9 @@ public class StatusActivity extends Activity {
         return cm.getActiveNetwork();
     }
 
+    /** The QR code's host (PROTOCOL.md 1e): IPv4 on the LAN, else a stable IPv6 one in brackets; "?" for none. */
     private String address() {
-        if (Build.VERSION.SDK_INT < 23) return Compat.ipv4();
-        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-        LinkProperties lp = cm.getLinkProperties(lan(cm));
-        if (lp != null) {
-            for (LinkAddress a : lp.getLinkAddresses()) {
-                if (a.getAddress() instanceof Inet4Address) return a.getAddress().getHostAddress();
-            }
-        }
-        return "?";
+        return Compat.lanHost(this);
     }
 
     // ---- a phone's home ----

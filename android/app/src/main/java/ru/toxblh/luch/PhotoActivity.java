@@ -413,11 +413,11 @@ public class PhotoActivity extends Activity {
         void at(int percent);
     }
 
-    private static void download(String link, File file, Progress progress) throws Exception {
+    private static void download(SenderPath path, String link, File file, Progress progress) throws Exception {
         URL u = new URL(link);
         int port = u.getPort() > 0 ? u.getPort() : 80;
-        try (java.net.Socket sock = new java.net.Socket()) {
-            sock.connect(new java.net.InetSocketAddress(u.getHost(), port), 4000);
+        // An IPv6 link (a host in brackets) through the control connection's interface, from its address (PROTOCOL.md 2).
+        try (java.net.Socket sock = SenderPath.connect(path, u.getHost(), port, 4000)) {
             sock.setSoTimeout(10000);
             sock.getOutputStream().write(("GET " + u.getFile() + " HTTP/1.0\r\nHost: " + u.getHost() + ":" + port
                     + "\r\nConnection: close\r\n\r\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
@@ -474,7 +474,8 @@ public class PhotoActivity extends Activity {
         File dir = file.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no cache");
         if (file.isFile() && file.length() > 0) return false;
-        download(item.url, file, progress);
+        PhotoSession s = PhotoSession.current;
+        download(s == null ? null : s.path, item.url, file, progress);
         return true;
     }
 

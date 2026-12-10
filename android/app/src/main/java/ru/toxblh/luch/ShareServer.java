@@ -69,7 +69,9 @@ final class ShareServer implements Closeable {
     String share(Source s, String mime, String name, String host) {
         entries.add(new Entry(s, mime));
         int n = entries.size() - 1;
-        return "http://" + (host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host) + ":" + port() + "/" + token + "/" + n + "/" + pathName(name);
+        // IPv6 in brackets, never a zone: it names this phone's interface, nothing to the receiver (PROTOCOL.md 2)
+        String at = Address.linkHost(host);
+        return "http://" + (at != null ? at : host) + ":" + port() + "/" + token + "/" + n + "/" + pathName(name);
     }
 
     /** The name in a link: what the receiver may show, or guess the type from; nothing that breaks a URL. */
@@ -128,7 +130,9 @@ final class ShareServer implements Closeable {
 
     private void serve(Socket c) {
         try (Socket s = c) {
-            if (!s.getInetAddress().equals(client)) return;   // only the receiver this was shared with
+            // only the receiver this was shared with: its control address, or for a global IPv6 one its /64 (it may
+            // fetch from a temporary address of its own, PROTOCOL.md 2)
+            if (!Address.samePeer(s.getInetAddress(), client)) return;
             s.setSoTimeout(10_000);
             InputStream in = new BufferedInputStream(s.getInputStream());
             String request = line(in);

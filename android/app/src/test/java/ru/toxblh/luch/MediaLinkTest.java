@@ -42,6 +42,18 @@ public class MediaLinkTest {
         refused("http://example.com/v.mp4", "192.168.1.20", false, to("8.8.8.8"));
     }
 
+    /** An IPv6 sender's links name it in brackets, without a zone (PROTOCOL.md 2); its own zone does not count. */
+    @Test
+    public void ipv6SenderLinks() throws Exception {
+        MediaLink.check("http://[2001:db8::20]:47810/t/0", "2001:db8::20", false, to("8.8.8.8"));
+        MediaLink.check("http://[fe80::1c2b:3cff:fe4d:5e6f]:47810/t/0", "fe80::1c2b:3cff:fe4d:5e6f%wlan0", false,
+                to("8.8.8.8"));
+        refused("http://[2001:db8::21]:47810/t/0", "2001:db8::20", false, to("8.8.8.8"));
+        refused("http://[fe80::2]:47810/t/0", "fe80::1%wlan0", false, to("8.8.8.8"));
+        // a sender's own address among a name's in a direct link
+        MediaLink.check("http://sender.example/v.mp4", "2001:db8::20", true, to("2001:db8:0:0::20"));
+    }
+
     @Test
     public void directLinksMayNotReachIntoTheNetwork() throws Exception {
         MediaLink.check("https://cdn.example.com/v.m3u8", "192.168.1.20", true, to("93.184.216.34"));

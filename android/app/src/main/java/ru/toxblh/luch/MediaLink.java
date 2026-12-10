@@ -68,11 +68,12 @@ final class MediaLink {
         if (host == null || host.isEmpty()) throw new BadLink("no host");
         if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
         if (!direct) {
-            if (!"http".equals(scheme) || !host.equals(sender)) throw new BadLink("link not on the sender");
+            // the sender's address however it is spelt, an IPv6 one in brackets without a zone (PROTOCOL.md 2)
+            if (!"http".equals(scheme) || !Address.sameHost(host, sender)) throw new BadLink("link not on the sender");
             return;
         }
         if (!"http".equals(scheme) && !"https".equals(scheme)) throw new BadLink("only http and https");
-        if (host.equals(sender)) return;
+        if (host.equals(sender) || Address.sameHost(host, sender)) return;
         InetAddress[] all;
         try {
             all = dns.resolve(host);
@@ -81,7 +82,7 @@ final class MediaLink {
         }
         if (all == null || all.length == 0) throw new BadLink("unknown host");
         for (InetAddress a : all) {
-            if (a.getHostAddress().equals(sender)) continue;
+            if (Address.sameHost(Address.text(a), sender)) continue;
             if (local(a)) throw new BadLink("link into the local network");
         }
     }

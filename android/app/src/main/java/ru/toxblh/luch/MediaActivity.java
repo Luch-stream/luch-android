@@ -385,7 +385,9 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     /** What to play: the chosen source with its kind (links often have no extension), and the sender's subtitles. */
     private MediaItem item(MediaCast m) {
         JSONObject q = currentQuality(m);
-        MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(quality != null ? quality : m.url));
+        // A link-local IPv6 link (no zone in it) through the control connection's relay on loopback (PROTOCOL.md 2).
+        SenderPath path = SenderPath.of(m.control);
+        MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(SenderPath.fetchUrl(path, quality != null ? quality : m.url)));
         String kind = MediaLink.streamMime(q.optString("mime"));
         if (kind != null) b.setMimeType(kind);
         List<MediaItem.SubtitleConfiguration> subs = new ArrayList<>();
@@ -395,7 +397,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             String id = s.optString("id", "s" + i);
             String label = s.optString("label", s.optString("lang", "#" + (i + 1)));
             senderSubs.put(id, label);
-            subs.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.optString("url")))
+            subs.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(SenderPath.fetchUrl(path, s.optString("url"))))
                     .setMimeType(MediaLink.subtitleMime(s.optString("mime"), s.optString("url")))
                     .setLanguage(s.optString("lang", null))
                     .setLabel(label)

@@ -201,7 +201,7 @@ final class Direct {
         synchronized String take(String fp, String address) {
             long now = clock.now();
             for (java.util.Iterator<Long> i = denied.values().iterator(); i.hasNext(); ) if (i.next() <= now) i.remove();
-            for (String k : new String[] {fp, address}) {
+            for (String k : new String[] {fp, Address.peerKey(address)}) {
                 Long until = k == null ? null : denied.get(k);
                 if (until != null && now < until) return "denied";
             }
@@ -214,7 +214,7 @@ final class Direct {
             asking = false;
             if (!deny) return;
             long until = clock.now() + DENIED_MS;
-            for (String k : new String[] {fp, address}) if (k != null) denied.put(k, until);
+            for (String k : new String[] {fp, Address.peerKey(address)}) if (k != null) denied.put(k, until);
         }
     }
 }
