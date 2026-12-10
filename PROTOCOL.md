@@ -740,9 +740,10 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   `{\...}` dropped, and any other `<` left as text. The sender reads every offered track in one pass over the file,
   begun with the conversion. The track shown first is the first the file marks forced, else the first it marks
   default, else none. A picture track (PGS, DVD's VobSub, DVB), which no HLS player reads, is burnt into the picture
-  when it is that track, and only then: the picture is then re-encoded even where it could have been copied, and the
-  plan says so (`why`). Its bitmaps are scaled with the picture and blended into it in the encoder's colours (an HDR
-  picture kept in 10 bits gets them at SDR's reference white, 203 nits). Other picture tracks are left out.
+  when it is that track and the file marks it forced, and only then (one marked default alone is left out, the
+  picture untouched): the picture is then re-encoded even where it could have been copied, and the plan says so
+  (`why`). Its bitmaps are scaled with the picture and blended into it in the encoder's colours (an HDR picture kept
+  in 10 bits gets them at SDR's reference white, 203 nits). Other picture tracks are left out.
 - **Cast, AirPlay and DLNA TVs.** A sender plans a local file for them the same way, as if their welcome said what
   follows; they send no `cannot_decode`. A DLNA TV that refuses a converted playlist (a SOAP error for
   `SetAVTransportURI` or `Play`) is sent the file as it is, once. Only what such a TV surely does not play is
