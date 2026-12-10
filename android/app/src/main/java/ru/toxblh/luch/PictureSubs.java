@@ -65,12 +65,17 @@ final class PictureSubs {
         return sinceMs < FETCH_FOR_MS && (code < 0 || code == 503 || code == 502 || code == 504 || code == 408);
     }
 
-    /** The sidecars that have come (not empty), in the sender's {@code order}: what the player merges. */
-    static List<String> ready(List<String> order, java.util.Map<String, byte[]> got) {
+    /** The pause before asking again after {@code tries} failures: 2 s, doubled each time, a minute at most. */
+    static long fetchPause(int tries) {
+        return Math.min(60_000L, 2000L << Math.min(tries, 5));
+    }
+
+    /** The sidecars that have come (their files' lengths, not empty), in the sender's {@code order}: what is merged. */
+    static List<String> ready(List<String> order, java.util.Map<String, Long> got) {
         List<String> out = new java.util.ArrayList<>();
         for (String id : order) {
-            byte[] b = got.get(id);
-            if (b != null && b.length > 0) out.add(id);
+            Long n = got.get(id);
+            if (n != null && n > 0) out.add(id);
         }
         return out;
     }

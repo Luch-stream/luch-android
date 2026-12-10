@@ -39,7 +39,6 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.Cue;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.datasource.ByteArrayDataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.HttpDataSource;
@@ -105,19 +104,23 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private final Map<String, String> senderSubs = new HashMap<>();
     /** The sender's picture subtitle files (PROTOCOL.md 4b), in its order: their ids. */
     private final List<String> pictureSubs = new ArrayList<>();
-    /** Those fetched so far (main thread only): the player merges them from memory, so none holds up the film. */
-    private final Map<String, byte[]> sidecarBytes = new HashMap<>();
+    /** Those fetched so far, into files of the app's cache (main thread only): none holds up the film. */
+    private final Map<String, java.io.File> sidecarFiles = new HashMap<>();
     /** The ones the player holds, merged with the film in this order (child 1, 2, ...). */
     private List<String> sidecars = new ArrayList<>();
     /** Counts casts: a fetch for an earlier one is dropped. */
-    private int sidecarGen;
+    private volatile int sidecarGen;
+    /** The fetches of this cast, stopped when it ends. */
+    private final List<Thread> sidecarFetches = new ArrayList<>();
+    /** Sidecars that came close together are merged in one go: one rebuffer. */
+    private final Runnable mergeSidecars = this::mergeSidecars;
     /** The film's own source factory, for making the player's source again when more sidecars came. */
     private DefaultMediaSourceFactory filmSources;
     /** A subtitle chosen (by the sender or on the TV) for this cast: no forced track is put over it. */
     private boolean subChosen;
-    /** A forced track was looked for once this cast: a new quality or more sidecars do not switch one on again. */
+    /** A forced track was looked for once this cast: a new quality does not switch one on again. */
     private boolean forcedShown;
-    /** More sidecars merged, none chosen yet: a forced one of them is shown once their tracks are known. */
+    /** Sidecars came, none chosen yet: a forced one is shown once the player has their tracks. */
     private boolean forcedAfterMerge;
     /** The sender's subtitles it marks forced, by their ids: shown from the start, as a file's forced track is. */
     private final java.util.Set<String> senderForced = new java.util.HashSet<>();
@@ -429,19 +432,36 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
      */
     private MediaSource source(MediaCast m) {
         MediaSource film = filmSources.createMediaSource(item(m));
-        sidecars = PictureSubs.ready(pictureSubs, sidecarBytes);
+        sidecars = PictureSubs.ready(pictureSubs, lengths());
         if (sidecars.isEmpty()) return film;
         List<MediaSource> merged = new ArrayList<>();
         merged.add(film);
+        DefaultMediaSourceFactory files = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this));
         for (String id : sidecars) {
-            byte[] bytes = sidecarBytes.get(id);
-            merged.add(new DefaultMediaSourceFactory(() -> new ByteArrayDataSource(bytes))
-                    .createMediaSource(new MediaItem.Builder()
-                            .setUri(Uri.parse("luch-sidecar:" + id))
-                            .setMimeType(MimeTypes.APPLICATION_MATROSKA)
-                            .build()));
+            merged.add(files.createMediaSource(new MediaItem.Builder()
+                    .setUri(Uri.fromFile(sidecarFiles.get(id)))
+                    .setMimeType(MimeTypes.APPLICATION_MATROSKA)
+                    .build()));
         }
         return new MergingMediaSource(merged.toArray(new MediaSource[0]));
+    }
+
+    private Map<String, Long> lengths() {
+        Map<String, Long> n = new HashMap<>();
+        for (Map.Entry<String, java.io.File> e : sidecarFiles.entrySet()) n.put(e.getKey(), e.getValue().length());
+        return n;
+    }
+
+    /** Stops this cast's fetches and lets go of its files. */
+    private void dropSidecars() {
+        sidecarGen++;
+        for (Thread t : sidecarFetches) t.interrupt();
+        sidecarFetches.clear();
+        main.removeCallbacks(mergeSidecars);
+        java.io.File[] old = new java.io.File(getCacheDir(), "sidecars").listFiles();
+        for (int i = 0; old != null && i < old.length; i++) //noinspection ResultOfMethodCallIgnored
+            old[i].delete();
+        sidecarFiles.clear();
     }
 
     /**
@@ -450,10 +470,11 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
      * (PictureSubs.fetchAgain); one that does not come is left out, the film plays on without it.
      */
     private void fetchSidecars(MediaCast m) {
-        int gen = ++sidecarGen;
+        dropSidecars();
+        int gen = sidecarGen;
         pictureSubs.clear();
-        sidecarBytes.clear();
         sidecars = new ArrayList<>();
+        java.io.File dir = new java.io.File(getCacheDir(), "sidecars");
         SenderPath path = SenderPath.of(m.control);
         DefaultDataSource.Factory fetch = new DefaultDataSource.Factory(this, http(m, 75_000));
         for (int i = 0; i < m.subs.size(); i++) {
@@ -462,62 +483,90 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             String id = s.optString("id", "s" + i);
             pictureSubs.add(id);
             Uri uri = Uri.parse(SenderPath.fetchUrl(path, s.optString("url")));
+            java.io.File file = new java.io.File(dir, gen + "-" + id + ".mks");
             Thread t = new Thread(() -> {
                 long since = android.os.SystemClock.elapsedRealtime();
-                while (gen == sidecarGen) {
+                for (int tries = 0; gen == sidecarGen; tries++) {
                     int code;
                     androidx.media3.datasource.DataSource d = fetch.createDataSource();
-                    try {
+                    // Into a file, not memory: a film's PGS track runs to tens of MB.
+                    try (java.io.OutputStream out = new java.io.FileOutputStream(mkdirs(dir, file))) {
                         d.open(new androidx.media3.datasource.DataSpec(uri));
-                        byte[] bytes = androidx.media3.datasource.DataSourceUtil.readToEnd(d);
-                        main.post(() -> sidecarCame(gen, id, bytes));
+                        byte[] buf = new byte[65536];
+                        for (int n; (n = d.read(buf, 0, buf.length)) != C.RESULT_END_OF_INPUT; ) out.write(buf, 0, n);
+                        out.close();
+                        main.post(() -> sidecarCame(gen, id, file));
                         return;
                     } catch (HttpDataSource.InvalidResponseCodeException e) {
                         code = e.responseCode;
                     } catch (java.io.IOException e) {
                         code = -1;
+                    } catch (RuntimeException e) {
+                        code = 0;   // not asked again
                     } finally {
                         androidx.media3.datasource.DataSourceUtil.closeQuietly(d);
                     }
+                    //noinspection ResultOfMethodCallIgnored
+                    file.delete();
                     if (!PictureSubs.fetchAgain(code, android.os.SystemClock.elapsedRealtime() - since)) {
                         Log.i(LuchService.TAG, "media: picture subtitles " + id + " not fetched (" + code + ")");
                         return;
                     }
                     try {
-                        Thread.sleep(2000);
+                        Thread.sleep(PictureSubs.fetchPause(tries));
                     } catch (InterruptedException e) {
                         return;
                     }
                 }
             }, "luch-sidecar-" + id);
             t.setDaemon(true);
+            sidecarFetches.add(t);
             t.start();
         }
     }
 
+    private static java.io.File mkdirs(java.io.File dir, java.io.File file) {
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return file;
+    }
+
+    /** A picture subtitle file has come: merged with the others that come within a second. */
+    private void sidecarCame(int gen, String id, java.io.File file) {
+        if (gen != sidecarGen || cast == null) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+            return;
+        }
+        sidecarFiles.put(id, file);
+        // Whenever the player gets its track (now, or a player made later), a forced one is shown if none was chosen.
+        if (!subChosen) forcedAfterMerge = true;
+        main.removeCallbacks(mergeSidecars);
+        main.postDelayed(mergeSidecars, 1000);
+    }
+
     /**
-     * A picture subtitle file has come: the player is made again with it, from where it plays, as it played, the
-     * subtitle chosen kept (a forced one shown when none was chosen).
+     * The player made again with the picture subtitle files that came, from where it plays, as it played, the subtitle
+     * chosen kept. No player (it is made with them), or one that failed or ended: nothing.
      */
-    private void sidecarCame(int gen, String id, byte[] bytes) {
+    private void mergeSidecars() {
         MediaCast m = cast;
-        if (gen != sidecarGen || m == null) return;
-        sidecarBytes.put(id, bytes);
         ExoPlayer p = player;
-        // No player yet: it is made with it (open).
-        if (p == null || !PictureSubs.grown(sidecars, PictureSubs.ready(pictureSubs, sidecarBytes))) return;
+        if (m == null || p == null || ended || closing != null || "error".equals(state)
+                || !PictureSubs.grown(sidecars, PictureSubs.ready(pictureSubs, lengths()))) return;
         try {
             if (prepared) {
                 long at = p.getCurrentPosition();
                 if (subChosen) {
                     JSONObject sel = stateJson(null).optJSONObject("sel");
                     subAfterSwitch = sel == null || sel.isNull("sub") ? null : sel.optString("sub");
-                } else {
-                    forcedAfterMerge = true;
                 }
                 p.setMediaSource(source(m), at);
             } else {
                 p.setMediaSource(source(m));
+                // Loading again: the wait counted from now.
+                main.removeCallbacks(loadTimeout);
+                main.postDelayed(loadTimeout, LOAD_MS);
             }
             p.prepare();
         } catch (JSONException | RuntimeException e) {
@@ -651,7 +700,10 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     @Override
     public void onTracksChanged(Tracks tracks) {
-        if (forcedAfterMerge && prepared && hasSidecarTrack()) {
+        // A source made again first has no tracks: what is chosen waits for its real ones.
+        if (tracks.getGroups().isEmpty()) {
+            report(null);
+        } else if (forcedAfterMerge && prepared && hasSidecarTrack()) {
             forcedAfterMerge = false;
             showForced();
         } else if (subAfterSwitch != null && prepared) {
@@ -1787,7 +1839,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     @Override
     protected void onDestroy() {
         if (shown == this) shown = null;
-        sidecarGen++;   // fetches still going are dropped
+        dropSidecars();   // fetches still going are stopped, the files let go of
         main.removeCallbacksAndMessages(null);
         if (tvSession != null) tvSession.release();
         if (menu != null) menu.dismiss();

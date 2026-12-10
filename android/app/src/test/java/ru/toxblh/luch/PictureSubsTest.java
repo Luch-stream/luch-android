@@ -90,22 +90,32 @@ public class PictureSubsTest {
     }
 
     /**
-     * The player holds the sidecars that have come, in the sender's order; it is made again (from where it plays)
-     * only when that list has grown.
+     * The player holds the sidecars that have come (their files' lengths), in the sender's order; it is made again
+     * (from where it plays) only when that list has grown.
      */
     @Test
     public void theFilmIsMadeAgainOnlyForMoreSidecars() {
-        java.util.Map<String, byte[]> got = new java.util.HashMap<>();
+        java.util.Map<String, Long> got = new java.util.HashMap<>();
         java.util.List<String> order = Arrays.asList("p4", "p5", "p6");
         assertEquals(Collections.emptyList(), PictureSubs.ready(order, got));
-        got.put("p5", new byte[]{1});
+        got.put("p5", 10L);
         assertEquals(Collections.singletonList("p5"), PictureSubs.ready(order, got));
-        got.put("p4", new byte[]{1});
+        got.put("p4", 10L);
         assertEquals(Arrays.asList("p4", "p5"), PictureSubs.ready(order, got));
         assertTrue(PictureSubs.grown(Collections.singletonList("p5"), Arrays.asList("p4", "p5")));
         assertFalse(PictureSubs.grown(Arrays.asList("p4", "p5"), Arrays.asList("p4", "p5")));
         // An empty answer (a track with nothing in it) is no sidecar.
-        got.put("p6", new byte[0]);
+        got.put("p6", 0L);
         assertEquals(Arrays.asList("p4", "p5"), PictureSubs.ready(order, got));
+    }
+
+    /** Asked again ever later (2 s, 4 s, ... a minute at most): a sender whose read fails reads the film no oftener. */
+    @Test
+    public void aSidecarIsAskedAgainEverLater() {
+        assertEquals(2000, PictureSubs.fetchPause(0));
+        assertEquals(4000, PictureSubs.fetchPause(1));
+        assertEquals(32000, PictureSubs.fetchPause(4));
+        assertEquals(60000, PictureSubs.fetchPause(5));
+        assertEquals(60000, PictureSubs.fetchPause(40));
     }
 }
