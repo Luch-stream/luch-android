@@ -1,6 +1,6 @@
 # Luch's symbolic icons, copied from luch-linux assets/transports by its sync.py: do not edit the copies, run it again.
 # python3 ../luch-linux/assets/transports/sync.py .   then   python3 check-icons.py
-source luch-linux e4a3c99077dd704de327668dbacfe636e4dce706
+source luch-linux 2616636da2302c8069c900d7727698b4d581c324
 28b689556faf3fc093b26a32e3eb6f006cfe4956825d0a6e17e9eb4d8a2ee8f5 android/ic_badge_audio.xml android/app/src/main/res/drawable/ic_badge_audio.xml
 bad9e4cb317609459e9b3469dc6960cae3ca6d9fa7973aa45b60663ded039686 android/ic_badge_fast.xml android/app/src/main/res/drawable/ic_badge_fast.xml
 f6267034645f9f30c30473c43f555ea169624fb8b59177476205ccd1925648a9 android/ic_badge_media.xml android/app/src/main/res/drawable/ic_badge_media.xml
@@ -16,16 +16,16 @@ c5e0dea820c115c0e5de6af64dc37a3a474cd25baa21ddf92f4da9fd32fc12dc android/ic_kind
 b83c71ffd69b8599be74e1601a33cefe5fcb8fd42e4e996b482080d325395d1f android/ic_state_asleep.xml android/app/src/main/res/drawable/ic_state_asleep.xml
 181749cce5d7e4f88da3c341fbe3722c55bc398560a712599407693e9c163e0a android/ic_state_paused.xml android/app/src/main/res/drawable/ic_state_paused.xml
 b77d01cc1530a594f8093d4c8daead01c1a89d6ee4cc3e76145472c1f531e556 android/ic_state_showing.xml android/app/src/main/res/drawable/ic_state_showing.xml
-4002ce2204de107ed5e5c9b1b6dd315e9a1c19a567d500e5d5d4cb98aeec80ab android/ic_tray_attention.xml android/app/src/main/res/drawable/ic_tray_attention.xml
-c727779e768223f2040d9311993d52bdf291f4812ebe54b7352ca3031c7e7350 android/ic_tray_busy.xml android/app/src/main/res/drawable/ic_tray_busy.xml
-40f8dc6ea3ea936932f72da9ed9f714a10961098fe5f431bf72438387a44f502 android/ic_tray_idle.xml android/app/src/main/res/drawable/ic_tray_idle.xml
-5fe24e5125d7f4cb0fa0e12f9cc565e04da498fe559aa290dd06824cd8760bc6 android/ic_tray_paused.xml android/app/src/main/res/drawable/ic_tray_paused.xml
-c1b43d1e782ea5f3a3433fc4db393294e9e782081cfc7b71ae087f031aa4eab3 android/ic_tray_receiving.xml android/app/src/main/res/drawable/ic_tray_receiving.xml
-7bafee744122efe7f669631881d871b5044679873493f7c6331a9ca494447b01 android/ic_tray_showing.xml android/app/src/main/res/drawable/ic_tray_showing.xml
+cf151fa4b5252a87b8aba8a0c3d6f90bb969d8f6897274f851f1a5b88faff671 android/ic_tray_attention.xml android/app/src/main/res/drawable/ic_tray_attention.xml
+1a450a08d0c3b3b8fadf4a02e1affc52b5d00d91f77c5e1a1bea444d9b638c0f android/ic_tray_busy.xml android/app/src/main/res/drawable/ic_tray_busy.xml
+20b8304bde45670594c29e247fd7494f62a4a570eb12a60830ea240aeb4c886a android/ic_tray_idle.xml android/app/src/main/res/drawable/ic_tray_idle.xml
+39b33fde2e4a67dca8a17efbd29191017d68ea8254eda5711e6cf8d884a67e84 android/ic_tray_paused.xml android/app/src/main/res/drawable/ic_tray_paused.xml
+9f7d40f180ba037a58623ee87232e915560a3c52464ea1a37ea77331d9fcf3d7 android/ic_tray_receiving.xml android/app/src/main/res/drawable/ic_tray_receiving.xml
+64c9d9c131fa0d2b8e5f6fb96dc32289860bc3db0fca5c9fe319009adc595580 android/ic_tray_showing.xml android/app/src/main/res/drawable/ic_tray_showing.xml
 604b94eeff6b9ec0def9737d09232abcf7f2f22e44b540bcd8d9ae1a56682181 android/ic_way_airplay.xml android/app/src/main/res/drawable/ic_way_airplay.xml
 de744b5e5e33f7e7b9a6c813268b696dc1d1c5e1235b3b67b3917040b48c3d19 android/ic_way_browser.xml android/app/src/main/res/drawable/ic_way_browser.xml
 050242ab75502f7685eaeb3717b848a11052a278f73ecfd7bc69ca626ecc5a1c android/ic_way_cast.xml android/app/src/main/res/drawable/ic_way_cast.xml
 202d59319ddd204dbc259e85a5a1f7b8589ba904441ff525cb0eab3d8510b045 android/ic_way_dlna.xml android/app/src/main/res/drawable/ic_way_dlna.xml
-58aeba02aeb16b024460b75832534aadc203cd4d8fe462553b6b883b98bfc7df android/ic_way_luch.xml android/app/src/main/res/drawable/ic_way_luch.xml
+ba1285186b7e234f23d1dd85d57f420758ff9f1ae822e6d5a21736a20ace89cc android/ic_way_luch.xml android/app/src/main/res/drawable/ic_way_luch.xml
 485c5aac65fd4cf97e83d4e7345d2cc2674f86ea21d6cd14976b8d5d960187fe android/ic_way_mice.xml android/app/src/main/res/drawable/ic_way_mice.xml
 812c896ac66d7e41e0418eecd57b1d77010d7079cdfce36b545e977dfe2ee402 android/ic_way_miracast.xml android/app/src/main/res/drawable/ic_way_miracast.xml
