@@ -668,7 +668,7 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   sound `by` decoder unless said. Google Cast (the Default Media Receiver; a converted playlist goes by a master
   playlist, `master.m3u8` beside `index.m3u8`, whose one `EXT-X-STREAM-INF` gives `BANDWIDTH`, `RESOLUTION` and
   `CODECS` as RFC 6381 names read from the init piece (`avc1.64001F`, `hvc1.2.4.L153.B0`, `av01.0.08M.10`,
-  `mp4a.40.2`, `ac-3`, `ec-3`), with `hlsSegmentFormat` and `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
+  `vp09.00.31.08`, `mp4a.40.2`, `ac-3`, `ec-3`, `Opus`, `fLaC`; no `CODECS` at all when a track cannot be named), with `hlsSegmentFormat` and `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
   `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav`, HLS; H.264 and VP8 to 1920x1080 at 60, 8 bits;
   HEVC and VP9 to 4K, but to 1920x1080 (10 bits) on a model named with the word `HD`; AAC, MP3, Opus, Vorbis, FLAC,
   PCM; AC-3 and E-AC-3 `passthrough` (a TV without Dolby on its HDMI side is silent for them). AirPlay:
@@ -1453,7 +1453,8 @@ after those of 4o.
   `loading` or `paused`, with no time gone by), heard `elapsed` ago: `start` the position moved on by `rate` × `elapsed` while `playing` (not while
   `loading` or `paused`), at least 0 and at most `dur`, in seconds rounded to the millisecond; none for a live stream. `rate` kept on Luch
   and Cast, 1 on DLNA and AirPlay. `paused` when it was paused. The same `src`, `headers`, `title`, `poster`, `subs`
-  and `nav`; a converted stream (4b) is converted again for the new TV's welcome.
+  and `nav`; a converted stream (4b) is converted again for the new TV's welcome, its `start` moved on by `rate` ×
+  the time the conversion took to open (unless paused; a plain cast's `start` stays as asked).
 - **Tracks** follow by what they are, not by id: on the first `media_state` of the new TV that lists a track (an empty list while it loads is none; once:
   later the person's own choice there stays), the sender asks
   (`media_cmd` `audio`, `sub`) for the one of the old track's language (its part before `-` or `_`, without case;
