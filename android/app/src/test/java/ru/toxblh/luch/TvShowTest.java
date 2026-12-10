@@ -116,6 +116,53 @@ public class TvShowTest {
         }
     }
 
+    /**
+     * The short query on a plain port (a TV not paired with, or paired but heard only there) takes its show as busy or
+     * none, whatever the receiver says there: no title, sender or buttons from it (PROTOCOL.md 4o).
+     */
+    @Test
+    public void aPlainPortsShowIsBusyAtMost() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+            Thread tv = new Thread(() -> {
+                try (Socket c = server.accept()) {
+                    new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8)).readLine();
+                    OutputStream o = c.getOutputStream();
+                    o.write(("{\"t\":\"welcome\",\"volume\":{\"level\":35,\"muted\":false},\"show\":{\"kind\":\"media\","
+                            + "\"from\":{\"id\":\"x\",\"name\":\"Phone\"},\"title\":\"Film\",\"can\":[\"pause\",\"stop\"]}}\n")
+                            .getBytes(StandardCharsets.UTF_8));
+                    o.flush();
+                    Thread.sleep(300);
+                } catch (Exception ignored) {
+                }
+            });
+            tv.start();
+            Luch.Receiver to = new Luch.Receiver("r1", "TV", "TV", "127.0.0.1", server.getLocalPort(), "", 0);
+            Link.Pins none = new Link.Pins() {
+                @Override
+                public String get(String id) {
+                    return null;
+                }
+
+                @Override
+                public void put(String id, String fp) {
+                }
+            };
+            JSONObject w = Link.query(() -> {
+                throw new AssertionError("no key for an unpaired TV");
+            }, none, (s, at) -> false, to, new JSONObject().put("t", "hello").put("id", "me"), 1500);
+            tv.join(3000);
+            TvShow s = new TvShow();
+            s.welcome(w);
+            assertEquals(35, w.getJSONObject("volume").getInt("level"));
+            assertEquals("▶ busy", s.text("me"));
+            assertEquals("", buttons(s));
+        }
+        assertEquals("{\"show\":{\"kind\":\"none\"}}",
+                Link.plainShow(new JSONObject("{\"show\":{\"kind\":\"none\"}}")).toString());
+        assertEquals("{\"t\":\"welcome\"}", Link.plainShow(new JSONObject("{\"t\":\"welcome\"}")).toString());
+        assertNull(Link.plainShow(null));
+    }
+
     @Test
     public void aPressIsTheCommandThenBye() throws Exception {
         List<String> got = new ArrayList<>();

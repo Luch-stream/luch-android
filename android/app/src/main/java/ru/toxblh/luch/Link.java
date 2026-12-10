@@ -453,7 +453,8 @@ final class Link implements TvLink {
     /**
      * The short query (PROTOCOL.md 4e) of a TV: on its TLS port with this phone's key when it is paired and its TLS
      * port is known, so that its welcome says what it shows in full (4o); else, or when that fails or the certificate
-     * is not the pinned one, the plain port's probe in the time left (its volume and battery, and only busy). Null
+     * is not the pinned one, the plain port's probe in the time left (its volume and battery, and only busy or none,
+     * whatever it said: {@link #plainShow}). Null
      * when no welcome came within {@code ms} in all.
      */
     static JSONObject query(Context context, Luch.Receiver to, int ms) {
@@ -503,10 +504,22 @@ final class Link implements TvLink {
         try (Socket s = new Socket()) {
             InetSocketAddress at = new InetSocketAddress(to.address, to.port);
             route.bind(s, at.getAddress());
-            return probe(s, at, new JSONObject(hello.toString()), (int) left);
+            return plainShow(probe(s, at, new JSONObject(hello.toString()), (int) left));
         } catch (IOException | JSONException | RuntimeException e) {
             return null;
         }
+    }
+
+    /**
+     * A plain port's welcome as the query takes it (PROTOCOL.md 4o): its show says only busy or none to a phone not
+     * paired with the TV, or paired but heard only there, so no title, sender or buttons are taken from it, whatever
+     * the receiver said. Its levels stay. Null stays null.
+     */
+    static JSONObject plainShow(JSONObject w) throws JSONException {
+        if (w == null || !w.has("show")) return w;
+        Object s = w.opt("show");
+        String kind = s instanceof JSONObject ? ((JSONObject) s).optString("kind", "none") : "none";
+        return w.put("show", new JSONObject().put("kind", "none".equals(kind) ? "none" : "busy"));
     }
 
     /** The receiver's TLS port from its welcome to a probe (PROTOCOL.md 1b): 0 for an older one, or none answering. */
