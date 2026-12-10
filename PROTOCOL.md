@@ -727,20 +727,22 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   is nothing to convert it to.
 - **Subtitles of a converted film.** A file sent as it is keeps its subtitle tracks for the TV's player. A converted
   one offers each text track (SubRip, ASS/SSA, MP4's timed text, WebVTT) as an HLS subtitle rendition in its master
-  playlist, `master.m3u8`, which a Luch receiver is then sent too (its `src`): `#EXT-X-MEDIA:TYPE=SUBTITLES,
+  playlist, `master.m3u8`. A Luch receiver is then sent `subs.m3u8` (its `src`): the same renditions, its one variant
+  the media playlist with the sound the sender chose, as without subtitles. Each is `#EXT-X-MEDIA:TYPE=SUBTITLES,
   GROUP-ID="s"` with `NAME` its title, else its language, else `Subtitles N` (N its place among the file's subtitle
-  tracks, from 1; a name repeated gets its place, as for sound), `LANGUAGE` as the file tags it, `DEFAULT=YES` for the
-  track shown first, `AUTOSELECT=YES`, `FORCED=YES` for one the file marks forced, and `URI` `s<k>/index.m3u8` (k its
-  place among the subtitle tracks, from 0); the variant names the group (`SUBTITLES="s"`). That playlist is a VOD
-  playlist of one WebVTT piece of the whole film, `0.vtt` (`text/vtt`), whose `X-TIMESTAMP-MAP` maps its cue times
-  (from the film's start) onto the fMP4 pieces' times, so they line up after any seek. The cues are the track's text
-  as it is: ASS's first eight fields and its `{\...}` override tags dropped (`\N` a new line), MP4's timed text
-  without its 2-byte length, SubRip's `<i>`, `<b>` and `<u>` kept and other tags dropped. The track shown first is
-  the first the file marks forced, else the first it marks default, else none. A picture track (PGS, DVD's VobSub,
-  DVB), which no HLS player reads, is burnt into the picture when it is that track, and only then: the picture is
-  then re-encoded even where it could have been copied, and the plan says so (`why`). Its bitmaps are scaled with the
-  picture and blended into it in the encoder's colours (an HDR picture kept in 10 bits gets them at SDR's reference
-  white, 203 nits). Other picture tracks are left out.
+  tracks, from 1; a name repeated gets its place among the renditions, as for sound), `LANGUAGE` as the file tags it,
+  `DEFAULT=YES` for the track shown first, `AUTOSELECT=YES`, `FORCED=YES` for one the file marks forced, and `URI`
+  `s<k>/index.m3u8` (k its place among the subtitle tracks, from 0); the variant names the group (`SUBTITLES="s"`).
+  That playlist is a VOD playlist of one WebVTT piece of the whole film, `0.vtt` (`text/vtt`), whose `X-TIMESTAMP-MAP`
+  maps its cue times (from the film's start) onto the fMP4 pieces' times, so they line up after any seek. The cues are
+  the track's text as it is, in UTF-8: ASS's first eight fields and its `{\...}` override tags dropped (`\N` a new
+  line), MP4's timed text without its 2-byte length, SubRip's `<i>`, `<b>` and `<u>` kept, its `<s>`, `<font>` and
+  `{\...}` dropped, and any other `<` left as text. The sender reads every offered track in one pass over the file,
+  begun with the conversion. The track shown first is the first the file marks forced, else the first it marks
+  default, else none. A picture track (PGS, DVD's VobSub, DVB), which no HLS player reads, is burnt into the picture
+  when it is that track, and only then: the picture is then re-encoded even where it could have been copied, and the
+  plan says so (`why`). Its bitmaps are scaled with the picture and blended into it in the encoder's colours (an HDR
+  picture kept in 10 bits gets them at SDR's reference white, 203 nits). Other picture tracks are left out.
 - **Cast, AirPlay and DLNA TVs.** A sender plans a local file for them the same way, as if their welcome said what
   follows; they send no `cannot_decode`. A DLNA TV that refuses a converted playlist (a SOAP error for
   `SetAVTransportURI` or `Play`) is sent the file as it is, once. Only what such a TV surely does not play is
