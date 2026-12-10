@@ -94,7 +94,10 @@ final class SharePlan {
     /** Shared files left out (a video among photos, a second video). */
     final int skipped;
     final String youtubeId;
+    /** A YouTube link's start, or a video's (a moved show's place, PROTOCOL.md 4p), in seconds. */
     final double start;
+    /** A video's speed (a moved show's, 4p); 1 otherwise. */
+    final double rate;
     /** The photo up first (the gallery's tapped one); a video sent paused (the gallery paged onto it). */
     final int index;
     final boolean paused;
@@ -105,6 +108,11 @@ final class SharePlan {
 
     private SharePlan(Kind kind, List<Thing> things, Problem problem, int skipped, String youtubeId, double start,
             int index, boolean paused) {
+        this(kind, things, problem, skipped, youtubeId, start, index, paused, 1);
+    }
+
+    private SharePlan(Kind kind, List<Thing> things, Problem problem, int skipped, String youtubeId, double start,
+            int index, boolean paused, double rate) {
         this.kind = kind;
         this.things = Collections.unmodifiableList(things);
         this.problem = problem;
@@ -113,6 +121,17 @@ final class SharePlan {
         this.start = start;
         this.index = index;
         this.paused = paused;
+        this.rate = rate;
+    }
+
+    /**
+     * The same video at {@code start} s (NaN: a live stream, from where it is), {@code rate} and {@code paused}: a
+     * show moved from another TV (PROTOCOL.md 4p). Other kinds stay as they are.
+     */
+    SharePlan moved(double start, double rate, boolean paused) {
+        if (kind != Kind.MEDIA) return this;
+        return new SharePlan(kind, new ArrayList<>(things), problem, skipped, youtubeId,
+                Double.isNaN(start) ? 0 : Math.max(0, start), index, paused, rate > 0 ? rate : 1);
     }
 
     /**
@@ -264,6 +283,8 @@ final class SharePlan {
                 JSONObject m = new JSONObject().put("t", "media").put("via", direct ? "direct" : "sender")
                         .put("src", new JSONArray().put(src)).put("title", title(t.name));
                 if (paused) m.put("paused", true);
+                if (start > 0) m.put("start", start);
+                if (rate != 1) m.put("rate", rate);
                 return m;
             }
             default:

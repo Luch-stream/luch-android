@@ -318,6 +318,9 @@ final class OtherLink implements TvLink {
             try {
                 player.show(new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
                         msg.optBoolean("paused")));
+                // a show moved here from another TV goes on where it was (PROTOCOL.md 4p): the TV seeks once loaded
+                double start = msg.optDouble("start", 0);
+                if (start > 0 && !Double.isNaN(start)) player.command("seek", start);
                 if (msg.optBoolean("paused")) player.command("pause", 0);
             } finally {
                 shows++;

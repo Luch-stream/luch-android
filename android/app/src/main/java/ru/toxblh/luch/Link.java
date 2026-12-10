@@ -85,10 +85,13 @@ final class Link implements TvLink {
     /** The receiver answered a request with an error. */
     static final class Failure extends IOException {
         final String code;
+        /** The receiver's own words, null when it said none. */
+        final String detail;
 
         Failure(String code, String detail) {
             super(detail == null || detail.isEmpty() ? code : code + ": " + detail);
             this.code = code;
+            this.detail = detail == null || detail.isEmpty() ? null : detail;
         }
     }
 
