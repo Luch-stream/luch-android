@@ -446,9 +446,12 @@ public class StatusActivity extends Activity {
      */
     private void restoreFocus(int[] focusAt) {
         Button ask = pairFocus;
+        // At once, in the same pass as the screen made anew: a press of the remote in between would find nothing
+        // focused (FocusWalkTest). A ScrollView brings it into view once it is laid out.
+        View again = ask != null ? ask : viewAt(focusAt);
+        if (again != null && again.isFocusable() && again.isShown()) again.requestFocus();
+        if (tvMode && getCurrentFocus() == null && nav != null) nav.getChildAt(tab).requestFocus();
         root.post(() -> {
-            View again = ask != null ? ask : viewAt(focusAt);
-            if (again != null && again.isFocusable() && again.isShown()) again.requestFocus();
             // The request's card is the first thing on the screen: all of it in view, its name and code too.
             if (ask != null && root.getParent() != null && root.getParent().getParent() instanceof ScrollView) {
                 ((ScrollView) root.getParent().getParent()).scrollTo(0, 0);
