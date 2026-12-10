@@ -2090,7 +2090,12 @@ final class MirrorSession {
     }
     private static final int OFFER_ID = 2;
     private static final String OFFER_CHANNEL = "mirror_offer";
-    private boolean offered;
+    private volatile boolean offered;
+
+    /** A sender's offer is up as a notification, waiting for the person's tap. */
+    boolean asking() {
+        return offered && !ended;
+    }
 
     int videoWidth() { return width; }
     int videoHeight() { return height; }
@@ -2118,7 +2123,7 @@ final class MirrorSession {
         PendingIntent open = PendingIntent.getActivity(context, 0,
                 screenIntent(),
                 PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
-        nm.notify(OFFER_ID, b.setSmallIcon(R.drawable.ic_luch)
+        nm.notify(OFFER_ID, b.setSmallIcon(R.drawable.ic_tray_attention)   // a sender asks: the person answers
                 .setContentTitle(context.getString(audioOnly ? R.string.offer_title_audio : R.string.offer_title, who))
                 .setContentText(context.getString(R.string.offer_text))
                 .setCategory(Notification.CATEGORY_CALL)
@@ -2129,6 +2134,7 @@ final class MirrorSession {
     private void cancelOffer() {
         if (!offered) return;
         offered = false;
+        Luch.notifyListeners();
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(OFFER_ID);
     }
@@ -2152,7 +2158,10 @@ final class MirrorSession {
                             showScreen(false);   // the plate went up with the first start only
                             break;
                         case OFFER:
-                            if (!offered) offered = postOffer();
+                            if (!offered) {
+                                offered = postOffer();
+                                if (offered) Luch.notifyListeners();   // the receiver's mark asks too
+                            }
                             plan.offered(offered);
                             break;
                         case TOAST:

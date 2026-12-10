@@ -578,4 +578,124 @@ public class OtherLinkTest {
         }
         return out;
     }
+
+    // ---- a show the TV took half (PROTOCOL.md 4p): stopped, as it is ours; one it refused outright is not ----
+
+    /** A player whose show and pause do as told; what it was asked, in order. */
+    private static final class Half implements OtherLink.Player {
+        final List<String> did = new ArrayList<>();
+        boolean showFails, pauseFails, mayHaveTaken;
+
+        @Override
+        public JSONObject connect() {
+            return null;
+        }
+
+        @Override
+        public void show(OtherLink.Item item) throws IOException {
+            did.add("show");
+            if (showFails) throw new IOException("no answer");
+        }
+
+        @Override
+        public void command(String what, double pos) throws IOException {
+            did.add(what);
+            if (pauseFails && "pause".equals(what)) throw new IOException("pause refused");
+        }
+
+        @Override
+        public OtherLink.Seen poll(long ms) {
+            return new OtherLink.Seen();
+        }
+
+        @Override
+        public void stop() {
+            did.add("stop");
+        }
+
+        @Override
+        public boolean mayHaveTaken() {
+            return mayHaveTaken;
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    private static void refused(OtherLink l, JSONObject m) throws Exception {
+        try {
+            l.request(m, "media_ready", null);
+            fail("the TV did not play it: a refusal");
+        } catch (IOException expected) {
+            // as asked
+        }
+    }
+
+    @Test
+    public void aVideoTakenWhosePauseFailsIsStopped() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer()) {
+            Half p = new Half();
+            p.pauseFails = true;
+            OtherLink l = new OtherLink(Dlna.describe(tv.location(), 3000), p);
+            refused(l, media("http://127.0.0.1:1/film", "video/mp4").put("paused", true));
+            assertEquals(Arrays.asList("show", "pause", "stop"), p.did);
+            l.close();
+        }
+    }
+
+    @Test
+    public void aVideoTheTvMayBeLoadingIsStoppedOneItRefusedIsNot() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer()) {
+            Half loading = new Half();
+            loading.showFails = true;
+            loading.mayHaveTaken = true;
+            OtherLink l = new OtherLink(Dlna.describe(tv.location(), 3000), loading);
+            refused(l, media("http://127.0.0.1:1/film", "video/mp4"));
+            assertEquals(Arrays.asList("show", "stop"), loading.did);
+            l.close();
+            Half no = new Half();
+            no.showFails = true;
+            OtherLink l2 = new OtherLink(Dlna.describe(tv.location(), 3000), no);
+            refused(l2, media("http://127.0.0.1:1/film", "video/mp4"));
+            assertEquals(Arrays.asList("show"), no.did);
+            l2.close();
+        }
+    }
+
+    @Test
+    public void aDlnaTvThatTookTheLinkButWillNotPlayItIsStopped() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer()) {
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            tv.failPlay = true;
+            refused(l, media("http://127.0.0.1:1/film", "video/mp4"));
+            List<String> log = new ArrayList<>(tv.log);
+            assertEquals(log.toString(), Arrays.asList("SetAVTransportURI", "Play refused", "Stop"), log);
+            l.close();
+        }
+    }
+
+    @Test
+    public void aCastLoadNotAnsweredInTimeIsStoppedOneRefusedIsNot() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast()) {
+            CastV2.Player p = new CastV2.Player(tv.tv());
+            p.loadMs = 500;
+            OtherLink l = new OtherLink(tv.tv(), p);
+            l.hello(new JSONObject(), "x", null, null);
+            tv.silentLoads = true;
+            refused(l, media("http://127.0.0.1:1/film", "video/mp4"));
+            assertTrue("the half-loaded app stopped: " + tv.log, tv.saw("STOP", 2000));
+            l.close();
+        }
+        try (FakeTvs.Cast tv = new FakeTvs.Cast()) {
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            tv.failLoads = true;
+            refused(l, media("http://127.0.0.1:1/film", "video/mp4"));
+            Thread.sleep(300);
+            assertFalse("a LOAD refused outright is not stopped: " + tv.log, tv.log.contains("STOP"));
+            l.close();
+        }
+    }
 }

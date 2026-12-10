@@ -14,9 +14,10 @@ import java.util.List;
  * One move of this phone's show to another TV as it happens (PROTOCOL.md 4p): {@link Handover}'s order run against
  * what the new TV says. The new TV first; once it plays (or holds the video paused; a mirror: its first picture) the
  * old one is stopped and the person reads "Moved to"; a refusal, a lost connection or 30 s from when the new TV took
- * the request without playing stops the new one and leaves the old one as it was. The tracks follow once, on the new
- * TV's first {@code media_state} that lists some. Plain Java: CastService runs a video's move with {@link #media},
- * Sender a mirror's with the events.
+ * the request without playing stops the new one and leaves the old one as it was. A request the new TV refused outright
+ * (never took) says the words without telling it to stop: the stop would end whatever it shows for someone else. The
+ * tracks follow once, on the new TV's first {@code media_state} that lists some. Plain Java: CastService runs a
+ * video's move with {@link #media}, Sender a mirror's with the events.
  */
 final class ShowMove {
     /** What the move does to the shows and says to the person; each from the thread that told the move. */
@@ -65,10 +66,13 @@ final class ShowMove {
             if (Handover.STOP_OLD.equals(d)) {
                 actions.stopOld();
             } else if (Handover.STOP_NEW.equals(d)) {
+                boolean took;
                 synchronized (this) {
                     failed = true;
+                    took = readyAt >= 0;
                 }
-                actions.stopNew();
+                // a TV that never took the request is not ours to stop (4p)
+                if (took) actions.stopNew();
             } else if (d.startsWith(Handover.SAY)) {
                 actions.say(d.substring(Handover.SAY.length()));
             }
@@ -78,6 +82,33 @@ final class ShowMove {
     /** The new TV took the request ({@code media_ready}, the welcome after {@code start}): its 30 s begin. */
     synchronized void ready() {
         if (readyAt < 0) readyAt = clock();
+    }
+
+    /** Whether the new TV took the request ({@link #ready}): only then is it told to stop when the move fails. */
+    synchronized boolean requestTaken() {
+        return readyAt >= 0;
+    }
+
+    /**
+     * A mirror's start the new TV accepted: the request is taken (from now on the TV is told to stop if the move
+     * fails), then {@code handOver} runs (the old session's end, its capture handed here) and its result returned.
+     */
+    <T> T accepted(java.util.concurrent.Callable<T> handOver) throws Exception {
+        ready();
+        return handOver.call();
+    }
+
+    /**
+     * Whether a session's goodbye tells its TV {@code stop}: always for a show started there, for one moved there only
+     * once the TV took the request (a start it refused outright leaves what it shows for someone else).
+     */
+    static boolean stopOnEnd(ShowMove move) {
+        return move == null || move.requestTaken();
+    }
+
+    /** Whether the person's Stop tells this session's TV {@code stop}: it shows the show, or took the move's request. */
+    static boolean stopOnStop(boolean showing, ShowMove move) {
+        return showing || move != null && move.requestTaken();
     }
 
     /** What is left of the new TV's time, ms; {@link Long#MAX_VALUE} before it took the request. */
@@ -152,7 +183,7 @@ final class ShowMove {
     /**
      * A video's move over {@code link}, a TV that said its welcome: sends {@code media} (its start, rate and paused
      * those of {@code plan}) and waits for it to play. The new TV's last {@code media_state} once it has the show; null
-     * when the move failed (the new TV told to stop, the words said). Whatever else the TV said goes to {@code heard}.
+     * when the move failed (the words said; the new TV told to stop once it had taken the request). Whatever else the TV said goes to {@code heard}.
      * The phone converts nothing (4b): a {@code cannot_decode} is a refusal like any other. Tracks the new TV lists
      * only after it plays are asked by the show's own reading of its states ({@link #state}, once).
      */

@@ -75,7 +75,7 @@ public class PairCode extends Activity {
         }
         PendingIntent tap = PendingIntent.getActivity(context, 7, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        nm.notify(NOTIFICATION, b.setSmallIcon(R.drawable.ic_luch)
+        nm.notify(NOTIFICATION, b.setSmallIcon(R.drawable.ic_tray_attention)
                 .setContentTitle(context.getString(R.string.pair_code_title, tvName))
                 .setContentText(context.getString(R.string.pair_code_text)).setContentIntent(tap).setAutoCancel(true)
                 .build());

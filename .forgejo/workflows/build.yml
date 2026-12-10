@@ -25,7 +25,7 @@ jobs:
       - name: Tools
         run: |
           apt-get update -qq
-          apt-get install -y -qq java-17-openjdk-devel unzip curl git jq
+          apt-get install -y -qq java-17-openjdk-devel unzip curl git jq python3
           mkdir -p "$ANDROID_HOME/cmdline-tools"
           curl -fsSL -o /tmp/sdk.zip "https://dl.google.com/android/repository/$SDK_TOOLS"
           unzip -q /tmp/sdk.zip -d "$ANDROID_HOME/cmdline-tools"
@@ -35,6 +35,16 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "cmake;3.22.1" >/dev/null
 
       - uses: actions/checkout@v4
+
+      # The symbolic icons in res/drawable are luch-linux's (assets/transports): unchanged, and the ones of the commit
+      # icons.copies names (check-icons.py; README of that folder).
+      - name: Icons are luch-linux's
+        run: |
+          python3 check-icons.py
+          rev=$(sed -n 's/^source luch-linux //p' icons.copies)
+          git init -q /tmp/luch-linux && git -C /tmp/luch-linux fetch -q --depth 1 https://github.com/Luch-stream/luch-linux.git "$rev"
+          git -C /tmp/luch-linux checkout -q FETCH_HEAD
+          python3 check-icons.py --against /tmp/luch-linux/assets/transports
 
       - name: Release keystore (only when the secret is set)
         env:

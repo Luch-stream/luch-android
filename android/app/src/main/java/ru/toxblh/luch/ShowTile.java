@@ -21,6 +21,8 @@ import android.service.quicksettings.TileService;
 @TargetApi(24)
 public class ShowTile extends TileService {
     private final Luch.Listener listener = () -> new Handler(Looper.getMainLooper()).post(this::refresh);
+    /** A file's show on a TV (CastService) changes the tile's mark too; its watchers are called on the main thread. */
+    private final CastService.Watcher shows = this::refresh;
 
     /** Between onStartListening and onStopListening: a refresh queued before the stop is dropped after it. */
     private boolean listening;
@@ -29,6 +31,7 @@ public class ShowTile extends TileService {
     public void onStartListening() {
         listening = true;
         Luch.addListener(listener);
+        CastService.watch(shows);
         refresh();
     }
 
@@ -36,6 +39,7 @@ public class ShowTile extends TileService {
     public void onStopListening() {
         listening = false;
         Luch.removeListener(listener);
+        CastService.unwatch(shows);
     }
 
     /** The TV this screen is shown on now, null when none: what the look says and what a tap stops. */
@@ -92,7 +96,9 @@ public class ShowTile extends TileService {
         Tile tile = getQsTile();
         if (tile == null || !listening) return;
         ShowTileLook look = ShowTileLook.of(showingOn(), receiving());
-        tile.setIcon(Icon.createWithResource(this, R.drawable.ic_luch));
+        CastService.Now n = CastService.now();
+        tile.setIcon(Icon.createWithResource(this, Icons.drawable(Icons.senderTray(showingOn() != null, n != null,
+                n != null && n.showing, n != null && n.paused, receiving()))));
         tile.setState(look.state == ShowTileLook.ACTIVE ? Tile.STATE_ACTIVE
                 : look.state == ShowTileLook.UNAVAILABLE ? Tile.STATE_UNAVAILABLE : Tile.STATE_INACTIVE);
         String sub = look.tv != null ? look.tv : getString(look.subtitle);

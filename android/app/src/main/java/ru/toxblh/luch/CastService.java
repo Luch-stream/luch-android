@@ -1422,7 +1422,8 @@ public class CastService extends Service {
             } else {
                 b = new Notification.Builder(service);
             }
-            b.setSmallIcon(R.drawable.ic_luch).setOngoing(true).setOnlyAlertOnce(true)
+            // The tray's mark by the show's state (luch-parity spec/icons.json): starting, paused, showing.
+            b.setSmallIcon(Icons.drawable(Icons.tray(false, !showing, paused, showing, false))).setOngoing(true).setOnlyAlertOnce(true)
                     .setContentTitle(service.getString(R.string.cast_notification, to.name))
                     .setVisibility(Notification.VISIBILITY_PRIVATE)   // its public version on the lock screen
                     .setCategory(Notification.CATEGORY_TRANSPORT);
@@ -1525,8 +1526,9 @@ public class CastService extends Service {
             if (next != null) next.stop();
             new Thread(() -> {
                 TvLink l = link;
-                // a show being moved here is on the TV before it is showing here: it is told too
-                if (l != null && (showing || m != null)) {
+                // a show being moved here is on the TV before it is showing here: it is told too, once the TV took
+                // the request (one it refused outright, or has not answered, may show something of someone else)
+                if (l != null && ShowMove.stopOnStop(showing, m)) {
                     try {
                         l.send(new JSONObject().put("t", "stop"));
                     } catch (IOException | JSONException ignored) {
