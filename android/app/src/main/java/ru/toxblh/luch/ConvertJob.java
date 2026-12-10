@@ -13,8 +13,10 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.SystemClock;
 
+import androidx.annotation.OptIn;
 import androidx.media3.common.Effect;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.effect.FrameDropEffect;
 import androidx.media3.effect.Presentation;
 import androidx.media3.exoplayer.MediaExtractorCompat;
@@ -54,6 +56,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * a thread of their own, the one asked for first and a few ahead, as luchd's conv.rs does; {@link #serve} answers the
  * share server's requests for the playlists and pieces.
  */
+// Media3's extractor and Transformer are marked unstable; this class is their only user and moves with them.
+@OptIn(markerClass = UnstableApi.class)
 final class ConvertJob implements Closeable {
     private static final String TAG = "LuchConvert";
     /** Pieces made ahead of the one asked for last. */
