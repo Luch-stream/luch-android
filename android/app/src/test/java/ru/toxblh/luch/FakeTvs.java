@@ -153,6 +153,11 @@ final class FakeTvs {
         volatile long playingSince = -1;
         /** LOADs answered LOAD_FAILED (a kind of file the device cannot play). */
         volatile boolean failLoads;
+        /** The media's tracks as a Chromecast lists them (trackId, type, language, name); null: none listed. */
+        volatile JSONArray tracks;
+        /** The tracks on (activeTrackIds), and the speed (playbackRate). */
+        volatile JSONArray active = new JSONArray();
+        volatile double rate = 1;
         /** The sender's connection to the app, for news the TV sends of itself (played out, stopped on the TV). */
         private volatile OutputStream app;
         private volatile String appPeer = "";
@@ -199,8 +204,10 @@ final class FakeTvs {
         private JSONObject mediaStatus(int requestId, int sessionId, String state, String idle) throws Exception {
             long since = playingSince;
             double pos = posFrom + (since >= 0 ? (System.currentTimeMillis() - since) / 1000.0 : 0);
+            JSONObject media = new JSONObject().put("duration", 600.0);
+            if (tracks != null) media.put("tracks", tracks);
             JSONObject st = new JSONObject().put("mediaSessionId", sessionId).put("playerState", state).put("currentTime", pos)
-                    .put("media", new JSONObject().put("duration", 600.0));
+                    .put("media", media).put("playbackRate", rate).put("activeTrackIds", active);
             if (idle != null) st.put("idleReason", idle);
             return new JSONObject().put("type", "MEDIA_STATUS").put("requestId", requestId).put("status", new JSONArray().put(st));
         }
@@ -266,6 +273,16 @@ final class FakeTvs {
                         posFrom = posNow();
                         playingSince = System.currentTimeMillis();
                         answer = mediaStatus(id, "PLAYING", null);
+                        break;
+                    case "SET_PLAYBACK_RATE":
+                        rate = b.optDouble("playbackRate", 1);
+                        log.add("RATE " + rate);
+                        answer = mediaStatus(id, playingSince >= 0 ? "PLAYING" : "PAUSED", null);
+                        break;
+                    case "EDIT_TRACKS_INFO":
+                        active = b.optJSONArray("activeTrackIds") == null ? new JSONArray() : b.getJSONArray("activeTrackIds");
+                        log.add("TRACKS " + active);
+                        answer = mediaStatus(id, playingSince >= 0 ? "PLAYING" : "PAUSED", null);
                         break;
                     case "SEEK":
                         log.add("SEEK " + Math.round(b.optDouble("currentTime")));

@@ -49,6 +49,19 @@ final class OtherLink implements TvLink {
             throw new IOException("no volume control on this TV");
         }
 
+        /** Plays at {@code rate}; a way that takes no speed (DLNA, AirPlay here) throws. */
+        default void rate(double rate) throws IOException {
+            throw new IOException("no speed on this way");
+        }
+
+        /**
+         * Turns on the {@code kind} ("audio", "sub") track {@code id} of those it listed (Seen.tracks), the others of
+         * that kind off; {@code id} null: subtitles off. A way that lists no tracks throws.
+         */
+        default void track(String kind, String id) throws IOException {
+            throw new IOException("no tracks on this way");
+        }
+
         void close();
     }
 
@@ -77,6 +90,9 @@ final class OtherLink implements TvLink {
         double pos = -1, dur;
         Double level;
         Boolean muted;
+        /** The speed (1 when the TV does not say), and its tracks and the ones on in Luch's form; null: none told. */
+        double rate = 1;
+        JSONObject tracks, sel;
     }
 
     /** How often a show's state is asked of a TV that is polled. */
@@ -105,6 +121,10 @@ final class OtherLink implements TvLink {
     private boolean lastAssumed;
     /** Where a video moved here from another TV goes on (PROTOCOL.md 4p), s; sought once the TV says it plays. */
     private volatile double pendingStart;
+    /** The speed it goes on at (4p), set once the TV says it plays; 1: none to set. */
+    private volatile double pendingRate = 1;
+    /** The tracks and the ones on as last told: a change is told at once. */
+    private String lastTracks = "";
     /**
      * Counts shows sent to the TV: odd while one is on its way. A poll that overlapped a show may describe the thing
      * before it (the old link, its STOPPED during the switch): its state is not news and is dropped.
@@ -318,6 +338,8 @@ final class OtherLink implements TvLink {
                 lastState = "";
                 double start = msg.optDouble("start", 0);
                 pendingStart = start > 0 && !Double.isNaN(start) ? start : 0;
+                double rate = msg.optDouble("rate", 1);
+                pendingRate = rate > 0 && !Double.isNaN(rate) ? rate : 1;
                 lastPos = -2;
             }
             shows++;
@@ -377,8 +399,22 @@ final class OtherLink implements TvLink {
                 if (at >= 0) player.command("seek", Math.max(0, at + m.optDouble("by", 0)));
                 break;
             }
+            case "rate":
+                try {
+                    player.rate(m.optDouble("rate", 1));
+                } catch (IOException noSpeed) {
+                    // DLNA and AirPlay here: their own speed
+                }
+                break;
+            case "audio":
+            case "sub":
+                try {
+                    player.track(m.optString("do"), m.isNull("id") ? null : m.optString("id"));
+                } catch (IOException noTracks) {
+                    // DLNA and AirPlay keep their own tracks (4p)
+                }
+                break;
             default:
-                // rates, tracks: none of these ways takes them from here
                 break;
         }
     }
@@ -438,7 +474,7 @@ final class OtherLink implements TvLink {
                 }
                 if (!media) continue;   // a picture's play state says nothing (many TVs stop once it is shown)
                 tellState(s, false);
-                if ("playing".equals(s.state) || "paused".equals(s.state)) seekToStart();
+                if ("playing".equals(s.state) || "paused".equals(s.state)) goOnWhereItWas();
                 if ("ended".equals(s.state)) {
                     end("ended");
                     return;
@@ -454,7 +490,16 @@ final class OtherLink implements TvLink {
      * refused, DLNA's 701), asked again for a few seconds while it answers 701. A seek that fails leaves it playing
      * from the start: the move is not undone for it.
      */
-    private void seekToStart() {
+    private void goOnWhereItWas() {
+        double r = pendingRate;
+        pendingRate = 1;
+        if (r != 1) {
+            try {
+                player.rate(r);
+            } catch (IOException noSpeed) {
+                // DLNA and AirPlay play at 1 (Handover asks them 1); a Cast device that refuses plays at 1 too
+            }
+        }
         double at = pendingStart;
         if (at <= 0) return;
         pendingStart = 0;
@@ -488,13 +533,19 @@ final class OtherLink implements TvLink {
         long now = now();
         double expected = position();
         boolean jump = s.pos >= 0 && expected >= 0 && Math.abs(s.pos - expected) > 2.5;
-        if (!force && !lastAssumed && state.equals(lastState) && !jump && now - lastToldAt < 5000) return;
+        String tracks = s.tracks == null ? "" : s.tracks + " " + s.sel;
+        if (!force && !lastAssumed && state.equals(lastState) && !jump && now - lastToldAt < 5000
+                && tracks.equals(lastTracks)) {
+            return;
+        }
+        lastTracks = tracks;
         lastAssumed = false;
         lastState = state;
         lastPos = s.pos;
         lastPosAt = now;
         lastToldAt = now;
-        JSONObject m = new JSONObject().put("t", "media_state").put("state", state).put("rate", 1);
+        JSONObject m = new JSONObject().put("t", "media_state").put("state", state).put("rate", s.rate);
+        if (s.tracks != null) m.put("tracks", s.tracks).put("sel", s.sel);
         if (s.pos >= 0) m.put("pos", s.pos);
         if (s.dur > 0) m.put("dur", s.dur);
         if (assumed) m.put("assumed", true);

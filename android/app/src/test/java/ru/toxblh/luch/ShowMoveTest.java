@@ -328,4 +328,64 @@ public class ShowMoveTest {
             l.close();
         }
     }
+
+    /**
+     * Cast keeps the speed and the tracks (4p): the speed goes with the media and is set once it plays
+     * (SET_PLAYBACK_RATE), the tracks are matched by language and label among those the Chromecast lists and turned on
+     * (EDIT_TRACKS_INFO), read by the show as CastService reads its states.
+     */
+    @Test
+    public void toCastTheSpeedAndTheTracksFollow() throws Exception {
+        try (FakeTvs.Cast tv = new FakeTvs.Cast(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            tv.tracks = new JSONArray("[{\"trackId\":1,\"type\":\"AUDIO\",\"language\":\"en\"},"
+                    + "{\"trackId\":2,\"type\":\"AUDIO\",\"language\":\"de\",\"name\":\"Deutsch\"},"
+                    + "{\"trackId\":3,\"type\":\"TEXT\",\"language\":\"fr\"},"
+                    + "{\"trackId\":4,\"type\":\"TEXT\",\"language\":\"en-GB\",\"name\":\"English\"},"
+                    + "{\"trackId\":5,\"type\":\"VIDEO\"}]");
+            tv.active = new JSONArray("[1,5]");
+            byte[] d = "not really a film".getBytes(StandardCharsets.UTF_8);
+            String url = srv.share(new ShareServer.Source() {
+                @Override
+                public long length() {
+                    return d.length;
+                }
+
+                @Override
+                public InputStream open(long from) {
+                    return new ByteArrayInputStream(d, (int) from, d.length - (int) from);
+                }
+            }, "video/mp4", "Film.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            Did did = new Did();
+            ShowMove move = new ShowMove("Living room", "Kitchen", did);
+            Handover.Plan plan = Handover.plan(oldState(), "cast", 0);
+            assertEquals(2, plan.rate, 0.0001);
+            JSONObject media = new JSONObject().put("t", "media").put("via", "sender").put("title", "Film")
+                    .put("start", plan.start).put("rate", plan.rate)
+                    .put("src", new JSONArray().put(new JSONObject().put("url", url).put("mime", "video/mp4")));
+            JSONObject last = move.media(l, media, plan, null, null);
+            assertTrue(move.taken());
+            // the show reads on, as CastService's listen does: the tracks on the first state that lists one
+            List<JSONObject> states = new ArrayList<>();
+            states.add(last);
+            long until = System.currentTimeMillis() + 5000;
+            while (System.currentTimeMillis() < until && !tv.log.toString().contains("TRACKS")) {
+                for (JSONObject c : move.state(states.remove(states.size() - 1), plan)) l.send(c);
+                JSONObject m;
+                do {
+                    try {
+                        m = l.next(300);
+                    } catch (java.net.SocketTimeoutException quiet) {
+                        m = null;
+                    }
+                } while (m != null && !"media_state".equals(m.optString("t")));
+                states.add(m == null ? new JSONObject().put("t", "media_state").put("state", "playing") : m);
+            }
+            assertTrue(tv.log.toString(), tv.saw("RATE 2.0", 2000));
+            assertTrue(tv.log.toString(), tv.saw("TRACKS [2,4,5]", 2000));
+            assertEquals(2, tv.rate, 0.0001);
+            l.close();
+        }
+    }
 }
