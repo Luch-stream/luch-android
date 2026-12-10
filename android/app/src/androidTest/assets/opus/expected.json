@@ -1,0 +1,5 @@
+{
+  "libopus": "libopus unknown-fixed",
+  "mono_5ms": {"channels": 1, "packets": 400, "frame": 240, "pre_skip": 120, "samples": 95880, "crc": 2873194479, "gain": -1536, "crc_gain": 849809128, "lost": 100, "samples_lost": 95640, "crc_lost": 1393946713},
+  "stereo_5ms": {"channels": 2, "packets": 400, "frame": 240, "pre_skip": 120, "samples": 191760, "crc": 4076280590, "gain": -1536, "crc_gain": 2114333759, "lost": 100, "samples_lost": 191280, "crc_lost": 2976804988}
+}
