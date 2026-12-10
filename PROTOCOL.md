@@ -586,6 +586,7 @@ sender   → {"t":"media","via":"direct"|"sender",
                     "fps":30}],
             "headers":{"Referer":"...","User-Agent":"...","Cookie":"..."},
             "title":"...","poster":"<url>","start":12.5,"rate":1.0,"paused":false,
+            "page":{"title":"<the tab's title>","icon":"<url of the tab's icon>"},
             "subs":[{"id":"s1","url":"...","mime":"text/vtt"|"application/x-subrip","lang":"en","label":"English"}]}
 receiver → {"t":"media_ready"}            or {"t":"error","code":"media_failed"|"busy"|"bad_link"|"screen_not_shown","for":"media","detail":"...",
                                               "why":"cannot_decode","format":{"codec":"video/x-vnd.on2.vp9","w":3840,"h":2160}}
@@ -646,9 +647,17 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   While it waits for data in the middle of playing, the state is `loading` again, so a sender's clock stops too. A
   live stream ignores `start` and `seek` (the position a page's player had in its own window of it), and its `pos`
   is how far it has played since it started on this receiver.
+- **The page.** A sender casting from a browser tab says which in `page`: the tab's `title` (by the text rule of
+  "Cleaning `nav`" below, at most 200 code points) and its `icon` (the favicon, an `http`/`https` link only, at most
+  2048 characters; with `via:"sender"` relayed like the media). The media's own `title` is then the video's name
+  when the page names it (its episode, its MediaSession title), else the tab's title. The receiver shows the icon and
+  the tab's title over the media's title (the title alone when they are the same); an icon it may not fetch (the
+  rules of "Who fetches") or cannot decode is left out. Both are optional; an older receiver ignores `page`.
 - **On the TV.** OK or Play/Pause toggles, left/right skip 10 s (held: the target moves on, 30 s steps after a while,
-  and the seek happens when the key is let go), up shows the controls, down opens the list of speeds, the menu key or a
-  long OK opens speed, sound track and subtitles, Back stops. The controls hide after 3 s.
+  and the seek happens when the key is let go), up shows the controls and hides them again, down opens the list of
+  speeds, the menu key or a long OK opens speed, sound track and subtitles, Back stops. The controls hide after 3 s.
+  When a video starts playing, and with up, a line under the controls says the subtitles (the one chosen or off,
+  when there are any), the quality playing and the speed: `Subtitles: English  ·  1080p  ·  Speed 1×`.
 - A new `media` replaces the one playing; with anything else on the screen, see "Who may take the screen" in
   section 4. Subtitles from
   `subs` are fetched under the same rules as the media; WebVTT, SubRip and ASS/SSA (text only) are understood.

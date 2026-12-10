@@ -161,6 +161,48 @@ public class ShowSessionTest {
         waitFor(() -> MediaCast.current == null, 3_000, "the show ended");
     }
 
+    /** Assistant's "play", "skip forward", "rewind" and "previous" (Google TV sends them as the session's commands). */
+    @Test
+    public void aVideosSessionPlaysSkipsBothWaysAndAsksForThePreviousEpisode() throws Exception {
+        sender.send(new JSONObject().put("t", "media").put("via", "sender").put("title", "Test clip").put("paused", true)
+                .put("start", 7)
+                .put("src", new JSONArray().put(new JSONObject().put("url", http.url("clip.mp4")).put("mime", "video/mp4")
+                        .put("w", 480).put("h", 270).put("codec", "avc1.4d401e")))
+                .put("nav", new JSONObject().put("season", 1).put("episode", 2)
+                        .put("prev", new JSONObject().put("season", 1).put("episode", 1))));
+        until(m -> "media_state".equals(m.optString("t")) && "paused".equals(m.optString("state")), 15_000, "paused");
+        MediaController c = controller("Test clip");
+        waitFor(state(c, PlaybackState.STATE_PAUSED), 5_000, "paused in the session");
+        long actions = c.getPlaybackState().getActions();
+        for (long a : new long[]{PlaybackState.ACTION_PLAY, PlaybackState.ACTION_PAUSE, PlaybackState.ACTION_STOP,
+                PlaybackState.ACTION_FAST_FORWARD, PlaybackState.ACTION_REWIND, PlaybackState.ACTION_SKIP_TO_PREVIOUS}) {
+            assertTrue("action " + a + " in " + actions, (actions & a) != 0);
+        }
+        assertEquals("no next episode", 0, actions & PlaybackState.ACTION_SKIP_TO_NEXT);
+
+        c.getTransportControls().play();
+        until(m -> "media_state".equals(m.optString("t")) && "playing".equals(m.optString("state")), 5_000,
+                "playing by the session's play");
+        c.getTransportControls().pause();
+        JSONObject at = until(m -> "media_state".equals(m.optString("t")) && "paused".equals(m.optString("state")),
+                5_000, "paused again");
+        double pos = at.getDouble("pos");
+        c.getTransportControls().rewind();
+        final double back = pos;
+        JSONObject rewound = until(m -> "media_state".equals(m.optString("t")) && m.optDouble("pos") < back - 4,
+                5_000, "rewound");
+        final double from = rewound.getDouble("pos");
+        c.getTransportControls().fastForward();
+        until(m -> "media_state".equals(m.optString("t")) && m.optDouble("pos") > from + 5, 5_000, "skipped forward");
+
+        c.getTransportControls().skipToPrevious();
+        JSONObject go = until(m -> "media_go".equals(m.optString("t")), 5_000, "media_go");
+        assertEquals("prev", go.getString("to"));
+        sender.send(new JSONObject().put("t", "error").put("code", "nav_failed").put("for", "media_go"));
+        c.getTransportControls().stop();
+        until(m -> "stop".equals(m.optString("t")), 5_000, "stop");
+    }
+
     @Test
     public void photosTurnByTheSession() throws Exception {
         JSONArray items = new JSONArray();
