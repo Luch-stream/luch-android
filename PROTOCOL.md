@@ -751,8 +751,11 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   as the pieces' are and its default and forced marks as the film's; the entry gives the format as `mime` (the
   track's, `application/pgs`...), `id` `p<k>`, `lang` as the file tags it, `label` as a rendition's `NAME`, and
   `default` (the track shown first) and `forced` (the file marks it forced). The receiver shows the forced one from
-  the start, as its player does a forced track of a file sent as it is; the rest are there to choose, off. Only
-  Cast, AirPlay and DLNA TVs, and receivers that list none, still get a forced one burnt in.
+  the start, as its player does a forced track of a file sent as it is; the rest are there to choose, off. The
+  sender answers such a file only once it has read the whole film (up to a minute's wait per request, then 503), so
+  the receiver starts the film without it, asks again on a 503 or a broken connection, and adds the track when it
+  comes; a track with nothing in it, or that could not be written, is no file (404) and is left out. Only Cast,
+  AirPlay and DLNA TVs, and receivers that list none, still get a forced one burnt in.
 - **Cast, AirPlay and DLNA TVs.** A sender plans a local file for them the same way, as if their welcome said what
   follows; they send no `cannot_decode`. A DLNA TV that refuses a converted playlist (a SOAP error for
   `SetAVTransportURI` or `Play`) is sent the file as it is, once. Only what such a TV surely does not play is
