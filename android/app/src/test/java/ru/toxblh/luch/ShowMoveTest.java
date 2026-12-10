@@ -216,6 +216,39 @@ public class ShowMoveTest {
     }
 
     @Test
+    public void aTvThatCannotDecodeItGetsItOnceMoreConverted() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        List<JSONObject> asked = Collections.synchronizedList(new ArrayList<>());
+        Link l = tv((in, out) -> {
+            asked.add(read(in));
+            send(out, new JSONObject().put("t", "error").put("code", "media_failed").put("for", "media")
+                    .put("detail", "this TV cannot decode VP9 2160p").put("why", "cannot_decode")
+                    .put("format", new JSONObject().put("codec", "video/x-vnd.on2.vp9").put("w", 3840).put("h", 2160)));
+            asked.add(read(in));
+            send(out, new JSONObject().put("t", "media_ready"));
+            send(out, new JSONObject().put("t", "media_state").put("state", "playing").put("pos", 30.5).put("rate", 1));
+            readAll(in, asked);
+        }, failed);
+        Did did = new Did();
+        ShowMove move = new ShowMove("Living room", "Bedroom TV", did);
+        List<String> codecs = new ArrayList<>();
+        JSONObject last = move.media(l, video(), Handover.plan(oldState(), "luch", 0), null, UI, (sent, codec, at) -> {
+            codecs.add(codec);
+            try {
+                return new JSONObject(sent.toString()).put("src", new JSONArray().put(new JSONObject()
+                        .put("url", "http://phone/index.m3u8").put("mime", Convert.HLS)));
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        assertEquals("playing", last.getString("state"));
+        assertTrue(move.taken());
+        assertEquals(Collections.singletonList("video/x-vnd.on2.vp9"), codecs);
+        assertEquals(Convert.HLS, asked.get(1).getJSONArray("src").getJSONObject(0).getString("mime"));
+        l.close();
+    }
+
+    @Test
     public void aRequestThatNeverReachedTheTvStopsNothing() throws Exception {
         AtomicReference<Throwable> failed = new AtomicReference<>();
         Link l = tv((in, out) -> read(in), failed);   // the TV goes before it answers

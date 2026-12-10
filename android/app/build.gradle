@@ -23,7 +23,7 @@ android {
         // The code follows the name (0.6 → 600, 1.2.3 → 10203), the same on every CI, so an APK from either
         // release feed can update over the other's. ALS's 0.5 was 51 (its run number): every later code is above it.
         // -PluchVersionCode / -PluchVersionName: only for trying an update on an emulator (docs/updates.md).
-        def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.6.2')
+        def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.7.0')
         def luchParts = (luchName.tokenize('.') + ['0', '0', '0']).take(3).collect { Integer.parseInt(it) }
         versionCode = Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?:
                 luchParts[0] * 10000 + luchParts[1] * 100 + luchParts[2]))
@@ -180,6 +180,10 @@ dependencies {
     implementation "androidx.media3:media3-exoplayer-dash:$media3"
     implementation "androidx.media3:media3-exoplayer-smoothstreaming:$media3"
     implementation "androidx.media3:media3-datasource:$media3"
+    // The phone's conversion of a file the TV cannot play (PROTOCOL.md 4b, ConvertJob): Transformer re-encodes a
+    // picture with the phone's own encoders (MediaCodec), its effects scale it and tone-map HDR into SDR.
+    implementation "androidx.media3:media3-transformer:$media3"
+    implementation "androidx.media3:media3-effect:$media3"
     // FFmpeg's audio decoders (DTS, TrueHD, AC-3/E-AC-3 on TVs without those licences, and the rest), a prebuilt
     // native library: not in the F-Droid build, which takes no prebuilt binaries and plays what the TV decodes.
     // Its libffmpegJNI is already aligned to 16 KB (tools/check_16kb.sh); a newer one needs a newer Media3.

@@ -270,6 +270,7 @@
     <string name="cast_youtube">Відтворюється в YouTube на «%s»</string>
     <string name="cast_busy">«%s» показує інше, і зупинити це не дозволили</string>
     <string name="cast_failed">Не вдалося показати: %s</string>
+    <string name="cast_not_converted">Телефон не зміг перекодувати відео для ТБ, надіслано як є: %s</string>
     <string name="cast_screen_not_shown">ТВ не відкрив плеєр. Відкрийте Luch на ТВ — показ відкриється сам (чекає хвилину). Щоб відкривалося без цього: на ТВ Luch → Налаштування → «%s».</string>
     <string name="cast_screen_never">Ніхто не відкрив Luch на «%s»: показ завершено</string>
     <string name="cast_replaced">«%s» показує інше: місце зайняв інший відправник</string>

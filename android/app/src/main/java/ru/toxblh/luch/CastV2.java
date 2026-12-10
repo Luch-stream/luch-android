@@ -374,6 +374,8 @@ final class CastV2 implements Closeable {
             JSONObject media = new JSONObject().put("contentId", item.url).put("contentUrl", item.url)
                     .put("contentType", mime).put("streamType", item.photo ? "NONE" : "BUFFERED")
                     .put("metadata", new JSONObject().put("metadataType", item.photo ? 4 : 0).put("title", item.title));
+            // a converted playlist's pieces are fMP4, which the Default Media Receiver reads only when told (4b)
+            if (item.playlist) media.put("hlsSegmentFormat", "fmp4").put("hlsVideoSegmentFormat", "fmp4");
             return new JSONObject().put("type", "LOAD").put("sessionId", session).put("media", media)
                     .put("autoplay", !item.paused).put("currentTime", 0);
         } catch (JSONException e) {

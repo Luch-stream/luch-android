@@ -268,6 +268,7 @@
     <string name="cast_youtube">Играет в YouTube на «%s»</string>
     <string name="cast_busy">«%s» показывает другое, и его не уступили</string>
     <string name="cast_failed">Не удалось показать: %s</string>
+    <string name="cast_not_converted">Телефон не смог перекодировать видео для ТВ, отправлено как есть: %s</string>
     <string name="cast_screen_not_shown">ТВ не открыл плеер. Откройте Луч на ТВ — показ откроется сам (ждёт минуту). Чтобы открывалось без этого: на ТВ Луч → Настройки → «%s».</string>
     <string name="cast_screen_never">Никто не открыл Луч на «%s»: показ закончен</string>
     <string name="cast_replaced">«%s» показывает другое: место занял другой отправитель</string>

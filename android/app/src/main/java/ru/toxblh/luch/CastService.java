@@ -20,6 +20,7 @@ import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -31,6 +32,7 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -433,6 +435,21 @@ public class CastService extends Service {
         return out;
     }
 
+    /** A conversion's playlists and pieces on the share server. */
+    private static ShareServer.Tree tree(ConvertJob j) {
+        return new ShareServer.Tree() {
+            @Override
+            public byte[] get(String path) throws IOException {
+                return j.serve(path);
+            }
+
+            @Override
+            public String type(String path) {
+                return path.endsWith(".m3u8") ? Convert.HLS : "video/mp4";
+            }
+        };
+    }
+
     /** A shared file, served from where the share left it: a seek opens it again from that byte. */
     private static ShareServer.Source file(Context c, Uri uri) {
         long length = -1;
@@ -616,6 +633,11 @@ public class CastService extends Service {
         /** A show moved here from {@code movedFrom}: the move, and what this TV is asked to start (4p). */
         private ShowMove move;
         private Handover.Plan movePlan;
+        /** The video converted here for this TV (4b), and whether it was sent again converted after a cannot_decode. */
+        private volatile ConvertJob conv;
+        private volatile boolean convertedRetry;
+        /** Counts the media sent: a conversion finished for one replaced since is dropped. */
+        private volatile int mediaGen;
         private Session movedFrom;
         private volatile boolean slideshow;
         private volatile PhotoView view = PhotoView.FIT, wantView;
@@ -888,7 +910,7 @@ public class CastService extends Service {
                     movePlan = movedFrom.planForMove(isOther ? other.way : "luch");
                     plan = plan.moved(movePlan.start, movePlan.rate, movePlan.paused);
                 }
-                shown = plan.message(links());
+                shown = converted(plan, uris, plan.message(links()), null, move != null);
                 index = plan.index;
                 turns.reset(index, SystemClock.uptimeMillis());   // the receiver says which photo is up once it shows it
                 paused = plan.paused;
@@ -903,7 +925,8 @@ public class CastService extends Service {
                 JSONObject ready;
                 if (move != null) {
                     // moved here: the new TV first, the old one stopped by the move once this one plays (4p)
-                    JSONObject st = move.media(link, shown, movePlan, this::heard, this);
+                    JSONObject st = move.media(link, shown, movePlan, this::heard, this,
+                            (sent, codec, at) -> convertedAfter(sent, codec, at, true));
                     if (st == null) {
                         movedAway();
                         end();
@@ -911,7 +934,14 @@ public class CastService extends Service {
                     }
                     ready = new JSONObject();
                 } else {
-                    ready = link.request(shown, plan.readyType(), this);
+                    try {
+                        ready = link.request(shown, plan.readyType(), this);
+                    } catch (Link.Failure f) {
+                        // a TV that cannot decode it gets it once more, converted (4b)
+                        JSONObject again = f.cannotDecode() == null ? null : convertedAfter(shown, f.cannotDecode(), -1, false);
+                        if (again == null) throw f;
+                        ready = link.request(again, plan.readyType(), this);
+                    }
                 }
                 count = plan.kind == SharePlan.Kind.PHOTOS ? plan.things.size() : ready.optInt("pages", 0);
                 status = null;
@@ -959,6 +989,130 @@ public class CastService extends Service {
                 }
                 fail(ended ? null : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
             }
+        }
+
+        /**
+         * {@code msg}, the media message of {@code p}, with its file converted where this TV cannot play it as it is
+         * (PROTOCOL.md 4b): the conversion's playlist in its src, {@code via:"sender"} (a Cast TV's master playlist; a
+         * DLNA TV's named as its sink names HLS, the file as it is beside it for when it refuses the playlist).
+         * {@code failed}: the codec the TV said it cannot decode. {@code moving}: a moved show, which starts later by
+         * the time the conversion took to open. {@code msg} itself when nothing needs converting, for a link the TV
+         * fetches itself, and when this phone cannot convert it (the person told why when the plan wanted it).
+         */
+        private JSONObject converted(SharePlan p, List<Uri> us, JSONObject msg, String failed, boolean moving)
+                throws JSONException {
+            if (p == null || p.kind != SharePlan.Kind.MEDIA || msg == null || server == null) return msg;
+            SharePlan.Thing t = p.things.get(0);
+            if (t.isLink() || t.index >= us.size()) return msg;
+            long t0 = SystemClock.elapsedRealtime();
+            int gen = mediaGen;
+            // a Luch receiver closes a link quiet for 30 s: kept alive while the conversion opens
+            Thread alive = isOther ? null : new Thread(() -> {
+                try {
+                    while (!Thread.currentThread().isInterrupted()) {
+                        Thread.sleep(10_000);
+                        TvLink l = link;
+                        if (l != null) l.send(new JSONObject().put("t", "ping"));
+                    }
+                } catch (InterruptedException | IOException | JSONException ignored) {
+                    // done, or gone
+                }
+            }, "luch-conv-alive");
+            if (alive != null) {
+                alive.setDaemon(true);
+                alive.start();
+            }
+            try {
+                return convertedNow(p, us, msg, failed, moving, t, t0, gen);
+            } finally {
+                if (alive != null) alive.interrupt();
+            }
+        }
+
+        private JSONObject convertedNow(SharePlan p, List<Uri> us, JSONObject msg, String failed, boolean moving,
+                                        SharePlan.Thing t, long t0, int gen) throws JSONException {
+            List<String> sink = isOther && OtherTv.DLNA.equals(other.way) ? Dlna.sink(other, 3000)
+                    : Collections.<String>emptyList();
+            JSONObject w = isOther ? Convert.tvWelcome(other.way, other.model, sink) : welcome;
+            ConvertJob.Probed probed;
+            ConvertJob job;
+            Uri u = us.get(t.index);
+            try {
+                probed = ConvertJob.probe(service, u, ConvertJob.container(t.mime, t.name), file(service, u).length());
+            } catch (IOException e) {
+                Log.i(TAG, "not probed: " + e.getMessage());
+                if (failed != null) say(service.getString(R.string.cast_not_converted, e.getMessage()));
+                return msg;
+            }
+            try {
+                job = ConvertJob.prepare(service, probed, w, failed, msg.optDouble("start", 0));
+            } catch (IOException e) {
+                Log.w(TAG, "not converted: " + e.getMessage());
+                say(service.getString(R.string.cast_not_converted, e.getMessage()));
+                return msg;
+            }
+            if (job == null) return msg;
+            if (ended || gen != mediaGen) {
+                // the show ended, or the gallery sent the next video meanwhile
+                job.close();
+                return msg;
+            }
+            closeConv();
+            conv = job;
+            String base = server.share(tree(job), link.localAddress().getHostAddress());
+            boolean cast = isOther && OtherTv.CAST.equals(other.way);
+            if (cast && probed.probe.v != null && probed.probe.a.size() > 1) job.idle();   // it plays the master's parts
+            JSONObject src = Convert.src(base + (cast ? "master.m3u8" : "index.m3u8"), probed.probe, job.plan);
+            JSONObject out = new JSONObject(msg.toString());
+            if (isOther) {
+                src.put("converted", true);
+                if (OtherTv.DLNA.equals(other.way)) {
+                    String hls = Convert.sinkHls(sink);
+                    if (hls != null) src.put("mime", hls);
+                    out.put("as_is", msg.getJSONArray("src").getJSONObject(0));
+                }
+            }
+            out.put("src", new JSONArray().put(src)).put("via", "sender");
+            double start = msg.optDouble("start", 0);
+            if (moving && !msg.optBoolean("paused") && start > 0) {
+                // the old TV played on while the conversion opened (4p), as luchd's started_later
+                double took = (SystemClock.elapsedRealtime() - t0) / 1000.0;
+                double later = start + msg.optDouble("rate", 1) * took;
+                if (probed.probe.dur > 0) later = Math.min(later, probed.probe.dur);
+                out.put("start", Math.round(later * 1000) / 1000.0);
+            }
+            return out;
+        }
+
+        /** {@code sent} once more, converted to fit {@code codec}, from {@code at} s (below 0: as sent); null when not. */
+        private JSONObject convertedAfter(JSONObject sent, String codec, double at, boolean moving) {
+            if (sent == null || conv != null || convertedRetry) return null;
+            convertedRetry = true;
+            int gen = mediaGen;
+            try {
+                JSONObject copy = new JSONObject(sent.toString());
+                if (at > 0) copy.put("start", Math.round(at * 1000) / 1000.0);
+                JSONObject again = converted(plan, uris, copy, codec == null ? "" : codec, moving);
+                if (again == copy || gen != mediaGen) return null;
+                shown = again;
+                return again;
+            } catch (JSONException e) {
+                return null;
+            }
+        }
+
+        /** Sends {@code again} (a media sent once more converted); false when there is none. */
+        private boolean sendConverted(JSONObject again) throws IOException {
+            if (again == null) return false;
+            awaiting++;
+            link.send(again);
+            return true;
+        }
+
+        private void closeConv() {
+            ConvertJob j = conv;
+            conv = null;
+            if (j != null) new Thread(j::close, "luch-conv-close").start();
         }
 
         /** Where the receiver fetches each thing: from here, or (a media link) from the internet itself. */
@@ -1028,6 +1182,11 @@ public class CastService extends Service {
                         notifyState();
                         break;
                     case "media_state":
+                        if ("error".equals(m.optString("state")) && "cannot_decode".equals(m.optString("why"))
+                                && (move == null || move.over())) {
+                            double at = m.optDouble("pos", -1);
+                            if (sendConverted(convertedAfter(shown, Convert.failedCodec(m), at > 0 ? at : pos, false))) break;
+                        }
                         heardState(m);
                         if (move != null) {
                             // the tracks of a moved show, on the first state that lists one, also after it was taken
@@ -1059,6 +1218,9 @@ public class CastService extends Service {
                         } else if ("unknown".equals(code) && "photo_index".equals(what)) {
                             oldPhotos = true;
                             turnPhotos();
+                        } else if (awaiting > 0 && "cannot_decode".equals(m.optString("why")) && "media".equals(what)
+                                && sendConverted(convertedAfter(shown, Convert.failedCodec(m), -1, false))) {
+                            break;   // the gallery's next video, sent once more converted (4b)
                         } else if (awaiting > 0 && ("photo".equals(what) || "media".equals(what) || what.isEmpty())) {
                             // The gallery's next thing did not show. The receiver may have ended what was on the TV to
                             // make room for it (another kind) or kept it (the same kind): the phone no longer knows
@@ -1230,6 +1392,13 @@ public class CastService extends Service {
                 posAt = android.os.SystemClock.elapsedRealtime();
                 turnedOnTv = false;
                 awaiting++;
+            }
+            mediaGen++;
+            closeConv();
+            convertedRetry = false;   // once per video, not per session (4b)
+            if (next.kind == SharePlan.Kind.MEDIA) {
+                msg = converted(next, nextUris, msg, null, false);
+                shown = msg;
             }
             turns.reset(next.kind == SharePlan.Kind.PHOTOS ? next.index : -1, SystemClock.uptimeMillis());
             notifyState();
@@ -1547,6 +1716,7 @@ public class CastService extends Service {
             TvLink l = link;
             if (l != null) l.close();
             if (server != null) server.close();
+            closeConv();
             sends.shutdown();
             volumes.shutdown();
             main.removeCallbacks(slide);

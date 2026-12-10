@@ -36,6 +36,27 @@ jobs:
 
       - uses: actions/checkout@v4
 
+      # The runner fetches Gradle from services.gradle.org on every run; one connect timeout there failed run #117.
+      - name: Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/wrapper
+            ~/.gradle/caches
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/**/*.gradle*') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Gradle wrapper
+        working-directory: android
+        run: |
+          for i in 1 2 3; do
+            ./gradlew --no-daemon --version && exit 0
+            echo "gradle wrapper: attempt $i failed"
+            sleep 30
+          done
+          exit 1
+
       # The symbolic icons in res/drawable are luch-linux's (assets/transports): unchanged, and the ones of the commit
       # icons.copies names (check-icons.py; README of that folder).
       - name: Icons are luch-linux's

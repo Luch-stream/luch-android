@@ -77,6 +77,11 @@ final class OtherLink implements TvLink {
     static final class Item {
         final String url, mime, title;
         final boolean photo, paused;
+        /**
+         * A playlist of fMP4 pieces the phone converts (PROTOCOL.md 4b): told so to Cast (hlsSegmentFormat), named to
+         * DLNA without byte seeks.
+         */
+        boolean playlist;
 
         Item(String url, String mime, String title, boolean photo, boolean paused) {
             this.url = url;
@@ -352,9 +357,28 @@ final class OtherLink implements TvLink {
             }
             shows++;
             boolean shown = false;
+            Item item = new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
+                    msg.optBoolean("paused"));
+            item.playlist = s.optBoolean("converted");
+            // the file as it is, for a DLNA TV that refuses the converted playlist (4b): once
+            JSONObject asIs = msg.optJSONObject("as_is");
             try {
-                player.show(new Item(s.optString("url"), s.optString("mime"), msg.optString("title"), false,
-                        msg.optBoolean("paused")));
+                try {
+                    player.show(item);
+                } catch (IOException refused) {
+                    // a SOAP error, not a TV that did not answer
+                    if (asIs == null || !OtherTv.DLNA.equals(tv.way) || closed
+                            || refused instanceof java.net.SocketTimeoutException) throw refused;
+                    if (player.mayHaveTaken()) {
+                        try {
+                            player.stop();
+                        } catch (IOException gone) {
+                            // gone too
+                        }
+                    }
+                    player.show(new Item(asIs.optString("url"), asIs.optString("mime"), msg.optString("title"), false,
+                            msg.optBoolean("paused")));
+                }
                 shown = true;
                 if (msg.optBoolean("paused")) player.command("pause", 0);
             } catch (IOException e) {

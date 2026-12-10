@@ -270,6 +270,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_youtube">In riproduzione su YouTube su “%s”</string>
     <string name="cast_busy">“%s” sta mostrando altro e non è stato liberato</string>
     <string name="cast_failed">Impossibile mostrarlo: %s</string>
+    <string name="cast_not_converted">Il telefono non è riuscito a convertirlo per la TV, inviato così com\'è: %s</string>
     <string name="cast_screen_not_shown">La TV non ha aperto il lettore. Apri Luch sulla TV: il contenuto si aprirà da solo (attende un minuto). Per farlo aprire senza questo passaggio: sulla TV, Luch → Impostazioni → «%s».</string>
     <string name="cast_screen_never">Nessuno ha aperto Luch su “%s”: la riproduzione è terminata</string>
     <string name="cast_replaced">“%s” ora mostra altro: un altro mittente ha preso il suo posto</string>

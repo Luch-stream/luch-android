@@ -20,6 +20,8 @@ final class OtherTv {
     final int port;
     /** DLNA: the AVTransport and RenderingControl control URLs and service types (rendering null when it has none). */
     final String avTransport, avType, rendering, renderingType;
+    /** DLNA: the ConnectionManager's control URL and type (GetProtocolInfo: what it plays); null when it has none. */
+    String connectionManager, connectionManagerType;
     /** AirPlay: the feature bits of its TXT {@code features} (two 32-bit words). */
     final long features;
 
@@ -73,7 +75,7 @@ final class OtherTv {
     static OtherTv dlna(String location, String desc) {
         String base = TvXml.text(desc, "URLBase");
         if (base == null || !base.startsWith("http")) base = location;
-        String av = null, avType = null, rc = null, rcType = null;
+        String av = null, avType = null, rc = null, rcType = null, cm = null, cmType = null;
         for (String s : TvXml.all(desc, "service")) {
             String ty = orEmpty(TvXml.text(s, "serviceType"));
             String url = TvXml.text(s, "controlURL");
@@ -84,6 +86,9 @@ final class OtherTv {
             } else if (ty.startsWith(Dlna.RENDERING) && rc == null) {
                 rc = resolve(base, url);
                 rcType = ty;
+            } else if (ty.startsWith(Dlna.CONNECTION_MANAGER) && cm == null) {
+                cm = resolve(base, url);
+                cmType = ty;
             }
         }
         String udn = TvXml.text(desc, "UDN");
@@ -91,8 +96,11 @@ final class OtherTv {
         if (av == null || udn == null || host == null) return null;
         String name = TvXml.text(desc, "friendlyName");
         String model = (orEmpty(TvXml.text(desc, "manufacturer")) + " " + orEmpty(TvXml.text(desc, "modelName"))).trim();
-        return new OtherTv(DLNA, "dlna:" + (udn.startsWith("uuid:") ? udn.substring(5) : udn),
+        OtherTv tv = new OtherTv(DLNA, "dlna:" + (udn.startsWith("uuid:") ? udn.substring(5) : udn),
                 name == null || name.isEmpty() ? "TV" : name, model, host, port(location), av, avType, rc, rcType, 0);
+        tv.connectionManager = cm;
+        tv.connectionManagerType = cmType;
+        return tv;
     }
 
     /** What the phone does over this way: media by link everywhere, photos where the way shows a picture by link. */
