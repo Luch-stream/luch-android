@@ -67,7 +67,7 @@ jobs:
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           ./gradlew --no-daemon $args assembleGithubRelease assembleFdroidRelease
           # Every native library loads on a device with 16 KB pages (Android 15+, required by Play).
-          ../tools/check_16kb.sh app/build/outputs/apk/*/release/*.apk
+          ../tools/check_16kb.sh --require-libs app/build/outputs/apk/*/release/*.apk
           mkdir -p ../dist
           for f in app/build/outputs/apk/github/release/*.apk; do
             case "$f" in
