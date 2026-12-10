@@ -691,7 +691,13 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   sound `by` decoder unless said. Google Cast (the Default Media Receiver; a converted playlist goes by a master
   playlist, `master.m3u8` beside `index.m3u8`, whose one `EXT-X-STREAM-INF` gives `BANDWIDTH`, `RESOLUTION` and
   `CODECS` as RFC 6381 names read from the init piece (`avc1.64001F`, `hvc1.2.4.L153.B0`, `av01.0.08M.10`,
-  `vp09.00.31.08`, `mp4a.40.2`, `ac-3`, `ec-3`, `Opus`, `fLaC`; no `CODECS` at all when a track cannot be named), with `hlsSegmentFormat` and `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
+  `vp09.00.31.08`, `mp4a.40.2`, `ac-3`, `ec-3`, `Opus`, `fLaC`; no `CODECS` at all when a track cannot be named; a
+  film of several sound tracks instead offers each as an audio rendition, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a"` with
+  `NAME` its title, else its language, else `Sound N`, `LANGUAGE` as the file tags it, `DEFAULT=YES` for the one
+  chosen, `CHANNELS` and `URI` `a<k>/index.m3u8`, the variant `v/index.m3u8` being the picture alone with `AUDIO="a"`
+  and `CODECS` the picture's and each sound's; every part's pieces start where the whole's do, and `index.m3u8` stays
+  the picture with the chosen sound for TVs that do not read a master playlist), with `hlsSegmentFormat` and
+  `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
   `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav`, HLS; H.264 and VP8 to 1920x1080 at 60, 8 bits;
   HEVC and VP9 to 4K, but to 1920x1080 (10 bits) on a model named with the word `HD`; AAC, MP3, Opus, Vorbis, FLAC,
   PCM; AC-3 and E-AC-3 `passthrough` (a TV without Dolby on its HDMI side is silent for them). AirPlay:
