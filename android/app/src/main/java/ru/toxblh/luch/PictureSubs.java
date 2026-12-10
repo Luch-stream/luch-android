@@ -53,6 +53,33 @@ final class PictureSubs {
         return -1;
     }
 
+    /** How long a sidecar the sender is still making is asked for again: about as long as a film is read. */
+    static final long FETCH_FOR_MS = 10 * 60_000;
+
+    /**
+     * Whether a sidecar fetch that failed is tried again: a sender answers one only once it has read the whole film
+     * (a 503 after its own wait, or a connection that broke: {@code code} -1); a 404 or a refusal is final, and so is
+     * any failure after {@link #FETCH_FOR_MS}.
+     */
+    static boolean fetchAgain(int code, long sinceMs) {
+        return sinceMs < FETCH_FOR_MS && (code < 0 || code == 503 || code == 502 || code == 504 || code == 408);
+    }
+
+    /** The sidecars that have come (not empty), in the sender's {@code order}: what the player merges. */
+    static List<String> ready(List<String> order, java.util.Map<String, byte[]> got) {
+        List<String> out = new java.util.ArrayList<>();
+        for (String id : order) {
+            byte[] b = got.get(id);
+            if (b != null && b.length > 0) out.add(id);
+        }
+        return out;
+    }
+
+    /** Whether the player, holding {@code merged}, is to be made again for {@code ready}: only for more of them. */
+    static boolean grown(List<String> merged, List<String> ready) {
+        return ready.size() > merged.size();
+    }
+
     /** Media3's Cue.DIMEN_UNSET. */
     private static final float UNSET = -Float.MAX_VALUE;
 

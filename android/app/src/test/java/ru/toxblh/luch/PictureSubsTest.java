@@ -74,4 +74,38 @@ public class PictureSubsTest {
         assertArrayEquals(new int[]{96, 54, 576, 114},
                 PictureSubs.place(0.05f, 0, 0.05f, 0, 0.25f, -Float.MAX_VALUE, 400, 50, 1920, 1080));
     }
+
+    /**
+     * A sidecar is answered once the sender has read the whole film: a 503 or a broken connection is asked again
+     * while the film plays (for up to ten minutes); one the sender has not got (404) or refuses is left out.
+     */
+    @Test
+    public void aSidecarStillBeingMadeIsAskedAgain() {
+        assertTrue(PictureSubs.fetchAgain(503, 1_000));
+        assertTrue(PictureSubs.fetchAgain(-1, 1_000));          // the connection broke or timed out
+        assertTrue(PictureSubs.fetchAgain(503, 9 * 60_000));
+        assertFalse(PictureSubs.fetchAgain(503, 10 * 60_000));
+        assertFalse(PictureSubs.fetchAgain(404, 1_000));
+        assertFalse(PictureSubs.fetchAgain(403, 1_000));
+    }
+
+    /**
+     * The player holds the sidecars that have come, in the sender's order; it is made again (from where it plays)
+     * only when that list has grown.
+     */
+    @Test
+    public void theFilmIsMadeAgainOnlyForMoreSidecars() {
+        java.util.Map<String, byte[]> got = new java.util.HashMap<>();
+        java.util.List<String> order = Arrays.asList("p4", "p5", "p6");
+        assertEquals(Collections.emptyList(), PictureSubs.ready(order, got));
+        got.put("p5", new byte[]{1});
+        assertEquals(Collections.singletonList("p5"), PictureSubs.ready(order, got));
+        got.put("p4", new byte[]{1});
+        assertEquals(Arrays.asList("p4", "p5"), PictureSubs.ready(order, got));
+        assertTrue(PictureSubs.grown(Collections.singletonList("p5"), Arrays.asList("p4", "p5")));
+        assertFalse(PictureSubs.grown(Arrays.asList("p4", "p5"), Arrays.asList("p4", "p5")));
+        // An empty answer (a track with nothing in it) is no sidecar.
+        got.put("p6", new byte[0]);
+        assertEquals(Arrays.asList("p4", "p5"), PictureSubs.ready(order, got));
+    }
 }
