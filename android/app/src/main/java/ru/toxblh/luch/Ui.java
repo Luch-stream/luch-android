@@ -92,19 +92,155 @@ final class Ui {
         return dark ? android.R.style.Theme_DeviceDefault_NoActionBar : android.R.style.Theme_DeviceDefault_Light_NoActionBar;
     }
 
-    /** The status and navigation bars in the page's colour, their icons dark on a light page (Android 6 and 8.1+). */
+    /**
+     * The page's window from edge to edge on a phone or a tablet: drawn under the status bar, the navigation bar (gesture
+     * or buttons) and the camera's cutout, the bars themselves transparent with their icons dark on a light page and
+     * light on a dark one. The page keeps its words and keys out of them by {@link #safe}. A TV keeps its bars in the
+     * page's colour, as it always had them (it has none to speak of).
+     */
+    @SuppressWarnings("deprecation")   // the flags of Android 5 to 10, which have no insets controller
     static void bars(android.app.Activity a, int color) {
         android.view.Window w = a.getWindow();
-        w.setStatusBarColor(color);
-        w.setNavigationBarColor(color);
-        View d = w.getDecorView();
-        int flags = d.getSystemUiVisibility();
-        int lightBars = (android.os.Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
-                | (android.os.Build.VERSION.SDK_INT >= 27 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
         // light by its weighted channels: Color.luminance is Android 7+, the app runs from 5
-        boolean lightColor = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color) > 160;
-        d.setSystemUiVisibility(lightColor ? flags | lightBars : flags & ~lightBars);
+        boolean lightPage = 0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color) > 160;
+        View d = w.getDecorView();
+        if (isTv(a)) {
+            w.setStatusBarColor(color);
+            w.setNavigationBarColor(color);
+            int flags = d.getSystemUiVisibility();
+            int lightBars = (android.os.Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
+                    | (android.os.Build.VERSION.SDK_INT >= 27 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            d.setSystemUiVisibility(lightPage ? flags | lightBars : flags & ~lightBars);
+            return;
+        }
+        // the window's own background in the page's colour: what shows for a moment while the keyboard or a rotation moves
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
+        w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        // Dark icons on a light page need Android 6 (status bar) and 8 (navigation bar); before them the bar's white
+        // icons get a dim scrim on a light page, as androidx's enableEdgeToEdge does.
+        w.setStatusBarColor(lightPage && android.os.Build.VERSION.SDK_INT < 23 ? SCRIM : Color.TRANSPARENT);
+        w.setNavigationBarColor(lightPage && android.os.Build.VERSION.SDK_INT < 26 ? SCRIM : Color.TRANSPARENT);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            // no translucent band of the system's own over the three buttons: the icons' colour gives the contrast
+            w.setStatusBarContrastEnforced(false);
+            w.setNavigationBarContrastEnforced(false);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.layoutInDisplayCutoutMode = android.os.Build.VERSION.SDK_INT >= 30
+                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(lp);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                int light = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                c.setSystemBarsAppearance(lightPage ? light : 0, light);
+            }
+        } else {
+            int lightBars = (android.os.Build.VERSION.SDK_INT >= 23 ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0)
+                    | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+            int flags = d.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            d.setSystemUiVisibility(lightPage ? flags | lightBars : flags & ~lightBars);
+        }
     }
+
+    /** The dim behind a bar's white icons on a light page, where Android cannot draw them dark (androidx's own). */
+    private static final int SCRIM = 0x801B1B1B;
+
+    /**
+     * What a page laid out from edge to edge ({@link #bars}) keeps its words and keys clear of: the system bars and the
+     * camera's cutout, with {@code ime} the keyboard too, in pixels from each edge.
+     */
+    @SuppressWarnings("deprecation")   // the window's own insets before Android 11
+    static android.graphics.Rect safe(android.view.WindowInsets in, boolean ime) {
+        android.graphics.Rect r = new android.graphics.Rect();
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            int types = android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout();
+            if (ime) types |= android.view.WindowInsets.Type.ime();
+            android.graphics.Insets i = in.getInsets(types);
+            r.set(i.left, i.top, i.right, i.bottom);
+            return r;
+        }
+        // Android 5 to 10: the bars (and with adjustResize the keyboard) as the window's insets, the cutout (9+) apart
+        r.set(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(), in.getSystemWindowInsetRight(),
+                in.getSystemWindowInsetBottom());
+        if (android.os.Build.VERSION.SDK_INT >= 28 && in.getDisplayCutout() != null) {
+            android.view.DisplayCutout c = in.getDisplayCutout();
+            r.set(Math.max(r.left, c.getSafeInsetLeft()), Math.max(r.top, c.getSafeInsetTop()),
+                    Math.max(r.right, c.getSafeInsetRight()), Math.max(r.bottom, c.getSafeInsetBottom()));
+        }
+        return r;
+    }
+
+    /**
+     * {@code v} padded by the safe area ({@link #safe}) on top of its own padding, on the edges {@code edges} names
+     * ({@link #LEFT}, {@link #TOP}, {@link #RIGHT}, {@link #BOTTOM}), again whenever the insets change (rotation,
+     * keyboard); its content still scrolls under the bars ({@code clipToPadding} off).
+     */
+    static void padSafe(View v, int edges, boolean ime) {
+        final int l = v.getPaddingLeft(), t = v.getPaddingTop(), r = v.getPaddingRight(), b = v.getPaddingBottom();
+        if (v instanceof ViewGroup) ((ViewGroup) v).setClipToPadding(false);
+        v.setOnApplyWindowInsetsListener((view, in) -> {
+            android.graphics.Rect s = safe(in, ime);
+            view.setPadding(l + ((edges & LEFT) != 0 ? s.left : 0),
+                    t + ((edges & TOP) != 0 ? s.top : 0),
+                    r + ((edges & RIGHT) != 0 ? s.right : 0),
+                    b + ((edges & BOTTOM) != 0 ? s.bottom : 0));
+            return in;
+        });
+        v.requestApplyInsets();
+    }
+
+    /**
+     * The bars' protection on a page that scrolls under them (edge to edge, {@link #bars}): the page's own colour, a
+     * little see-through, behind the status bar and, with {@code bottom}, behind the navigation bar's three buttons
+     * (not the gesture handle, which keeps its own contrast). At rest it is the page's colour over the page's colour,
+     * so no band shows; only what scrolls under the clock or the buttons is dimmed. Added to {@code parent} at
+     * {@code index}, below whatever lies over the whole page.
+     */
+    @SuppressWarnings("deprecation")   // the window's own insets before Android 10
+    static void protect(android.widget.FrameLayout parent, int index, int color, boolean bottom) {
+        int veil = (color & 0x00FFFFFF) | 0xE6000000;
+        View top = new View(parent.getContext());
+        top.setBackgroundColor(veil);
+        top.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        parent.addView(top, index, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0,
+                Gravity.TOP));
+        top.setOnApplyWindowInsetsListener((v, in) -> {
+            size(v, safe(in, false).top);
+            return in;
+        });
+        if (!bottom) return;
+        View low = new View(parent.getContext());
+        low.setBackgroundColor(veil);
+        low.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        parent.addView(low, index + 1, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0,
+                Gravity.BOTTOM));
+        low.setOnApplyWindowInsetsListener((v, in) -> {
+            // the buttons' height, nothing for the gesture handle; before Android 10 there are only buttons
+            int h = android.os.Build.VERSION.SDK_INT >= 29 ? in.getTappableElementInsets().bottom
+                    : in.getSystemWindowInsetBottom();
+            size(v, h);
+            return in;
+        });
+    }
+
+    private static void size(View v, int height) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp.height == height) return;
+        lp.height = height;
+        v.setLayoutParams(lp);
+    }
+
+    /** The edges {@link #padSafe} pads. */
+    static final int LEFT = 1, TOP = 2, RIGHT = 4, BOTTOM = 8, ALL_EDGES = LEFT | TOP | RIGHT | BOTTOM;
 
     /** A switch in the palette's colours: an amber track when on, an outlined one when off. */
     static void skin(android.widget.Switch sw) {

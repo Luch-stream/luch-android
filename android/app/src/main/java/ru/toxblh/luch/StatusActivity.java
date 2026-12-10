@@ -136,12 +136,11 @@ public class StatusActivity extends Activity {
             top = phoneShell(state);
         }
         setContentView(top);
-        // Android 15+ lays the window out under the status and navigation bars (and the cutout): the page keeps clear
-        // of them, its background showing through.
-        if (Build.VERSION.SDK_INT >= 35) {
-            View inset = tvMode ? outer : ((ViewGroup) top).getChildAt(0);
-            ((ViewGroup) inset).setClipToPadding(false);
-            inset.setOnApplyWindowInsetsListener((v, in) -> {
+        // Android 15+ lays a TV's window out under its bars (and the cutout) too: the page keeps clear of them, its
+        // background showing through. A phone's is laid out from edge to edge on every version (phoneShell).
+        if (tvMode && Build.VERSION.SDK_INT >= 35) {
+            outer.setClipToPadding(false);
+            outer.setOnApplyWindowInsetsListener((v, in) -> {
                 android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars()
                         | android.view.WindowInsets.Type.displayCutout());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
@@ -2019,7 +2018,36 @@ public class StatusActivity extends Activity {
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         fp.setMargins(0, 0, dp(20), dp(rail ? 24 : 80 + 20));
         shell.addView(scanFab, fp);
+        // From edge to edge (Ui.bars): the pages scroll under the status bar and the bar of pages goes under the
+        // navigation bar, each in its own colour; words and keys stay clear of the bars and the camera's cutout.
+        scroll.setClipToPadding(false);
+        Ui.protect(pageArea, 1, Ui.BG, false);   // over the page that scrolls, under the gallery and the full screen view
+        shell.setOnApplyWindowInsetsListener((v, in) -> {
+            fitShell(Ui.safe(in, false), rail);
+            return in;
+        });
         return shell;
+    }
+
+    /** The phone's home laid out around {@code safe}, the bars' and the cutout's part of each edge. */
+    private void fitShell(android.graphics.Rect safe, boolean rail) {
+        android.graphics.Rect page;
+        ViewGroup.LayoutParams np = navBar.getLayoutParams();
+        if (rail) {   // the rail down the left edge takes that edge, the page the other three
+            navBar.setPadding(safe.left, dp(20) + safe.top, 0, safe.bottom);
+            np.width = dp(88) + safe.left;
+            page = new android.graphics.Rect(0, safe.top, safe.right, safe.bottom);
+        } else {   // the bar of pages along the bottom takes that edge
+            navBar.setPadding(safe.left, 0, safe.right, safe.bottom);
+            np.height = dp(80) + safe.bottom;
+            page = new android.graphics.Rect(safe.left, safe.top, safe.right, 0);
+        }
+        navBar.setLayoutParams(np);
+        scroll.setPadding(page.left, page.top, page.right, page.bottom);
+        gallery.fit(page);
+        ViewGroup.MarginLayoutParams fp = (ViewGroup.MarginLayoutParams) scanFab.getLayoutParams();
+        fp.setMargins(0, 0, dp(20) + safe.right, dp(rail ? 24 : 80 + 20) + safe.bottom);
+        scanFab.setLayoutParams(fp);
     }
 
     /** The bar of pages: an icon in a pill that fills for the page open, and its name under it. */

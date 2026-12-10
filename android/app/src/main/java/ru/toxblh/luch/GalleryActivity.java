@@ -35,6 +35,11 @@ public class GalleryActivity extends Activity implements GalleryPane.Host {
         root.addView(pane.view(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(pane.overlay(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        // from edge to edge (Ui.bars): the grid under the bars, its names and keys clear of them and of the cutout
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            pane.fit(Ui.safe(in, false));
+            return in;
+        });
         if (Build.VERSION.SDK_INT >= 33) {
             // Android 13+ calls no onBackPressed for this app: the full screen view and the selection still close first
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
