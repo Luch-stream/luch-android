@@ -12,13 +12,19 @@ import java.util.Set;
 final class Icons {
     private Icons() {}
 
-    private static final List<String> CONSOLE = List.of("steam deck", "deck", "steamdeck");
-    private static final List<String> PROJECTOR = List.of("projector", "проектор", "проєктор");
-    private static final List<String> PHONE = List.of("phone", "телефон", "pixel", "iphone", "ipad", "galaxy", "tablet", "планшет");
-    private static final List<String> COMPUTER = List.of("laptop", "macbook", "imac", "mac mini", "desktop", "linux",
-            "windows", "thinkpad", "ноутбук", "компьютер", "pc", "mac");
-    /** Short words matched only as whole words: "UPC" is no PC, "Machine" no Mac, "Decker" no Deck. */
-    private static final List<String> WHOLE = List.of("pc", "mac", "deck");
+    private static final List<String> CONSOLE = List.of("steam deck", "steamdeck", "deck");
+    private static final List<String> PROJECTOR = List.of("projector", "проектор", "проєктор", "xgimi", "mogo");
+    private static final List<String> COMPUTER = List.of("laptop", "macbook", "imac", "mac mini", "macmini",
+            "mac studio", "macstudio", "chromebook", "pixelbook", "galaxy book", "desktop", "linux", "windows",
+            "thinkpad", "ноутбук", "компьютер", "pc", "mac");
+    private static final List<String> PHONE = List.of("phone", "smartphone", "телефон", "pixel", "iphone", "ipad",
+            "galaxy", "tablet", "планшет");
+    /** Short words matched only as whole words: "UPC" is no PC, "Machine" no Mac, "Decker" no Deck, "Headphones" no phone. */
+    private static final List<String> WHOLE = List.of("pc", "mac", "deck", "phone");
+    /** Which kind wins when several match: a Galaxy Book is a computer, not a phone. */
+    private static final List<String> ORDER = List.of("console", "projector", "computer", "phone");
+    /** A word's token: a run of these; anything else separates ("home-pc" holds pc, "PC2" and "my_pc" do not). */
+    private static final java.util.regex.Pattern TOKEN = java.util.regex.Pattern.compile("[0-9a-z_а-яёіїєґ]+");
 
     /** The tray's (notification's, tile's) mark: the first of attention, busy, paused, showing, receiving. */
     static String tray(boolean attention, boolean busy, boolean paused, boolean showing, boolean receiving) {
@@ -38,20 +44,28 @@ final class Icons {
         if (Boolean.FALSE.equals(screen)) return "kind-speaker";
         if (group) return "kind-group";
         String text = ((name == null ? "" : name) + " " + (model == null ? "" : model)).toLowerCase(Locale.ROOT);
-        Set<String> tokens = new HashSet<>(List.of(text.split("[^\\p{L}\\p{N}_]+")));
-        if (has(text, tokens, CONSOLE)) return "kind-console";
-        if (has(text, tokens, PROJECTOR)) return "kind-projector";
-        if (has(text, tokens, PHONE)) return "kind-phone";
-        if (has(text, tokens, COMPUTER)) return "kind-computer";
+        Set<String> tokens = new HashSet<>();
+        java.util.regex.Matcher m = TOKEN.matcher(text);
+        while (m.find()) tokens.add(m.group());
+        for (String k : ORDER) {
+            if (has(text, tokens, words(k))) return "kind-" + k;
+        }
         return sender ? "kind-computer" : "kind-tv";
     }
 
     /** The icon at the start of a row of the device list. */
     static String row(String way, boolean showing, boolean paused, boolean asleep, boolean group) {
+        return row(way, showing, paused, asleep, group, null, null, null);
+    }
+
+    /** The same, for a row that may have no way: it starts with its kind (as a receiver) then. */
+    static String row(String way, boolean showing, boolean paused, boolean asleep, boolean group,
+                      String name, String model, Boolean screen) {
         if (showing && paused) return "state-paused";
         if (showing) return "state-showing";
         if (asleep) return "state-asleep";
         if (group) return "kind-group";
+        if (way == null) return kind(name, model, screen, false, false);
         return "way-" + way;
     }
 
@@ -70,6 +84,7 @@ final class Icons {
             case "phone": return PHONE;
             case "computer": return COMPUTER;
             case "whole_words": return WHOLE;
+            case "order": return ORDER;
             default: return List.of();
         }
     }

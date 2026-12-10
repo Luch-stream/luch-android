@@ -50,8 +50,9 @@ public class IconsTest {
         JSONArray cases = spec().getJSONArray("row");
         for (int i = 0; i < cases.length(); i++) {
             JSONObject c = cases.getJSONObject(i), row = c.getJSONObject("row");
+            Boolean screen = row.has("screen") ? row.getBoolean("screen") : null;
             String got = Icons.row(row.optString("way", null), row.optBoolean("showing"), row.optBoolean("paused"),
-                    row.optBoolean("asleep"), row.optBoolean("group"));
+                    row.optBoolean("asleep"), row.optBoolean("group"), row.optString("name"), row.optString("model"), screen);
             if (!got.equals(c.getString("want"))) bad.add(c.getString("id") + ": " + got);
         }
         assertEquals(List.of(), bad);
@@ -75,7 +76,10 @@ public class IconsTest {
     @Test
     public void theWordsAreTheSpecsWords() throws Exception {
         JSONObject words = spec().getJSONObject("words");
-        for (String k : new String[]{"console", "projector", "phone", "computer", "whole_words"}) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (java.util.Iterator<String> it = words.keys(); it.hasNext(); ) keys.add(it.next());
+        assertEquals(java.util.Set.of("console", "projector", "phone", "computer", "whole_words", "order"), keys);
+        for (String k : keys) {
             JSONArray w = words.getJSONArray(k);
             List<String> want = new ArrayList<>();
             for (int i = 0; i < w.length(); i++) want.add(w.getString(i));
