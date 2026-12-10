@@ -801,7 +801,10 @@ receiver → {"t":"app_opened","app":"youtube"}   or {"t":"error","code":"no_app
 ```
 
 `youtube`: `id` is the video id (`v=` of a watch link, the path of a youtu.be link). The app then plays on its own,
-outside Luch: there is no `media_state` for it.
+outside Luch: there is no `media_state` for it. Every paired device still sees it as the TV's show (4o, kind `app`, the app's name as `title`),
+from when the app was started until a stop, another show, or the TV's screen going off. The TV does not see the
+person leave the app with the remote, so the show of an app may stay listed after that until one of those, and any
+paired device may stop it.
 
 ## 4g. Documents
 
@@ -1288,9 +1291,10 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
 ```
 
 - **`show`** (`protocol/schema/common.json`, `show`). `kind`: `none`, `mirror` (a screen), `audio` (sound only, 4d),
-  `media` (4b), `photo` (4a), `doc` (4g); `busy` only to a sender that may not know more. `from`: the `id` and `name`
+  `media` (4b), `photo` (4a), `doc` (4g), `app` (one of the TV's own apps a sender opened, 4f); `busy` only to a
+  sender that may not know more. `from`: the `id` and `name`
   of the hello of the sender whose show it is (a sender finds its own by its `id`). `title`: the media's title, the
-  `now_playing` title of a mirror or sound (with its artist after ` — `), the document's name, the photo's name.
+  `now_playing` title of a mirror or sound (with its artist after ` — `), the document's name, the photo's name, the app's name as the TV lists it (`YouTube`).
   `state`, `pos`, `dur`, `rate`, `live`: as in `media_state` (4b), for media, and from `now_playing` (4d) for a mirror
   or sound when its sender tells them. `at` and `of`: the photo shown and how many, the page shown and how many (from
   0). `can`: what `media_cmd` does on it now, for anyone paired (below). Every field but `kind` may be missing.
@@ -1311,12 +1315,13 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
   when its `nav` has that episode (4b). A mirror or sound: `stop`, and from its sender's last `now_playing.can`:
   `play_pause` gives `play`, `pause` and `toggle`; `next` gives `next`; `previous` gives `prev`; `seek` gives `skip`.
   Photos: `next` unless the last one is shown, `prev` unless the first, `stop`. A document: the same by page, `stop`.
+  An app: `stop` (the app plays on its own: the TV cannot tell it more).
 - **What the TV does.** Media: `play`, `pause`, `toggle`, `seek`, `skip` go to its player, `next` and `prev` to its
   sender as `media_go` (4b); the sender's `media_state` says `"by":"receiver"` for a change another device made. A
   mirror or sound: the command goes to its sender as the `media_key` the remote would send (4d): `toggle`
   `play_pause`, `play`, `pause`, `next`, `prev` `previous`, `skip` `seek_forward` or `seek_back` by the sign of `by`.
   Photos and documents turn to the next or previous one; their sender hears `photo_index` or `doc_page` as after the
-  remote. `stop` ends the show: its sender gets `{"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"<name>"}`
+  remote. An app: `stop` takes the TV back to its home screen, as the remote's Home would. `stop` ends the show: its sender gets `{"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"<name>"}`
   (the hello name of whoever stopped it) and tells its person who stopped it, in words; the screen goes back as after
   Back.
 - **Who may.** The show's sender, as before, everything of 4b on the connection that started it, and `next`, `prev`
@@ -1329,7 +1334,7 @@ receiver → {"t":"stop","by":"receiver","reason":"stopped_elsewhere","who":"Pho
   levels (4e), one line: `▶ showing <what> from <who>`, or `⏸ paused <what> from <who>` when `state` is `paused`;
   `▶ busy` for `busy`; nothing for `none`, an unknown `kind` or no `show`. `<what>` is the `title` cleaned by the
   text rule of `nav` (4b) and cut to 60 code points with `…` added when cut; without one `screen`, `sound`, `video`,
-  `photos` or `document` by kind; photos and documents add ` <at + 1>/<of>` when both are numbers. `<who>` is `this
+  `photos`, `document` or `an app` by kind (`▶ showing YouTube from Pixel 8`, `▶ showing an app from this device`); photos and documents add ` <at + 1>/<of>` when both are numbers. `<who>` is `this
   device` when `from.id` is the sender's own id, else `from.name` cleaned the same way, else `another device`. The
   TV's menu then offers, in this order and only what `can` has: Previous (`prev`), Play (when `paused`) or Pause
   (sent as `play` or `pause` when `can` has it, else as `toggle`), Back 10 s and Forward 10 s (`skip` by −10 and 10), Next (`next`), Stop the show (`stop`). The

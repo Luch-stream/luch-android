@@ -115,6 +115,11 @@ final class ShowState {
         return c.toArray(new String[0]);
     }
 
+    /** One of the TV's own apps a sender opened: it plays on its own, only stopping it (going home) is the TV's. */
+    static String[] appCan() {
+        return new String[] {"stop"};
+    }
+
     private static void add(java.util.List<String> c, String... what) {
         for (String w : what) if (!c.contains(w)) c.add(w);
     }

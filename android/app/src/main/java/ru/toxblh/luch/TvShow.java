@@ -13,7 +13,7 @@ import java.util.List;
  * spec/show.json holds every sender to the same). Plain Java: TvLevels keeps one per TV beside its levels.
  */
 final class TvShow {
-    static final List<String> KINDS = Arrays.asList("none", "busy", "mirror", "audio", "media", "photo", "doc");
+    static final List<String> KINDS = Arrays.asList("none", "busy", "mirror", "audio", "media", "photo", "doc", "app");
     /** The longest title shown, in code points; a longer one is cut and gets "…". */
     static final int TITLE_MAX = 60;
     /** A show older than this is forgotten when a query of its TV fails, as the levels are (4e). */
@@ -90,6 +90,8 @@ final class TvShow {
                 return "video";
             case "photo":
                 return "photos";
+            case "app":
+                return "an app";
             default:
                 return "document";
         }

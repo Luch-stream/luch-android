@@ -47,5 +47,6 @@ public class OpenAppActivity extends Activity {
             return;
         }
         c.started();   // app_opened; never counted as a screen in front (it ends at once)
+        ShowWatch.appOpened(this, c.control, Remote.appName(this, target.getPackage()));
     }
 }

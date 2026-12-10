@@ -104,6 +104,32 @@ public class ShowStateTest {
     }
 
     @Test
+    public void anAppOpenedIsTheShowAndCanOnlyStop() throws Exception {
+        ShowState.Facts f = new ShowState.Facts();
+        f.kind = "app";
+        f.fromId = "5d2e8a41-7c3b-4f60-9a1e-3b8c2f7d9e05";
+        f.fromName = "Pixel 8";
+        f.title = "YouTube";
+        f.can = ShowState.appCan();
+        JSONObject s = ShowState.show(f, true);
+        valid(s);
+        assertEquals("app", s.getString("kind"));
+        assertEquals("Pixel 8", s.getJSONObject("from").getString("name"));
+        assertEquals("YouTube", s.getString("title"));
+        assertEquals("[\"stop\"]", s.getJSONArray("can").toString());
+        assertFalse(s.has("at") || s.has("of") || s.has("state"));
+        assertEquals("{\"kind\":\"busy\"}", ShowState.show(f, false).toString());
+        // Stopping it is what anyone paired may do; nothing else.
+        assertNull(ShowState.refusal(s, "stop", false, true));
+        assertEquals("cannot", ShowState.refusal(s, "toggle", false, true));
+        assertEquals("not_allowed", ShowState.refusal(s, "stop", false, false));
+        // An app has no pages: a show that said it had would not validate.
+        assertFalse(ProtocolSchema.errors("show_state",
+                new JSONObject().put("t", "show_state").put("show", new JSONObject(s.toString()).put("at", 0)).toString())
+                .isEmpty());
+    }
+
+    @Test
     public void aNumberThatIsNotFiniteIsLeftOut() throws Exception {
         // org.json reads 1e999 as Infinity, and would refuse to write it back.
         ShowState.Facts f = media("playing", false);

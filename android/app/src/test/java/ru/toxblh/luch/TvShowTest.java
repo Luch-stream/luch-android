@@ -45,6 +45,14 @@ public class TvShowTest {
     }
 
     @Test
+    public void anAppOpenedOnTheTv() throws Exception {
+        TvShow s = of("{\"kind\":\"app\",\"from\":{\"id\":\"p\",\"name\":\"Pixel 8\"},\"title\":\"YouTube\",\"can\":[\"stop\"]}");
+        assertEquals("▶ showing YouTube from Pixel 8", s.text("me"));
+        assertEquals("Stop the show|", buttons(s));
+        assertEquals("▶ showing an app from this device", of("{\"kind\":\"app\",\"from\":{\"id\":\"me\"},\"can\":[\"stop\"]}").text("me"));
+    }
+
+    @Test
     public void ownBusyNoneAndOld() throws Exception {
         assertEquals("▶ showing screen from this device", of("{\"kind\":\"mirror\",\"from\":{\"id\":\"me\",\"name\":\"X\"}}").text("me"));
         assertEquals("▶ busy", of("{\"kind\":\"busy\"}").text("me"));

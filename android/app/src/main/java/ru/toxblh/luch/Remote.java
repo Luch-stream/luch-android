@@ -154,6 +154,18 @@ final class Remote {
         return s;
     }
 
+    /** The name the TV lists an app under ("YouTube"), or null. */
+    static String appName(Context c, String pkg) {
+        if (pkg == null) return null;
+        try {
+            PackageManager pm = c.getPackageManager();
+            CharSequence l = pm.getApplicationInfo(pkg, 0).loadLabel(pm);
+            return l == null || l.toString().trim().isEmpty() ? null : l.toString().trim();
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Checks {@code open_app}; returns null when it can be opened, else the protocol's error code. */
     static String checkApp(Context c, JSONObject msg) {
         if (!"youtube".equals(msg.optString("app"))) return "no_app";

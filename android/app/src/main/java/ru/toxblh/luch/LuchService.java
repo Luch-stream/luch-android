@@ -103,6 +103,7 @@ public class LuchService extends Service {
             @Override
             public void onReceive(Context c, Intent i) {
                 ControlServer.gate(c).standby();
+                ShowWatch.appGone();   // the app a sender opened is no longer shown (PROTOCOL.md 4f, 4o)
             }
         };
         registerReceiver(standby, new android.content.IntentFilter(Intent.ACTION_SCREEN_OFF));

@@ -26,6 +26,15 @@ final class ShowWatch {
     private static volatile MirrorSession.Control nowPlayingFrom;
     private static volatile long nowPlayingAt;
 
+    /**
+     * The TV's own app a sender opened (open_app, PROTOCOL.md 4f): the connection that opened it and the app's name,
+     * from the app's start until a stop, another show or the screen going off. Android tells no ordinary app which app
+     * is in front, so the person leaving it with the remote is not seen.
+     */
+    private static volatile MirrorSession.Control appFrom;
+    private static volatile String appName;
+    private static volatile android.content.Context appContext;
+
     private static JSONObject told;
     private static long toldAt;
     private static java.util.concurrent.ScheduledExecutorService ticker;
@@ -69,6 +78,44 @@ final class ShowWatch {
         nowPlayingAt = android.os.SystemClock.elapsedRealtime();
         nowPlaying = msg;
         tell();
+    }
+
+    /** open_app started the TV's app {@code name} for connection {@code c}: it is the TV's show now. */
+    static void appOpened(android.content.Context context, MirrorSession.Control c, String name) {
+        appContext = context.getApplicationContext();
+        appName = name;
+        appFrom = c;
+        tell();
+    }
+
+    /** The app opened is no longer the show (the screen went off). */
+    static void appGone() {
+        if (appFrom == null) return;
+        appFrom = null;
+        appName = null;
+        tell();
+    }
+
+    /** The show's connection: a show of Luch's own, else the app a sender opened, else null. */
+    private static MirrorSession.Control owner() {
+        MirrorSession.Control c = ControlServer.onScreen();
+        return c != null ? c : appFrom;
+    }
+
+    /** Stops the app opened: the TV goes to its home screen, as after the remote's Home. */
+    private static void closeApp() {
+        android.content.Context c = appContext;
+        appFrom = null;
+        appName = null;
+        if (c == null) return;
+        try {
+            // Started from the background: Android lets it through with "Display over other apps" (ScreenOpener).
+            c.startActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                    .addCategory(android.content.Intent.CATEGORY_HOME)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (RuntimeException e) {
+            Log.w(LuchService.TAG, "stop app: " + e);
+        }
     }
 
     /** The show object for a welcome: all of it to a paired sender, else only none or busy. */
@@ -119,7 +166,20 @@ final class ShowWatch {
         ShowState.Facts f = new ShowState.Facts();
         MirrorSession.Control c = ControlServer.onScreen();
         String kind = ControlServer.onScreenKind();
-        if (c == null || kind == null) return f;
+        if (c == null || kind == null) {
+            MirrorSession.Control app = appFrom;
+            String name = appName;
+            if (app == null) return f;
+            f.kind = "app";
+            f.fromId = ControlServer.senderId(app);
+            f.fromName = NAMES.get(app);
+            f.title = name;
+            f.can = ShowState.appCan();
+            return f;
+        }
+        // A show of Luch's own is in front of the app opened before it.
+        appFrom = null;
+        appName = null;
         f.fromId = ControlServer.senderId(c);
         f.fromName = NAMES.get(c);
         long now = android.os.SystemClock.elapsedRealtime();
@@ -197,7 +257,7 @@ final class ShowWatch {
     static JSONObject command(MirrorSession.Control from, boolean paired, boolean asked, String who, JSONObject cmd)
             throws JSONException {
         String what = cmd.optString("do");
-        MirrorSession.Control owner = ControlServer.onScreen();
+        MirrorSession.Control owner = owner();
         boolean mine = owner != null && owner == from;
         MediaCast mc = MediaCast.current;
         // The cast's own sender: everything of 4b as before (rate, tracks, state, commands before the player is up).
@@ -207,7 +267,7 @@ final class ShowWatch {
         }
         JSONObject show = ShowState.show(facts(), true);
         // The show changed between the two looks: as if nothing were shown, the sender asks again.
-        if (owner == null || owner != ControlServer.onScreen()) show = none();
+        if (owner == null || owner != owner()) show = none();
         String no = ShowState.refusal(show, what, mine, paired);
         if (no != null) {
             // Only a sender that asked for 4o (want show or control) is answered with an error: an older one would
@@ -220,6 +280,7 @@ final class ShowWatch {
         String kind = show.optString("kind");
         if ("stop".equals(what)) {
             if (!mine) owner.send(ShowState.stoppedElsewhere(who));
+            if ("app".equals(kind)) closeApp();
             MirrorSession.stopFromSender(owner);
             PhotoSession.closeFrom(owner);
             MediaCast.closeFrom(owner);
