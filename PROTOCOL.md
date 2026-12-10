@@ -662,10 +662,13 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   never burnt in. A receiver whose `media_types` does not list HLS (or that sends none) gets the file as it is: there
   is nothing to convert it to.
 - **Cast, AirPlay and DLNA TVs.** A sender plans a local file for them the same way, as if their welcome said what
-  follows; they send no `cannot_decode`, so there is no retry. Only what such a TV surely does not play is
+  follows; they send no `cannot_decode`. A DLNA TV that refuses a converted playlist (a SOAP error for
+  `SetAVTransportURI` or `Play`) is sent the file as it is, once. Only what such a TV surely does not play is
   converted: a decoder said "to 4K" plays 3840x2160 at 60 in 10 bits, and its screen then shows HDR10 and HLG;
-  sound `by` decoder unless said. Google Cast (the Default Media Receiver; a converted playlist goes with
-  `hlsSegmentFormat` and `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
+  sound `by` decoder unless said. Google Cast (the Default Media Receiver; a converted playlist goes by a master
+  playlist, `master.m3u8` beside `index.m3u8`, whose one `EXT-X-STREAM-INF` gives `BANDWIDTH`, `RESOLUTION` and
+  `CODECS` as RFC 6381 names read from the init piece (`avc1.64001F`, `hvc1.2.4.L153.B0`, `av01.0.08M.10`,
+  `mp4a.40.2`, `ac-3`, `ec-3`), with `hlsSegmentFormat` and `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
   `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav`, HLS; H.264 and VP8 to 1920x1080 at 60, 8 bits;
   HEVC and VP9 to 4K, but to 1920x1080 (10 bits) on a model named with the word `HD`; AAC, MP3, Opus, Vorbis, FLAC,
   PCM; AC-3 and E-AC-3 `passthrough` (a TV without Dolby on its HDMI side is silent for them). AirPlay:
@@ -675,7 +678,10 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   types its `GetProtocolInfo` sink lists for `http-get` as `media_types`, `application/x-mpegurl` and
   `audio/x-mpegurl` taken as HLS, `video/x-mkv` as Matroska, `audio/x-ac3` and `audio/vnd.dolby.dd-raw` as AC-3;
   H.264 and HEVC to 4K; AAC and MP3, and AC-3 and E-AC-3 where the sink lists them. A sink that lists no HLS gets
-  the file as it is. HEVC goes in the pieces as `hvc1`, as Apple's players take it.
+  the file as it is, and a converted playlist is named to it as its sink names HLS, without byte seeking
+  (`DLNA.ORG_OP=00`). HEVC goes in the pieces as `hvc1`, as Apple's players take it. A sender offers AVI
+  (`video/x-msvideo`), FLV (`video/x-flv`), WMV and ASF (`video/x-ms-asf`) and MPEG program streams (`.mpg`,
+  `.mpeg`, `.vob`: `video/mpeg`) as video like any other: the plan converts them for a TV that does not list them.
 - **Who fetches.** `via:"direct"`: the receiver fetches from the internet itself (the sender may be switched off
   meanwhile). It must refuse links to loopback, link-local and private addresses other than the sender's own (a
   sender must not make the TV reach into its network), with `bad_link`. `headers` (only `Referer`, `User-Agent`,
