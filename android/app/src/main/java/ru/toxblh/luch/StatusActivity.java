@@ -1785,15 +1785,15 @@ public class StatusActivity extends Activity {
         // Only in the GitHub build, when a newer release is out (Updater).
         Updater.Release r = demo ? null : Updater.available;
         if (r == null) return;
-        if (Updater.stuckOnDebugKey(this)) {
-            content.addView(Ui.text(this, getString(R.string.update_debug_key, r.version), 15, Ui.MUTED, false),
-                    Ui.below(this, 12));
-            return;
-        }
-        if (Updater.otherKey(this, r)) {
-            // Not a button that can only fail again: what to do instead.
-            content.addView(Ui.text(this, getString(R.string.update_other_key, r.version), 15, Ui.MUTED, false),
-                    Ui.below(this, 12));
+        boolean debugKey = Updater.stuckOnDebugKey(this);
+        if (debugKey || Updater.foreignKey(this) || Updater.otherKey(this, r)) {
+            // Not a button that can only fail again (LUCH-29, LUCH-42): what to do instead, where the release is, and
+            // the button that opens it.
+            content.addView(Ui.text(this, getString(debugKey ? R.string.update_debug_key : R.string.update_other_key,
+                    r.version, Updater.RELEASE_APK, Updater.RELEASES_ALS), 15, Ui.MUTED, false), Ui.below(this, 12));
+            content.addView(Ui.button(this, getString(R.string.update_download), false, v -> openReleases()), pill(12));
+            String note = Updater.note;
+            if (note != null) content.addView(Ui.text(this, note, 15, Ui.MUTED, false), Ui.below(this, 12));
             return;
         }
         Button b = Ui.button(this, Updater.installing ? getString(R.string.update_installing) : getString(R.string.update_to, r.version),

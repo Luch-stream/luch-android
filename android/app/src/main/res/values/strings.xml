@@ -157,11 +157,11 @@
     <string name="setting_paired">Forget remembered computers (%d)</string>
     <string name="forget_title">Forget the computers remembered here (%d)?</string>
     <string name="forget_message">To show things here again, each one will need the code from this screen.</string>
-    <string name="update_other_key">Luch %s is out, but this copy is signed with another key, so it cannot update itself: uninstall it and install the new version from the releases page.</string>
+    <string name="update_other_key">Luch %1$s is out, but this copy is signed with another key than the releases, so it cannot update itself. Uninstall it, then install the new version: %2$s (also on %3$s).</string>
     <string name="pair_toast_code">%1$s wants to connect. Code: %2$s (type it there)</string>
     <string name="pair_toast_ask">%s asks to connect: open Luch on this TV to answer</string>
     <string name="send_no_capture">This device cannot share its screen: its system has no screen capture.</string>
-    <string name="update_debug_key">Luch %s is out, but this is a test build signed with the debug key: it can never update itself. Uninstall it and install luch-release.apk from the releases page.</string>
+    <string name="update_debug_key">Luch %1$s is out, but this is a test build signed with the debug key: it can never update itself. Uninstall it, then install the release: %2$s (also on %3$s).</string>
     <string name="forget_yes">Forget</string>
     <string name="blocked_row">%1$s: not let in for %2$d min after refusals</string>
     <string name="unblock">Unblock</string>
