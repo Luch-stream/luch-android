@@ -30,6 +30,9 @@ public class PlayerLineTest {
         assertEquals("2160p  ·  Speed 1×", PlayerLine.text(EN, false, null, 3840, 1600, null, 1f));
         assertEquals("720p  ·  Speed 1×", PlayerLine.text(EN, false, null, 1280, 544, null, 1f));
         assertEquals("480p  ·  Speed 1×", PlayerLine.text(EN, false, null, 640, 480, null, 1f));   // 4:3
+        assertEquals("1080p  ·  Speed 1×", PlayerLine.text(EN, false, null, 1916, 796, null, 1f));   // cropped
+        assertEquals("1080p  ·  Speed 1×", PlayerLine.text(EN, false, null, 1080, 2400, null, 1f));  // a phone's
+        assertEquals("1000p  ·  Speed 1×", PlayerLine.text(EN, false, null, 1000, 1000, null, 1f));
         assertEquals("1080p  ·  Speed 2×", PlayerLine.text(EN, false, null, 0, 0, "1080p", 2f));
         assertEquals("Speed 0.75×", PlayerLine.text(EN, false, null, 0, 0, "", 0.75f));
         assertEquals("Speed 1×", PlayerLine.text(EN, false, null, 0, 0, "—", 1f));

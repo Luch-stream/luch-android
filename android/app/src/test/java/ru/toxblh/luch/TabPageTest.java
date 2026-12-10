@@ -39,6 +39,7 @@ public class TabPageTest {
     @Test
     public void iconOnlyHttpAndOnlyWhereItMayBeFetched() throws Exception {
         assertEquals("", page("{\"title\":\"t\",\"icon\":\"data:image/png;base64,AAAA\"}", true).icon);
+        assertEquals("", page("{\"title\":\"t\",\"icon\":\"HTTPS://a.example/f.ico\"}", true).icon);
         assertEquals("", page("{\"title\":\"t\",\"icon\":\"file:///etc/passwd\"}", true).icon);
         // a direct link into the TV's network, not the sender's: refused as the media would be
         assertEquals("", TabPage.parse(new JSONObject("{\"title\":\"t\",\"icon\":\"http://10.0.0.1/f.ico\"}"), "192.168.1.20", true,

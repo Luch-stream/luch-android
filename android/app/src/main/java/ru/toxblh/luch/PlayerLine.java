@@ -22,13 +22,17 @@ final class PlayerLine {
     private PlayerLine() {
     }
 
+    private static final int[] STEPS = {360, 480, 540, 720, 1080, 1440, 2160, 4320};
+
     /**
-     * The "p" of a picture: its short side, or for one wider than 16:9 (a film's 2.4:1) the short side its width
-     * would have at 16:9, so 1920×800 is 1080p and 3840×1600 2160p, as people name them.
+     * The "p" of a picture: its short side, or for a landscape one wider than 16:9 (a film's 2.4:1) the short side
+     * its width would have at 16:9, so 1920x800 is 1080p and 3840x1600 2160p, as people name them; within 3% of a
+     * usual step (a cropped 1916x796), that step. An upright picture is its width.
      */
     static int lines(int w, int h) {
-        int lng = Math.max(w, h), shrt = Math.min(w, h);
-        return Math.max(shrt, Math.round(lng * 9f / 16f));
+        int p = w > h ? Math.max(h, Math.round(w * 9f / 16f)) : Math.min(w, h);
+        for (int s : STEPS) if (Math.abs(p - s) <= s * 0.03f) return s;
+        return p;
     }
 
     /**
