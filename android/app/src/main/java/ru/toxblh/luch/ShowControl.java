@@ -51,11 +51,25 @@ final class ShowControl {
      * refusal's detail, or null. Network: not on the main thread.
      */
     static String press(Context context, Luch.Receiver to, TvShow.Button b) {
-        if (Link.pins(context).get(to.id) == null) return "pair with this TV first";
-        Link l = null;
+        Link.Pins pins = Link.pins(context);
+        if (pins.get(to.id) == null) return "pair with this TV first";
         try {
-            l = Link.open(context, to);
-            l.hello(Link.helloFrom(context, "control"), to.id, Link.pins(context), new Link.Ui() {
+            JSONObject hello = Link.helloFrom(context, "control");
+            return press(Link.open(context, to), hello, to, pins, b);
+        } catch (IOException | JSONException | RuntimeException e) {
+            Log.i(LuchService.TAG, "show control to " + to.name + " failed: " + e);
+            return e.getMessage() == null ? "the TV did not answer" : e.getMessage();
+        }
+    }
+
+    /**
+     * The press on {@code l}, open to {@code to} (TLS for a paired TV): {@code hello} (want control) held to the TV's
+     * pin in {@code pins}, then the command. The refusal's detail, or null. Plain Java: luch-parity opens the link with
+     * an identity and pins of its own.
+     */
+    static String press(Link l, JSONObject hello, Luch.Receiver to, Link.Pins pins, TvShow.Button b) {
+        try {
+            l.hello(hello, to.id, pins, new Link.Ui() {
                 @Override
                 public void allowOnTv() {
                 }

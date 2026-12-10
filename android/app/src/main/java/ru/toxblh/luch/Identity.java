@@ -44,7 +44,8 @@ final class Identity {
     final X509Certificate cert;
     final byte[] fingerprint;
 
-    private Identity(PrivateKey key, X509Certificate cert) throws CertificateEncodingException {
+    /** A key and its certificate; package: luch-parity gives the phone one of its own (no Keystore off Android). */
+    Identity(PrivateKey key, X509Certificate cert) throws CertificateEncodingException {
         this.key = key;
         this.cert = cert;
         this.fingerprint = fingerprint(cert);

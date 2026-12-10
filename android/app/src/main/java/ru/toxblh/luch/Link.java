@@ -404,10 +404,25 @@ final class Link implements TvLink {
         return tls(context, host, port, 4000, 8000);
     }
 
-    @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint by the callers
     private static Link tls(Context context, String host, int port, int connectMs, int readMs)
             throws IOException, GeneralSecurityException {
-        Identity me = Identity.load(context, ALIAS);
+        return tls(Identity.load(context, ALIAS), (s, to) -> LanRoute.bind(context, s, to), context, host, port,
+                connectMs, readMs);
+    }
+
+    /** How a socket to a TV is routed before it connects (Android: over the LAN, past a VPN; LanRoute.bind). */
+    interface Route {
+        boolean bind(Socket s, InetAddress to);
+    }
+
+    /**
+     * TLS to {@code host}:{@code port} as {@code me}, routed by {@code route}; the receiver's certificate is in the
+     * link's peerFp, judged against the pin by the caller. Plain Java but for {@code context}, which only explains a
+     * failure (null: as it is): luch-parity drives it with an identity and pins of its own.
+     */
+    @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint by the callers
+    static Link tls(Identity me, Route route, Context context, String host, int port, int connectMs, int readMs)
+            throws IOException, GeneralSecurityException {
         byte[][] seen = new byte[1][];
         TrustManager pin = new Identity.AnyCertificate() {
             @Override
@@ -421,12 +436,12 @@ final class Link implements TvLink {
         ctx.init(new KeyManager[]{Identity.keyManager(me.key, me.cert)}, new TrustManager[]{pin}, null);
         Socket raw = new Socket();
         InetSocketAddress at = new InetSocketAddress(host, port);
-        boolean vpn = LanRoute.bind(context, raw, at.getAddress());
+        boolean vpn = route.bind(raw, at.getAddress());
         try {
             raw.connect(at, connectMs);
         } catch (IOException e) {
             raw.close();
-            throw LanRoute.explain(context, e, vpn);
+            throw context == null ? e : LanRoute.explain(context, e, vpn);
         }
         SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(raw, host, port, true);
         s.setSoTimeout(readMs);
@@ -442,27 +457,56 @@ final class Link implements TvLink {
      * when no welcome came within {@code ms} in all.
      */
     static JSONObject query(Context context, Luch.Receiver to, int ms) {
-        String pin = pins(context).get(to.id);
-        if (pin == null || to.tlsPort <= 0) return probe(context, to, ms);
-        long until = System.currentTimeMillis() + ms;
-        Link l = null;
+        JSONObject hello;
         try {
-            l = tls(context, to.address, to.tlsPort, ms, ms);
-            if (pin.equals(Pairing.hex(l.peerFp))) {   // not the TV paired with: tell it nothing
-                long left = until - System.currentTimeMillis();
-                if (left > 0) {
-                    l.send(helloFrom(context).put("v", Luch.VERSION_TLS).put("probe", true));
-                    JSONObject w = l.next(left);
-                    if ("welcome".equals(w.optString("t"))) return w;
+            hello = helloFrom(context);
+        } catch (JSONException e) {
+            return null;
+        }
+        return query(() -> Identity.load(context, ALIAS), pins(context), (s, at) -> LanRoute.bind(context, s, at), to,
+                hello, ms);
+    }
+
+    /** This phone's identity, loaded only when it is needed (a paired TV with a TLS port). */
+    interface Me {
+        Identity load() throws GeneralSecurityException, IOException;
+    }
+
+    /**
+     * The short query as {@link #query(Context, Luch.Receiver, int)}, in plain Java: {@code me} and {@code pins} are
+     * this phone's, {@code hello} its hello (sent as a probe). luch-parity drives it with an identity and pins of
+     * its own, as the app's Keystore and preferences are not there.
+     */
+    static JSONObject query(Me me, Pins pins, Route route, Luch.Receiver to, JSONObject hello, int ms) {
+        String pin = pins.get(to.id);
+        long until = System.currentTimeMillis() + ms;
+        if (pin != null && to.tlsPort > 0) {
+            Link l = null;
+            try {
+                l = tls(me.load(), route, null, to.address, to.tlsPort, ms, ms);
+                if (pin.equals(Pairing.hex(l.peerFp))) {   // not the TV paired with: tell it nothing
+                    long left = until - System.currentTimeMillis();
+                    if (left > 0) {
+                        l.send(new JSONObject(hello.toString()).put("v", Luch.VERSION_TLS).put("probe", true));
+                        JSONObject w = l.next(left);
+                        if ("welcome".equals(w.optString("t"))) return w;
+                    }
                 }
+            } catch (IOException | GeneralSecurityException | JSONException | RuntimeException e) {
+                // the plain port then
+            } finally {
+                if (l != null) l.close();
             }
-        } catch (IOException | GeneralSecurityException | JSONException | RuntimeException e) {
-            // the plain port then
-        } finally {
-            if (l != null) l.close();
         }
         long left = until - System.currentTimeMillis();
-        return left > 100 ? probe(context, to, (int) left) : null;
+        if (left <= 100) return null;
+        try (Socket s = new Socket()) {
+            InetSocketAddress at = new InetSocketAddress(to.address, to.port);
+            route.bind(s, at.getAddress());
+            return probe(s, at, new JSONObject(hello.toString()), (int) left);
+        } catch (IOException | JSONException | RuntimeException e) {
+            return null;
+        }
     }
 
     /** The receiver's TLS port from its welcome to a probe (PROTOCOL.md 1b): 0 for an older one, or none answering. */
