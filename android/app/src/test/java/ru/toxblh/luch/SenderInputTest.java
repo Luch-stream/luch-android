@@ -73,7 +73,11 @@ public class SenderInputTest {
     /** A flow replaced by a new picture's: what its reader still hands it brings nothing, nothing is left down. */
     @Test
     public void aReleasedFlowTakesNothingMore() {
-        SenderInput.Flow f = new SenderInput.Flow(0xaa, null, java.net.InetAddress.getLoopbackAddress(), 1);
+        java.util.List<String> sunk = new java.util.ArrayList<>();
+        SenderInput.Flow f = new SenderInput.Flow(0xaa, null, java.net.InetAddress.getLoopbackAddress(), 1,
+                events -> {
+                    for (InputTracker.Event e : events) sunk.add(e.type.name());
+                });
         byte[] down = InputSealedTest.hex("0300000000000001000003e800000000000000aa"
                 + "010901" + "000180004000" + "0000");
         assertEquals(1, f.take(down, down.length, 0).size());
@@ -83,5 +87,7 @@ public class SenderInputTest {
         assertEquals(0, f.take(again, again.length, 20).size());
         assertEquals(0, f.release().size());
         assertEquals(0, f.watchdog(10_000).size());
+        // handed on in order, under the flow's lock: the release's up is the last thing
+        assertEquals(java.util.Arrays.asList("TOUCH_DOWN", "TOUCH_UP"), sunk);
     }
 }

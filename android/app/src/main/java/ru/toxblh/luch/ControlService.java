@@ -45,16 +45,22 @@ public class ControlService extends AccessibilityService {
 
     @Override
     public boolean onUnbind(Intent intent) {
-        running = null;
+        if (running == this) running = null;
         reset();
         return super.onUnbind(intent);
     }
 
     @Override
     public void onDestroy() {
-        running = null;
+        if (running == this) running = null;
         reset();
         super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        screen = null;   // turned, or another size: measured again at the next event
     }
 
     @Override
@@ -128,20 +134,42 @@ public class ControlService extends AccessibilityService {
     /** The pointer drawn over the screen, or null. */
     private PointerView pointer;
 
+    /** The screen as measured, kept until the configuration changes (not measured per datagram). */
+    private DisplayMetrics screen;
+    /** Android 7: a whole stroke in flight (a swipe now would cancel it). */
+    private boolean wholeInFlight;
+
     private DisplayMetrics metrics() {
-        DisplayMetrics dm = new DisplayMetrics();
-        ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+        DisplayMetrics dm = screen;
+        if (dm == null) {
+            dm = new DisplayMetrics();
+            ((WindowManager) getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(dm);
+            screen = dm;
+        }
         return dm;
     }
 
+    /** Control ended: a stroke held is let go, gathered scrolling dropped, the pointer gone. */
     private void reset() {
         scroll.clear();
         hidePointer();
+        screen = null;
+        if (source == NONE) return;
+        source = NONE;
+        path = null;   // Android 7: a stroke not made yet is not made
+        if (Build.VERSION.SDK_INT >= 26) {
+            steps.clear();
+            if (stroke != null && continuing) {
+                steps.addLast(new int[] {UP, lastX, lastY});
+                pump();
+            }
+        }
     }
 
     private void handle(InputTracker.Event e) {
         switch (e.type) {
             case TOUCH_DOWN:
+                hidePointer();   // touch is used, not the pointer
                 if (source == NONE) contact(e.code, DOWN, e.x, e.y);
                 break;
             case TOUCH_MOVE:
@@ -151,6 +179,7 @@ public class ControlService extends AccessibilityService {
                 if (source == e.code) contact(e.code, UP, 0, 0);
                 break;
             case PEN:
+                hidePointer();
                 if (e.flag) {
                     if (source == NONE) contact(PEN, DOWN, e.x, e.y);
                     else if (source == PEN) contact(PEN, MOVE, e.x, e.y);
@@ -208,7 +237,7 @@ public class ControlService extends AccessibilityService {
 
     /** No stroke on the screen or waiting: a swipe would cancel it. */
     private boolean free() {
-        return source == NONE && stroke == null && !inFlight && steps.isEmpty() && path == null;
+        return source == NONE && stroke == null && !inFlight && steps.isEmpty() && path == null && !wholeInFlight;
     }
 
     private void contact(int who, int kind, double fx, double fy) {
@@ -237,7 +266,7 @@ public class ControlService extends AccessibilityService {
             path = null;
             long ms = Math.max(1, Math.min(GestureDescription.getMaxGestureDuration(), now - pathStart));
             try {
-                dispatch(new GestureDescription.StrokeDescription(p, 0, ms), false);
+                wholeInFlight = dispatch(new GestureDescription.StrokeDescription(p, 0, ms), WHOLE);
             } catch (RuntimeException refused) {
                 Log.w(LuchService.TAG, "control: stroke refused: " + refused);
             }
@@ -281,7 +310,7 @@ public class ControlService extends AccessibilityService {
             }
             lastX = s[1];
             lastY = s[2];
-            inFlight = dispatch(stroke, true);
+            inFlight = dispatch(stroke, PART);
             if (!inFlight) stroke = null;
         }
         swipe(scroll.next(free()));
@@ -299,7 +328,7 @@ public class ControlService extends AccessibilityService {
             p.moveTo(s[0], s[1]);
             p.lineTo(s[2], s[3]);
             try {
-                sent = dispatch(new GestureDescription.StrokeDescription(p, 0, SWIPE_MS), false);
+                sent = dispatch(new GestureDescription.StrokeDescription(p, 0, SWIPE_MS), SWIPE);
             } catch (RuntimeException refused) {
                 Log.w(LuchService.TAG, "control: swipe refused: " + refused);
             }
@@ -307,8 +336,10 @@ public class ControlService extends AccessibilityService {
         if (!sent) swipe(scroll.done(free()));
     }
 
-    /** {@code part}: a part of the stroke (else a swipe or a whole stroke of Android 7). */
-    private boolean dispatch(GestureDescription.StrokeDescription s, boolean part) {
+    /** What a gesture is: a part of a stroke (Android 8+), a whole stroke (Android 7), a swipe. */
+    private static final int PART = 0, WHOLE = 1, SWIPE = 2;
+
+    private boolean dispatch(GestureDescription.StrokeDescription s, int part) {
         GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
         return dispatchGesture(g, new GestureResultCallback() {
             @Override
@@ -323,11 +354,14 @@ public class ControlService extends AccessibilityService {
         }, null);
     }
 
-    private void ended(boolean part, boolean completed) {
-        if (part) {
+    private void ended(int part, boolean completed) {
+        if (part == PART) {
             inFlight = false;
             if (!completed || !continuing) stroke = null;   // cancelled: the rest of this stroke is dropped
             pump();
+        } else if (part == WHOLE) {
+            wholeInFlight = false;
+            swipe(scroll.next(free()));
         } else if (scroll.inFlight()) {
             swipe(scroll.done(free()));
         }
@@ -349,7 +383,7 @@ public class ControlService extends AccessibilityService {
             }
         } catch (RuntimeException refused) {   // the overlay was not allowed: clicks still work
             Log.w(LuchService.TAG, "control: no pointer: " + refused);
-            pointer = null;
+            hidePointer();
         }
     }
 
@@ -394,7 +428,9 @@ public class ControlService extends AccessibilityService {
                             | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                             | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     android.graphics.PixelFormat.TRANSLUCENT);
-            p.gravity = android.view.Gravity.TOP | android.view.Gravity.START;
+            // LEFT, not START: x counts from the screen's left edge in a right-to-left language too
+            p.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+            if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);   // not moved off the bars
             p.x = x;
             p.y = y;
             if (Build.VERSION.SDK_INT >= 28) {

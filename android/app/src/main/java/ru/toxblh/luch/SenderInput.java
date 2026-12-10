@@ -89,41 +89,57 @@ final class SenderInput {
     }
 
     /** One picture's flow: its token, tracker and key. */
+    /** Where a flow's events go: ControlService.inject in the app, a list in the tests. */
+    interface Sink {
+        void put(List<InputTracker.Event> events);
+    }
+
+    /**
+     * One picture's flow: its token, tracker and key. Its events are handed on under its lock, so none taken before
+     * its release can land after the release's own.
+     */
     static final class Flow {
         final long token;
         final InputTracker tracker;
         final MediaCrypt seal;
         final InetAddress peer;
         final int port;
+        private final Sink sink;
         /** Released (a new picture's flow took over, or the end): what comes after brings nothing. */
         private boolean dead;
 
-        Flow(long token, MediaCrypt seal, InetAddress peer, int port) {
+        Flow(long token, MediaCrypt seal, InetAddress peer, int port, Sink sink) {
             this.token = token;
             this.tracker = new InputTracker(token);
             this.seal = seal;
             this.peer = peer;
             this.port = port;
+            this.sink = sink;
+        }
+
+        private List<InputTracker.Event> out(List<InputTracker.Event> events) {
+            if (!events.isEmpty()) sink.put(events);
+            return events;
         }
 
         synchronized List<InputTracker.Event> take(byte[] buf, int len, long now) {
-            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : tracker.take(buf, len, seal, now);
+            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : out(tracker.take(buf, len, seal, now));
         }
 
         synchronized List<InputTracker.Event> watchdog(long now) {
-            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : tracker.watchdog(now);
+            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : out(tracker.watchdog(now));
         }
 
         /** Everything held let go; the flow goes on (control taken back, maybe granted again). */
         synchronized List<InputTracker.Event> letGo() {
-            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : tracker.releaseAll();
+            return dead ? java.util.Collections.<InputTracker.Event>emptyList() : out(tracker.releaseAll());
         }
 
         /** Everything held let go, once; nothing more from this flow. */
         synchronized List<InputTracker.Event> release() {
             if (dead) return java.util.Collections.emptyList();
             dead = true;
-            return tracker.releaseAll();
+            return out(tracker.releaseAll());
         }
     }
 
@@ -171,30 +187,37 @@ final class SenderInput {
                 Log.w(LuchService.TAG, "input: no key for sealed input: " + e);
             }
         }
-        Flow old = flow;
-        flow = new Flow(token(), seal, peer, port);
         granted = false;   // the new flow is granted again below (or not at all)
-        if (old != null) ControlService.inject(old.release());
+        Flow old = flow;
+        flow = new Flow(token(), seal, peer, port, ControlService::inject);
+        if (old != null) old.release();
         if (reader == null) {
             reader = new Thread(() -> read(udp), "luch-sender-input");
             reader.start();
         }
         if (gate.answered == null && ControlService.on() && always()) gate.answer("always");
-        if (gate.granted() && !ControlService.on()) takeBack(false);
-        else if (gate.granted()) grant(gate.answered);
+        if (gate.granted() && !ControlService.on()) {
+            // granted before, the service off since: this new picture is not controlled, and the person is told
+            gate.revoke();
+            ControlService.endControl();
+            sendRaw(offMessage());
+            tellCannot(InputWords.Reason.SERVICE_OFF);
+        } else if (gate.granted()) {
+            grant(gate.answered);
+        }
     }
 
     /**
-     * The control service went off while control was granted: {@code "grant":"off"} (4i), everything let go, and the
-     * person told why; the next request asks again. {@code release}: the flow's held input is let go too.
+     * The control service went off while control was granted (the reader's check): {@code "grant":"off"} (4i),
+     * everything let go, and the person told why; the next request asks again. Once: the check runs outside the lock.
      */
-    private synchronized void takeBack(boolean release) {
-        if (stopped) return;
+    private synchronized void takeBack() {
+        if (stopped || !granted) return;
         granted = false;
         gate.revoke();
+        ControlService.endControl();   // before the release: nothing gathered is swiped at the end
         Flow f = flow;
-        if (release && f != null) ControlService.inject(f.letGo());
-        ControlService.endControl();
+        if (f != null) f.letGo();
         sendRaw(offMessage());
         tellCannot(InputWords.Reason.SERVICE_OFF);
     }
@@ -216,7 +239,10 @@ final class SenderInput {
     /** {@code {"t":"input_request"}}: answered at once, or the person is asked. True when the message was input's. */
     synchronized boolean handle(JSONObject m) {
         if (!"input_request".equals(m.optString("t"))) return false;
+        if (stopped) return true;   // the session ended: no question, no answer
         InputWords.Reason cannot = InputWords.reason(Build.VERSION.SDK_INT, ControlService.on());
+        // the service back on after it was taken back: an "always" from before holds again
+        if (cannot == null && gate.answered == null && !gate.asking && always()) gate.answer("always");
         String now = flow == null ? "no" : gate.request(cannot);
         if (cannot != null) tellCannot(cannot);
         if (now != null) {
@@ -315,9 +341,9 @@ final class SenderInput {
         sending.shutdown();
         InputAsk.withdraw(context, reply);
         cancelCannot();
+        ControlService.endControl();   // before the release: nothing gathered is swiped at the end
         Flow f = flow;
-        if (f != null) ControlService.inject(f.release());
-        ControlService.endControl();
+        if (f != null) f.release();
     }
 
     /** The video socket's incoming datagrams: input from the receiver, others dropped; the watchdog every 100 ms. */
@@ -334,7 +360,7 @@ final class SenderInput {
                     Flow f = flow;
                     // before the grant, from elsewhere or to another picture's port: dropped
                     if (f != null && granted && f.peer.equals(p.getAddress()) && f.port == p.getPort()) {
-                        ControlService.inject(f.take(buf, p.getLength(), SystemClock.elapsedRealtime()));
+                        f.take(buf, p.getLength(), SystemClock.elapsedRealtime());
                     }
                 } catch (SocketTimeoutException quiet) {
                     // the watchdog below
@@ -343,15 +369,15 @@ final class SenderInput {
                 if (now - tick >= 100) {
                     tick = now;
                     Flow f = flow;
-                    if (f != null) ControlService.inject(f.watchdog(now));
-                    if (granted && !ControlService.on()) takeBack(true);
+                    if (f != null) f.watchdog(now);
+                    if (granted && !ControlService.on()) takeBack();
                 }
             }
         } catch (IOException closed) {
             // the session's socket closed: the end
         } finally {
             Flow f = flow;
-            if (f != null) ControlService.inject(f.release());
+            if (f != null) f.release();
         }
     }
 }

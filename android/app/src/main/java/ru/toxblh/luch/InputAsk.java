@@ -37,10 +37,13 @@ public class InputAsk extends Activity {
     private static String tv;
     /** The question on the screen now, to be taken away when it no longer stands. */
     private static InputAsk shown;
+    /** The running question's two-minute timer: taken away with its question, so it never answers a later one. */
+    private static Runnable timer;
 
     /** Asks on the main thread; {@code reply} is called once, on the main thread. */
     static void ask(Context context, String tvName, Reply reply) {
         MAIN.post(() -> {
+            if (timer != null) MAIN.removeCallbacks(timer);
             if (waiting != null) waiting.answer("no");   // one question at a time: an older one is let go
             waiting = reply;
             tv = InputWords.name(tvName);
@@ -51,9 +54,14 @@ public class InputAsk extends Activity {
             } catch (RuntimeException blocked) {
                 // the notification is the way then
             }
-            MAIN.postDelayed(() -> {
-                if (waiting == reply) answer(context, "no");   // no answer is a no, as luchd's and the Mac's
-            }, WAIT_MS);
+            Runnable t = new Runnable() {
+                @Override
+                public void run() {
+                    if (timer == this) answer(context, "no");   // no answer is a no, as luchd's and the Mac's
+                }
+            };
+            timer = t;
+            MAIN.postDelayed(t, WAIT_MS);
         });
     }
 
@@ -74,6 +82,8 @@ public class InputAsk extends Activity {
     }
 
     private static void close(Context context) {
+        if (timer != null) MAIN.removeCallbacks(timer);
+        timer = null;
         ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
         InputAsk a = shown;
         shown = null;
