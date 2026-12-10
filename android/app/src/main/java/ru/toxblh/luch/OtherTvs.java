@@ -70,13 +70,14 @@ final class OtherTvs {
             OtherTv seen = byId.get(t.id);
             if (seen == null || (!ipv4(seen.address) && ipv4(t.address))) byId.put(t.id, t);
         }
+        // addresses compared as addresses: spelling and a link-local zone left out
         List<String> luchAt = new ArrayList<>();
-        for (Luch.Receiver r : luch) luchAt.add(r.address);
+        for (Luch.Receiver r : luch) luchAt.add(key(r.address));
         Map<String, List<OtherTv>> byAddress = new LinkedHashMap<>();
         for (OtherTv t : byId.values()) {
-            if (luchAt.contains(t.address)) continue;
-            List<OtherTv> ways = byAddress.get(t.address);
-            if (ways == null) byAddress.put(t.address, ways = new ArrayList<>());
+            if (luchAt.contains(key(t.address))) continue;
+            List<OtherTv> ways = byAddress.get(key(t.address));
+            if (ways == null) byAddress.put(key(t.address), ways = new ArrayList<>());
             boolean sameWay = false;
             for (OtherTv w : ways) sameWay |= w.way.equals(t.way);
             if (!sameWay) ways.add(t);
@@ -88,6 +89,11 @@ final class OtherTvs {
             out.add(new Row(ways, first));
         }
         return out;
+    }
+
+    private static String key(String address) {
+        Address a = Address.parse(address);
+        return a == null ? String.valueOf(address) : a.bare();
     }
 
     private static boolean ipv4(String a) {

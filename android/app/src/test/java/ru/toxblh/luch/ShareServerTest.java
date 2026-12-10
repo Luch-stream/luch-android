@@ -3,6 +3,7 @@ package ru.toxblh.luch;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -163,6 +164,23 @@ public class ShareServerTest {
                     .startsWith("http://[2001:db8::20]:" + srv.port() + "/"));
             Answer a = get(v6, srv.port(), "GET", path(url), null);
             assertTrue(a.head, a.head.startsWith("HTTP/1.1 200 OK\r\n"));
+        }
+        // a global receiver: its /64; a link-local one: that address alone; IPv4: that address alone
+        try (ShareServer srv = new ShareServer(v6, InetAddress.getByName("2001:db8:0:1::20"))) {
+            assertTrue(srv.accepts(InetAddress.getByName("2001:db8:0:1::20")));
+            assertTrue(srv.accepts(InetAddress.getByName("2001:db8:0:1:1c2b:3cff:fe4d:5e6f")));
+            assertFalse(srv.accepts(InetAddress.getByName("2001:db8:0:2::20")));
+            assertFalse(srv.accepts(InetAddress.getByName("192.168.1.20")));
+        }
+        try (ShareServer srv = new ShareServer(v6, InetAddress.getByName("fe80::20"))) {
+            assertTrue(srv.accepts(InetAddress.getByName("fe80::20")));
+            assertFalse(srv.accepts(InetAddress.getByName("fe80::21")));
+        }
+        try (ShareServer srv = new ShareServer(v6, InetAddress.getByName("192.168.1.20"))) {
+            assertTrue(srv.accepts(InetAddress.getByName("192.168.1.20")));
+            assertTrue(srv.accepts(InetAddress.getByAddress(new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1,
+                    (byte) 192, (byte) 168, 1, 20})));
+            assertFalse(srv.accepts(InetAddress.getByName("192.168.1.21")));
         }
     }
 

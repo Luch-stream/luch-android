@@ -56,6 +56,24 @@ public class SenderPathTest {
         }
     }
 
+    /** A port taken is said so; a family or address the system lacks (EADDRNOTAVAIL) falls back to IPv4. */
+    @Test
+    public void aTakenPortIsNotAMissingFamily() throws Exception {
+        assertTrue(DualStack.taken(new java.net.BindException("Address already in use")));
+        assertTrue(DualStack.taken(new java.net.BindException("bind failed: EADDRINUSE (Address already in use)")));
+        assertFalse(DualStack.taken(new java.net.BindException("bind failed: EADDRNOTAVAIL (Cannot assign requested address)")));
+        assertFalse(DualStack.taken(new java.net.SocketException("Protocol family unavailable")));
+        try (ServerSocket first = new ServerSocket()) {
+            DualStack.bind(first, 0);
+            try (ServerSocket second = new ServerSocket()) {
+                DualStack.bind(second, first.getLocalPort());
+                throw new AssertionError("bound a taken port");
+            } catch (java.net.BindException expected) {
+                assertTrue(DualStack.taken(expected));
+            }
+        }
+    }
+
     /** Media comes to one port from either family; only the control connection's address, in its family, is taken. */
     @Test
     public void mediaOnlyFromTheControlAddress() throws Exception {
@@ -129,7 +147,8 @@ public class SenderPathTest {
     /** Links that need no zone are fetched as they are; a link-local one goes through the relay on loopback. */
     @Test
     public void onlyALinkLocalLinkIsRelayed() throws Exception {
-        try (SenderPath path = new SenderPath(V6, V6)) {
+        Inet6Address ll = Inet6Address.getByAddress(null, Address.parse("fe80::1").bytes(), 993);
+        try (SenderPath path = new SenderPath(ll, ll)) {
             assertEquals("http://192.168.1.20:47810/a/b?c=d", path.fetchUrl("http://192.168.1.20:47810/a/b?c=d"));
             assertEquals("http://[2001:db8::20]:47810/a", path.fetchUrl("http://[2001:db8::20]:47810/a"));
             String r = path.fetchUrl("http://[fe80::1]:47810/t0k/0/a%20b.jpg?x=1");
@@ -137,6 +156,41 @@ public class SenderPathTest {
             assertEquals(r, path.fetchUrl("http://[fe80::1]:47810/t0k/0/a%20b.jpg?x=1"));   // the same relay
         }
         assertEquals("http://[fe80::1]:1/a", SenderPath.fetchUrl(null, "http://[fe80::1]:1/a"));
+    }
+
+    /** The relay goes to the control connection's peer only, whoever asks for it. */
+    @Test(expected = IOException.class)
+    public void aRelayToAnotherHostIsRefused() throws Exception {
+        try (SenderPath path = new SenderPath(V6, V6)) {
+            path.relay("fe80::2", 47810);
+        }
+    }
+
+    /** The connection's end closes the relay and what is under way through it; a refused accept is not its end. */
+    @Test
+    public void closeEndsTheConnectionsUnderWay() throws Exception {
+        try (ServerSocket quiet = new ServerSocket(0, 8, V6)) {
+            SenderPath path = new SenderPath(V6, V6);
+            int port = path.relay("::1", quiet.getLocalPort());
+            try (Socket player = new Socket(V4, port); Socket sender = quiet.accept()) {
+                long until = System.currentTimeMillis() + 2000;
+                while (path.relayed() < 2 && System.currentTimeMillis() < until) Thread.sleep(10);
+                assertEquals(2, path.relayed());
+                path.close();
+                player.setSoTimeout(2000);
+                assertEquals(-1, player.getInputStream().read());   // closed under it
+                sender.setSoTimeout(2000);
+                assertEquals(-1, sender.getInputStream().read());
+                assertEquals(0, path.relayed());
+            }
+            try (Socket late = new Socket()) {
+                late.connect(new InetSocketAddress(V4, port), 1000);
+                late.setSoTimeout(1000);
+                assertEquals(-1, late.getInputStream().read());
+            } catch (IOException refused) {
+                // the relay's port is gone: as good
+            }
+        }
     }
 
     /** The relay fetches from the control connection's own address: a sender takes the fetch only from there. */

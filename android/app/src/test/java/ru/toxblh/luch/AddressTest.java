@@ -95,6 +95,28 @@ public class AddressTest {
         assertEquals("192.168.1.20:47800", Address.hostPort("192.168.1.20", 47800));
     }
 
+    /** As Python's ipaddress: a dotted quad only as the last 32 bits, hex digits only in ASCII. */
+    @Test
+    public void strictIpv6Text() {
+        assertEquals("::102:304", Address.parse("::1.2.3.4").bare());
+        assertEquals("1::102:304", Address.parse("1::1.2.3.4").bare());
+        assertNull(Address.parse("1.2.3.4::"));
+        assertNull(Address.parse("1:2.3.4.5::1"));
+        assertNull(Address.parse("1:2:3:4:5:6:1.2.3.4:8"));
+        assertNull(Address.parse("fe80::\u0661"));   // ARABIC-INDIC DIGIT ONE
+        assertNull(Address.parse("fe80::\uff11"));   // FULLWIDTH DIGIT ONE
+        assertNull(Address.parse("\u0661.2.3.4"));
+    }
+
+    /** A broken escape in a link's host is kept as Python's unquote keeps it, so the zone after it is dropped. */
+    @Test
+    public void aBrokenEscapeIsKept() {
+        assertEquals("fe80::1", Address.readLink("luch://connect?host=fe80::1%wlan0&port=47800", 47800).host);
+        assertEquals("fe80::1", Address.readLink("luch://connect?host=[fe80::1%wlan0]", 47800).host);
+        assertEquals("fe80::1", Address.readLink("luch://connect?host=[fe80::1%25en0]", 47800).host);
+        assertEquals("192.168.1.20", Address.readLink("luch://connect?host=192.168.1.20%2", 47800).host);
+    }
+
     /** Limits and bans count a global IPv6 address by its /64 (PROTOCOL.md 2, 3a), the rest by the address. */
     @Test
     public void peerKeyIsTheSlash64() {
@@ -132,6 +154,12 @@ public class AddressTest {
         Inet6Address scope3 = Inet6Address.getByAddress(null, ll, 993), scope4 = Inet6Address.getByAddress(null, ll, 994);
         assertTrue(Address.sameSource(scope3, Inet6Address.getByAddress(null, ll, 993)));
         assertFalse(Address.sameSource(scope3, scope4));
+        // a link-local address is the same only on the same interface: no scope is not any scope
+        Inet6Address none = Inet6Address.getByAddress(null, ll, 0);
+        assertFalse(Address.sameSource(scope3, none));
+        assertFalse(Address.sameSource(none, scope3));
+        assertTrue(Address.sameSource(none, Inet6Address.getByAddress(null, ll, 0)));
+        assertTrue(Address.sameSource(mapped, v4));
         assertTrue(Address.sameSource(InetAddress.getByName("2001:db8::20"), InetAddress.getByName("2001:db8:0:0::20")));
         assertFalse(Address.sameSource(InetAddress.getByName("2001:db8::20"), InetAddress.getByName("2001:db8::21")));
         assertFalse(Address.sameSource(null, v4));
@@ -161,6 +189,27 @@ public class AddressTest {
         assertEquals("fe80::2", Address.scoped("fe80::2", InetAddress.getByName("192.168.1.20")).toString());
     }
 
+    /** What NsdManager resolved, with the interface it found the service on: the pick rule, never a VPN's. */
+    @Test
+    public void pickOfResolved() throws Exception {
+        List<InetAddress> all = Arrays.asList(InetAddress.getByName("2001:db8::20"), InetAddress.getByName("192.168.1.20"));
+        assertEquals("192.168.1.20", Address.pickOf(all, "wlan0"));
+        assertNull(Address.pickOf(all, "tun0"));
+        assertNull(Address.pickOf(all, "wg0"));
+        Inet6Address ll = Inet6Address.getByAddress(null, Address.parse("fe80::1").bytes(), 993);
+        assertEquals("fe80::1%wlan0", Address.pickOf(Arrays.<InetAddress>asList(ll), "wlan0"));
+        assertEquals("fe80::1%993", Address.pickOf(Arrays.<InetAddress>asList(ll), ""));   // no interface named: its scope
+        assertNull(Address.pickOf(new ArrayList<InetAddress>(), "wlan0"));
+    }
+
+    /** Host headers and a person's lines name an IPv6 address in brackets. */
+    @Test
+    public void hostHeaders() {
+        assertEquals("[2001:db8::20]:7000", AirPlayPlay.hostHeader("2001:db8::20", 7000));
+        assertEquals("[fe80::1]:7000", AirPlayPlay.hostHeader("fe80::1%wlan0", 7000));
+        assertEquals("192.168.1.20:7000", AirPlayPlay.hostHeader("192.168.1.20", 7000));
+    }
+
     /** The QR code's host (PROTOCOL.md 1e): IPv4 first, else a stable global or ULA IPv6, else link-local; no zone. */
     @Test
     public void qrHost() {
@@ -180,5 +229,11 @@ public class AddressTest {
                 new Address.Own("192.168.49.1", "p2p-wlan0-0", false), new Address.Own("127.0.0.1", "lo", false),
                 new Address.Own("::1", "lo", false))));
         assertEquals("169.254.3.4", Address.qrHost(Arrays.asList(new Address.Own("169.254.3.4", "eth0", false))));
+        // a page a phone's browser opens (the report page): never a link-local IPv6 host, which needs a zone there
+        List<Address.Own> llOnly = Arrays.asList(new Address.Own("fe80::1%wlan0", "wlan0", false));
+        assertEquals("[fe80::1]", Address.qrHost(llOnly));
+        assertNull(Address.browserHost(llOnly));
+        assertEquals("[2001:db8::20]", Address.browserHost(Arrays.asList(new Address.Own("fe80::1%wlan0", "wlan0", false),
+                new Address.Own("2001:db8::20", "wlan0", false))));
     }
 }

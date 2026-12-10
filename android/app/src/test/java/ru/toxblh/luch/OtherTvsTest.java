@@ -113,6 +113,15 @@ public class OtherTvsTest {
         assertEquals("dlna:abc-2", withLuch.get(0).receiver.id);
     }
 
+    /** An IPv6 address is compared as an address: a Luch receiver at its link-local one with a zone hides the TV. */
+    @Test
+    public void aLuchReceiverOverIpv6HidesTheTv() {
+        OtherTv cast = OtherTv.cast(txt("id", "c6", "fn", "Living room TV"), "x", "fe80::1c2b:3cff:fe4d:5e6f", 8009);
+        Luch.Receiver luch = new Luch.Receiver("r6", "Living room TV", "", "fe80::1c2b:3cff:fe4d:5e6f%wlan0", Luch.PORT, "");
+        assertTrue(OtherTvs.rows(Collections.singletonList(cast), Collections.singletonList(luch)).isEmpty());
+        assertEquals(1, OtherTvs.rows(Collections.singletonList(cast), Collections.<Luch.Receiver>emptyList()).size());
+    }
+
     /** A Cast device without a screen ("ca" bit 0 off: a speaker, a speaker group) is no TV, as luchd reads it. */
     @Test
     public void castSpeakersAndGroupsAreNotListed() {

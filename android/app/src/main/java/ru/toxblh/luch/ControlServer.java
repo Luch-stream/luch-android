@@ -95,6 +95,7 @@ final class ControlServer {
             } catch (IOException taken) {
                 socket.close();
                 socket = new ServerSocket();
+                socket.setReuseAddress(true);
                 DualStack.bind(socket, 0);
             }
         } catch (IOException e) {
@@ -124,6 +125,7 @@ final class ControlServer {
             } catch (IOException taken) {
                 ss.close();
                 ss = (javax.net.ssl.SSLServerSocket) identity.tls().getServerSocketFactory().createServerSocket();
+                ss.setReuseAddress(true);
                 DualStack.bind(ss, 0);
             }
             ss.setNeedClientAuth(true);

@@ -61,6 +61,14 @@ final class ShareServer implements Closeable {
         accept.start();
     }
 
+    /**
+     * Whether a fetch from {@code from} is the receiver's: its control address, IPv4 or link-local IPv6 exactly, a
+     * global IPv6 one by its /64 (it may fetch from a temporary address of its own, PROTOCOL.md 2).
+     */
+    boolean accepts(InetAddress from) {
+        return Address.samePeer(from, client);
+    }
+
     int port() {
         return server.getLocalPort();
     }
@@ -132,7 +140,7 @@ final class ShareServer implements Closeable {
         try (Socket s = c) {
             // only the receiver this was shared with: its control address, or for a global IPv6 one its /64 (it may
             // fetch from a temporary address of its own, PROTOCOL.md 2)
-            if (!Address.samePeer(s.getInetAddress(), client)) return;
+            if (!accepts(s.getInetAddress())) return;
             s.setSoTimeout(10_000);
             InputStream in = new BufferedInputStream(s.getInputStream());
             String request = line(in);

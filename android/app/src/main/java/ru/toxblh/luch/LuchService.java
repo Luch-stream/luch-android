@@ -363,7 +363,10 @@ public class LuchService extends Service {
                 String id = text(txt, "id", s.getServiceName());
                 String name = text(txt, "name", s.getServiceName());
                 String host = Compat.nsdHost(LuchService.this, s);   // IPv4 first, IPv6 with its zone (PROTOCOL.md 2)
-                if (s.getServiceType() != null && s.getServiceType().contains("luchsrc")) {
+                if (host.isEmpty()) {
+                    // only through a VPN or with no address: not a peer on this LAN (PROTOCOL.md 2)
+                    Log.i(TAG, "found with no LAN address, left out: " + name);
+                } else if (s.getServiceType() != null && s.getServiceType().contains("luchsrc")) {
                     Log.i(TAG, "sender nearby: " + name + " " + host + " id=" + id + " ask=" + text(txt, "ask", "-"));
                     Luch.nearby(s.getServiceName(), new Luch.Peer(id, name, host, ScreenAsk.port(text(txt, "ask", "")),
                             Luch.Peer.asksScreen(text(txt, "asks", ""))));

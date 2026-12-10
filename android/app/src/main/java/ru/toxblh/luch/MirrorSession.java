@@ -639,7 +639,8 @@ final class MirrorSession {
                 lastPacket = SystemClock.uptimeMillis();
                 bytesIn += p.getLength();
                 videoDatagrams++;
-                if (first) {
+                // the first datagram from the control connection's address: the input goes back to it, never to another's
+                if (first && Address.sameSource(from, p.getAddress())) {
                     first = false;
                     long late = noPicture.video(lastPacket);
                     Log.i(LuchService.TAG, "video from " + p.getAddress().getHostAddress() + ":" + p.getPort() + ", "

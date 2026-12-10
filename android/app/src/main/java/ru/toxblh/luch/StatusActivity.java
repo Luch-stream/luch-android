@@ -210,7 +210,12 @@ public class StatusActivity extends Activity {
         new Thread(() -> {
             String zoned = Compat.reachLinkLocal(this, host, port);
             runOnUiThread(() -> {
-                if (!isFinishing()) askToShow(new Luch.Receiver(host, title, "", zoned, port, ""), host);
+                if (isFinishing() || isDestroyed()) return;
+                if (zoned == null) {   // no link-local address of this phone's on a LAN: nothing reaches it
+                    Toast.makeText(this, getString(R.string.link_no_ipv6, host), Toast.LENGTH_LONG).show();
+                    return;
+                }
+                askToShow(new Luch.Receiver(host, title, "", zoned, port, ""), host);
             });
         }, "luch-link-zone").start();
     }

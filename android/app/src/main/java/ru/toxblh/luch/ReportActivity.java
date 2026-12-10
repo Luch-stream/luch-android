@@ -126,8 +126,13 @@ public final class ReportActivity extends Activity {
     /** On a TV that sends reports: the page and its QR code. A phone's own form has its gallery at hand. */
     private void openPage() {
         if (!tv || dsn == null) return;
-        String address = Compat.lanHost(this);   // IPv4, else IPv6 in brackets (PROTOCOL.md 1e)
-        if (address.equals("?")) return;   // no network: no page nobody could reach
+        // IPv4, else a global IPv6 in brackets (PROTOCOL.md 1e); never a link-local one, which a browser cannot open
+        String address = Compat.browserHost(this);
+        if (address.equals("?")) {
+            // no network, or a link-local IPv6 address alone: no page nobody could reach
+            Log.i(LuchService.TAG, "report page: no address a phone's browser can open");
+            return;
+        }
         synchronized (PAGES) {
             page = PAGES.get(form.id);
             if (page == null) {

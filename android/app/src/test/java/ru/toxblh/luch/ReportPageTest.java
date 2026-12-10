@@ -175,8 +175,16 @@ public class ReportPageTest {
             assertTrue(a, ReportPage.lan(InetAddress.getByName(a)));
         }
         for (String a : new String[]{"8.8.8.8", "100.64.0.1", "2001:db8::1", "2a00:1450::1"}) {
-            assertFalse(a, ReportPage.lan(InetAddress.getByName(a)));
+            assertFalse(a, ReportPage.lan(InetAddress.getByName(a), new java.util.ArrayList<ReportPage.Prefix>()));
         }
+        // an IPv6 network with global addresses: a phone in this device's own /64 is on the LAN, others are not
+        java.util.List<ReportPage.Prefix> own = java.util.Arrays.asList(
+                new ReportPage.Prefix(InetAddress.getByName("2001:db8:0:1::20"), 64),
+                new ReportPage.Prefix(InetAddress.getByName("fe80::20"), 64));
+        assertTrue(ReportPage.lan(InetAddress.getByName("2001:db8:0:1:1c2b:3cff:fe4d:5e6f"), own));
+        assertFalse(ReportPage.lan(InetAddress.getByName("2001:db8:0:2::5"), own));
+        assertFalse(ReportPage.lan(InetAddress.getByName("2a00:1450::1"), own));
+        assertFalse(ReportPage.lan(InetAddress.getByName("8.8.8.8"), own));
     }
 
     @Test

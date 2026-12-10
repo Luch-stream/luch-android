@@ -100,13 +100,25 @@ final class SenderPath implements Closeable {
         }
     }
 
-    /** The loopback port that relays to {@code host}:{@code port}, made once. */
+    /** At most this many connections through one relay at once (a player opens a few; more is no player). */
+    static final int MAX_CONNECTIONS = 16;
+    /** The sender silent this long on a relayed connection: it is closed (the player opens it again). */
+    static final int SILENT_MS = 120_000;
+
+    /**
+     * The loopback port that relays to {@code host}:{@code port}, made once; only to the control connection's own
+     * peer (the links were checked to be the sender's: this holds it whatever calls).
+     */
     synchronized int relay(String host, int port) throws IOException {
         if (closed) throw new IOException("the connection ended");
-        String key = Address.hostPort(host, port);
+        Address to = Address.parse(host), from = Address.of(peer);
+        if (to == null || from == null || !Address.sameHost(to.bare(), from.bare())) {
+            throw new IOException("not the sender's address");
+        }
+        String key = Address.hostPort(to.bare(), port);
         Relay r = relays.get(key);
         if (r == null) {
-            r = new Relay(host, port);
+            r = new Relay(to.bare(), port);
             relays.put(key, r);
         }
         return r.server.getLocalPort();
@@ -124,6 +136,8 @@ final class SenderPath implements Closeable {
         final ServerSocket server;
         final String host;
         final int port;
+        /** The player's sockets and the sender's, while their connection lasts: closed with the relay. */
+        private final java.util.Set<Socket> open = new java.util.HashSet<>();
 
         Relay(String host, int port) throws IOException {
             this.host = host;
@@ -140,43 +154,85 @@ final class SenderPath implements Closeable {
                 try {
                     in = server.accept();
                 } catch (IOException e) {
-                    return;
+                    if (server.isClosed()) return;
+                    continue;   // one failed accept (a connection reset before it was taken): the next
                 }
-                Thread t = new Thread(() -> {
-                    try (Socket player = in; Socket out = connect(host, port, 5000)) {
-                        copy(out.getInputStream(), player.getOutputStream(), player);
-                        // the player's request, and its close: both ends then (no player half-closes over HTTP)
-                        pump(player.getInputStream(), out.getOutputStream());
-                    } catch (IOException e) {
-                        // the player or the sender went: its connection here goes too
+                synchronized (this) {
+                    if (open.size() >= 2 * MAX_CONNECTIONS) {
+                        closeQuietly(in);
+                        continue;
                     }
-                }, "luch-relay-conn");
+                    open.add(in);
+                }
+                Thread t = new Thread(() -> relayOne(in), "luch-relay-conn");
                 t.setDaemon(true);
                 t.start();
             }
         }
 
+        private void relayOne(Socket player) {
+            Socket out = null;
+            try {
+                out = connect(host, port, 5000);
+                synchronized (this) {
+                    if (server.isClosed()) return;
+                    open.add(out);
+                }
+                out.setSoTimeout(SILENT_MS);
+                Socket sender = out;
+                // either way ending ends both: the player closing, the sender done or silent
+                Thread back = new Thread(() -> {
+                    try {
+                        pump(sender.getInputStream(), player.getOutputStream());
+                    } catch (IOException ignored) {
+                        // one side went
+                    } finally {
+                        closeQuietly(player);
+                        closeQuietly(sender);
+                    }
+                }, "luch-relay-back");
+                back.setDaemon(true);
+                back.start();
+                pump(player.getInputStream(), out.getOutputStream());
+            } catch (IOException e) {
+                // the player or the sender went: its connection here goes too
+            } finally {
+                closeQuietly(player);
+                if (out != null) closeQuietly(out);
+                synchronized (this) {
+                    open.remove(player);
+                    if (out != null) open.remove(out);
+                }
+            }
+        }
+
+        synchronized int connections() {
+            return open.size();
+        }
+
         @Override
         public void close() {
-            try {
-                server.close();
-            } catch (IOException ignored) {
-                // closed already
+            closeQuietly(server);
+            synchronized (this) {
+                for (Socket s : open) closeQuietly(s);
+                open.clear();
             }
         }
     }
 
-    private static void copy(InputStream from, OutputStream to, Socket done) {
-        Thread t = new Thread(() -> {
-            try {
-                pump(from, to);
-                done.shutdownOutput();
-            } catch (IOException ignored) {
-                // one side closed
-            }
-        }, "luch-relay-back");
-        t.setDaemon(true);
-        t.start();
+    /** How many sockets the relays hold now (tests). */
+    synchronized int relayed() {
+        int n = 0;
+        for (Relay r : relays.values()) n += r.connections();
+        return n;
+    }
+
+    private static void closeQuietly(Closeable c) {
+        try {
+            c.close();
+        } catch (IOException ignored) {
+            // closed already
+        }
     }
 
     private static void pump(InputStream from, OutputStream to) throws IOException {

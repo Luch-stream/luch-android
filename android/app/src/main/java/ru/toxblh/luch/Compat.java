@@ -79,8 +79,9 @@ final class Compat {
         }
     }
 
-    /** IFA_F_TEMPORARY and IFA_F_DEPRECATED (linux/if_addr.h), as LinkAddress.getFlags says them. */
-    private static final int IFA_F_TEMPORARY = 0x01, IFA_F_DEPRECATED = 0x20;
+    /** linux/if_addr.h's flags, as LinkAddress.getFlags says them. */
+    private static final int IFA_F_TEMPORARY = 0x01, IFA_F_DADFAILED = 0x08, IFA_F_DEPRECATED = 0x20,
+            IFA_F_TENTATIVE = 0x40;
 
     /**
      * The host of this receiver's QR code and its other links (PROTOCOL.md 1e, Address.qrHost): IPv4 on the LAN,
@@ -88,6 +89,12 @@ final class Compat {
      */
     static String lanHost(Context context) {
         String h = Address.qrHost(ownAddresses(context));
+        return h == null ? "?" : h;
+    }
+
+    /** As {@link #lanHost}, for a page a phone's browser opens: no link-local IPv6 host (a browser takes no zone). */
+    static String browserHost(Context context) {
+        String h = Address.browserHost(ownAddresses(context));
         return h == null ? "?" : h;
     }
 
@@ -112,6 +119,8 @@ final class Compat {
                     if (lp == null) continue;
                     String iface = lp.getInterfaceName();
                     for (android.net.LinkAddress a : lp.getLinkAddresses()) {
+                        // not yet usable (duplicate address detection under way) or refused by it: nobody reaches it
+                        if ((a.getFlags() & (IFA_F_TENTATIVE | IFA_F_DADFAILED)) != 0) continue;
                         boolean temporary = (a.getFlags() & (IFA_F_TEMPORARY | IFA_F_DEPRECATED)) != 0;
                         out.add(new Address.Own(Address.text(a.getAddress()), iface, temporary));
                     }
@@ -137,6 +146,7 @@ final class Compat {
     /**
      * A link-local {@code host} (a QR code's, without a zone) with the zone of the LAN interface it answers on: each of
      * this device's LAN interfaces in turn (PROTOCOL.md 1e), the first when none answers within a second and a half.
+     * Null when this device has no link-local address on a LAN: nothing reaches it from here.
      */
     static String reachLinkLocal(Context context, String host, int port) {
         java.util.List<String> ifaces = new java.util.ArrayList<>();
@@ -148,7 +158,8 @@ final class Compat {
             }
         }
         Address h = Address.parse(host);
-        if (h == null || ifaces.isEmpty()) return host;
+        if (h == null) return host;
+        if (ifaces.isEmpty()) return null;
         if (ifaces.size() > 1) {
             for (String i : ifaces) {
                 java.net.InetAddress at = Address.inet(h.zoned(i).toString());
@@ -167,11 +178,10 @@ final class Compat {
     /**
      * Which of a resolved service's addresses to connect to (PROTOCOL.md 2, Address.pick): all of them with the
      * interface they came on from Android 14 (getHostAddresses, getNetwork), else the one address resolved; a
-     * link-local IPv6 one with its zone. "" for none.
+     * link-local IPv6 one with its zone. "" for none: the caller leaves the service out.
      */
     @android.annotation.SuppressLint("NewApi")   // each newer call behind its SDK_INT check
     static String nsdHost(Context context, android.net.nsd.NsdServiceInfo s) {
-        java.util.List<Address.Found> found = new java.util.ArrayList<>();
         String iface = "";
         if (Build.VERSION.SDK_INT >= 33 && s.getNetwork() != null) {
             ConnectivityManager cm = service(context, ConnectivityManager.class);
@@ -181,16 +191,10 @@ final class Compat {
         java.util.List<InetAddress> all = new java.util.ArrayList<>();
         if (Build.VERSION.SDK_INT >= 34) all.addAll(s.getHostAddresses());
         else if (s.getHost() != null) all.add(s.getHost());
-        for (InetAddress a : all) {
-            Address x = Address.of(a);
-            if (x == null) continue;
-            // the interface the service was found on, else the scope its address came with
-            found.add(new Address.Found(x.toString(), iface.isEmpty() ? x.zone : iface));
-        }
-        String picked = Address.pick(found);
-        if (picked != null) return picked;
-        // nothing the rule takes (an older Android said no interface): the one address as it came
-        return s.getHost() == null ? "" : Address.text(s.getHost());
+        // the interface the service was found on, else the scope its address came with; nothing the rule takes (a
+        // VPN's alone) is nothing, not the raw address
+        String picked = Address.pickOf(all, iface);
+        return picked == null ? "" : picked;
     }
 
     /** A VPN's or the mobile network's interface: not where senders on the LAN find us. */

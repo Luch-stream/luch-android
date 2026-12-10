@@ -264,7 +264,10 @@ public class NowPlayingActivity extends Activity {
         new Thread(() -> {
             Bitmap b = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                // the mirror's sender serves it: a link-local IPv6 link through its control connection (PROTOCOL.md 2)
+                MirrorSession m = MirrorSession.current;
+                String at = SenderPath.fetchUrl(m == null ? null : SenderPath.of(m.control), url);
+                HttpURLConnection c = (HttpURLConnection) new URL(at).openConnection();
                 c.setConnectTimeout(4000);
                 c.setReadTimeout(6000);
                 try (InputStream in = c.getInputStream()) {

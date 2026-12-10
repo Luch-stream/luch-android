@@ -8,7 +8,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -125,12 +124,51 @@ final class ReportPage implements Closeable {
         }
     }
 
-    /** The local network only: loopback, private and link-local addresses (IPv6: fc00::/7, fe80::/10). */
+    /**
+     * The local network only: loopback, private and link-local addresses (IPv6: fc00::/7, fe80::/10), and on an
+     * IPv6 network with global addresses (the QR code then names one, PROTOCOL.md 1e) one in a prefix this device
+     * has on a LAN interface.
+     */
     static boolean lan(InetAddress a) {
+        return lan(a, ownPrefixes());
+    }
+
+    /** One of this device's prefixes: an address of its and the prefix length. */
+    static final class Prefix {
+        final InetAddress address;
+        final int length;
+
+        Prefix(InetAddress address, int length) {
+            this.address = address;
+            this.length = length;
+        }
+    }
+
+    static boolean lan(InetAddress a, java.util.List<Prefix> own) {
         if (a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress()) return true;
-        if (a instanceof Inet6Address) return (a.getAddress()[0] & 0xFE) == 0xFC;
-        if (a instanceof Inet4Address) return false;
+        if (a instanceof Inet6Address && (a.getAddress()[0] & 0xFE) == 0xFC) return true;
+        if (!(a instanceof Inet6Address)) return false;   // a public IPv4 address is never on a home LAN
+        for (Prefix p : own) {
+            // a global IPv6 prefix of this device's: on its link (a prefix this short would be anyone)
+            if (p.length >= 48 && !p.address.isLinkLocalAddress() && LanRoute.sameSubnet(p.address, p.length, a)) return true;
+        }
         return false;
+    }
+
+    /** This device's prefixes on its LAN interfaces (no VPN's, no mobile network's). */
+    static java.util.List<Prefix> ownPrefixes() {
+        java.util.List<Prefix> out = new java.util.ArrayList<>();
+        try {
+            for (java.net.NetworkInterface i : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!i.isUp() || i.isLoopback() || Address.notALan(i.getName()) || Compat.tunnel(i.getName())) continue;
+                for (java.net.InterfaceAddress a : i.getInterfaceAddresses()) {
+                    if (a.getAddress() instanceof Inet6Address) out.add(new Prefix(a.getAddress(), a.getNetworkPrefixLength()));
+                }
+            }
+        } catch (java.net.SocketException | RuntimeException none) {
+            // no interfaces: the private ranges alone
+        }
+        return out;
     }
 
     private void accept() {

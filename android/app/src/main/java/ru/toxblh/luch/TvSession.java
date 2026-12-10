@@ -174,7 +174,10 @@ final class TvSession {
     /** The picture, at most {@link #ART_MAX} pixels a side; the link was checked for its sender (MediaLink.check). */
     private void loadArt(String url) {
         new Thread(() -> {
-            final Bitmap result = fetchPicture(url, ART_MAX);
+            // a mirror's cover is the sender's link: a link-local IPv6 one through its control connection
+            // (PROTOCOL.md 2); a video's poster went through its own already
+            MirrorSession m = MirrorSession.current;
+            final Bitmap result = fetchPicture(SenderPath.fetchUrl(m == null ? null : SenderPath.of(m.control), url), ART_MAX);
             main.post(() -> {
                 if (released || !url.equals(artUrl) || result == null) return;
                 art = result;

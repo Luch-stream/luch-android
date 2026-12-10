@@ -204,7 +204,8 @@ final class Address {
         int dc = t.indexOf("::");
         if (dc >= 0 && t.indexOf("::", dc + 1) >= 0) return null;
         String head = dc >= 0 ? t.substring(0, dc) : t, tail = dc >= 0 ? t.substring(dc + 2) : "";
-        int[] h = groups(head), tl = groups(tail);
+        // a dotted quad only as the last 32 bits: at the end of the tail, or of the whole without ::
+        int[] h = groups(head, dc < 0), tl = groups(tail, true);
         if (h == null || tl == null) return null;
         int n = h.length + tl.length;
         if (dc < 0 ? n != 8 : n > 7) return null;
@@ -221,11 +222,15 @@ final class Address {
         return out;
     }
 
-    /** 16-bit groups of {@code s} ("" is none); a dotted quad at the end is two. Null when malformed. */
-    private static int[] groups(String s) {
+    /**
+     * 16-bit groups of {@code s} ("" is none); a dotted quad at the end is two where {@code dottedLast} allows it.
+     * Hex digits in ASCII only. Null when malformed.
+     */
+    private static int[] groups(String s, boolean dottedLast) {
         if (s.isEmpty()) return new int[0];
         String[] p = s.split(":", -1);
         int extra = p[p.length - 1].indexOf('.') >= 0 ? 1 : 0;
+        if (extra == 1 && !dottedLast) return null;
         int[] out = new int[p.length + extra];
         for (int i = 0; i < p.length; i++) {
             String g = p[i];
@@ -239,7 +244,9 @@ final class Address {
             if (g.isEmpty() || g.length() > 4) return null;
             int v = 0;
             for (int k = 0; k < g.length(); k++) {
-                int d = Character.digit(g.charAt(k), 16);
+                char c = g.charAt(k);
+                int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                        : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
                 if (d < 0) return null;
                 v = v << 4 | d;
             }
@@ -328,16 +335,14 @@ final class Address {
         return (int) v;
     }
 
-    /** %XX decoded as UTF-8 ({@code +} stays: a query's host is no form); null for a broken escape. */
+    /** %XX decoded as UTF-8 ({@code +} stays: a query's host is no form); a broken escape kept as it is (Python's unquote). */
     private static String unquote(String s) {
         if (s.indexOf('%') < 0) return s;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] b = s.getBytes(StandardCharsets.UTF_8);
         for (int i = 0; i < b.length; i++) {
-            if (b[i] == '%') {
-                if (i + 2 >= b.length) return null;
-                int hi = Character.digit(b[i + 1], 16), lo = Character.digit(b[i + 2], 16);
-                if (hi < 0 || lo < 0) return null;
+            int hi = b[i] == '%' && i + 2 < b.length ? hex(b[i + 1]) : -1, lo = hi < 0 ? -1 : hex(b[i + 2]);
+            if (lo >= 0) {
                 out.write(hi << 4 | lo);
                 i += 2;
             } else {
@@ -345,6 +350,10 @@ final class Address {
             }
         }
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static int hex(byte c) {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
     }
 
     /** What a receiver writes as its link's {@code host=} for one of its addresses: IPv6 in brackets, never a zone. */
@@ -414,6 +423,19 @@ final class Address {
         return best.bare();
     }
 
+    /**
+     * {@link #pick} over what a resolve gave ({@code all}), all found on {@code iface} ("" when not known: each
+     * address's own scope is its zone then). Null: nothing the rule takes (a VPN's alone), never the raw address.
+     */
+    static String pickOf(List<InetAddress> all, String iface) {
+        List<Found> found = new java.util.ArrayList<>();
+        for (InetAddress a : all) {
+            Address x = of(a);
+            if (x != null) found.add(new Found(x.toString(), iface == null || iface.isEmpty() ? x.zone : iface));
+        }
+        return pick(found);
+    }
+
     // ---- this device's own (PROTOCOL.md 1e) ----
 
     /** One of this device's addresses, its interface, and whether it is a temporary one (RFC 4941). */
@@ -434,6 +456,18 @@ final class Address {
      * a VPN's, loopback, or a Wi-Fi Direct group's (only the sender that joined it reaches that). Null: none.
      */
     static String qrHost(List<Own> own) {
+        return host(own, true);
+    }
+
+    /**
+     * As {@link #qrHost}, for a page a phone's browser opens (the report page): no link-local IPv6 host, which a
+     * browser cannot be given a zone for. Null: none.
+     */
+    static String browserHost(List<Own> own) {
+        return host(own, false);
+    }
+
+    private static String host(List<Own> own, boolean linkLocal6) {
         Address best = null;
         int bestRank = Integer.MAX_VALUE;
         for (Own o : own) {
@@ -441,6 +475,7 @@ final class Address {
             Address a = parse(o.addr);
             if (a == null || a.isUnspecified() || a.isLoopback() || a.isMulticast()) continue;
             if (a.isV6() && !a.isLinkLocal() && o.temporary) continue;
+            if (a.isV6() && a.isLinkLocal() && !linkLocal6) continue;
             int rank = a.isV6() ? (a.isLinkLocal() ? 2 : 1) : (a.isLinkLocal() ? 3 : 0);
             if (rank < bestRank) {
                 best = a;
@@ -480,13 +515,20 @@ final class Address {
      * family and address (an IPv4-mapped one is IPv4), a link-local one on the same interface (scope).
      */
     static boolean sameSource(InetAddress control, InetAddress media) {
-        Address x = of(control), y = of(media);
-        if (x == null || y == null || !Arrays.equals(x.bytes, y.bytes)) return false;
-        if (x.isV6() && x.isLinkLocal()) {
-            int sx = ((Inet6Address) control).getScopeId(), sy = ((Inet6Address) media).getScopeId();
-            return sx == 0 || sy == 0 || sx == sy;
+        if (control == null || media == null) return false;
+        // Per datagram: InetAddress.equals compares the bytes without a copy. A scope is never "any": a sender's
+        // link-local address is the same one only on the interface its control connection came on (the receiver's
+        // own sockets always give one; two without one are the same unscoped address).
+        if (control.getClass() == media.getClass()) {
+            if (!control.equals(media)) return false;
+            return !(control instanceof Inet6Address) || !control.isLinkLocalAddress()
+                    || ((Inet6Address) control).getScopeId() == ((Inet6Address) media).getScopeId();
         }
-        return true;
+        // An IPv4-mapped IPv6 address against the IPv4 one (Java says them as Inet4Address already: rare)
+        byte[] a = control.getAddress(), b = media.getAddress();
+        if (a.length == 16 && mapped(a)) a = Arrays.copyOfRange(a, 12, 16);
+        if (b.length == 16 && mapped(b)) b = Arrays.copyOfRange(b, 12, 16);
+        return a.length == 4 && Arrays.equals(a, b);
     }
 
     // ---- sockets ----

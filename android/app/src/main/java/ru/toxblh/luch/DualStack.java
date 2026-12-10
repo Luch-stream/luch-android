@@ -26,14 +26,20 @@ final class DualStack {
         }
     }
 
+    /** Whether a bind failed for the port being taken (EADDRINUSE), not for the family or address (EADDRNOTAVAIL). */
+    static boolean taken(SocketException e) {
+        String m = String.valueOf(e.getMessage());
+        return e instanceof java.net.BindException && (m.contains("EADDRINUSE") || m.contains("in use"));
+    }
+
     /** Binds {@code s} to {@code port} of both families (0: any free one). */
     static void bind(ServerSocket s, int port) throws IOException {
         try {
             s.bind(new InetSocketAddress(any6(), port));
-        } catch (java.net.BindException taken) {
-            throw taken;
-        } catch (SocketException noV6) {
-            if (s.isBound()) throw noV6;
+        } catch (SocketException e) {
+            // the port taken is the caller's to handle; anything else (no IPv6 here, EADDRNOTAVAIL included, which
+            // also comes as a BindException) is the IPv4 wildcard then
+            if (taken(e) || s.isBound()) throw e;
             s.bind(new InetSocketAddress(port));
         }
     }
@@ -42,9 +48,8 @@ final class DualStack {
     static DatagramSocket udp(int port) throws SocketException {
         try {
             return new DatagramSocket(new InetSocketAddress(any6(), port));
-        } catch (java.net.BindException taken) {
-            throw taken;
-        } catch (SocketException noV6) {
+        } catch (SocketException e) {
+            if (taken(e)) throw e;
             return new DatagramSocket(port);
         }
     }

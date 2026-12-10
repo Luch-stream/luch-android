@@ -105,6 +105,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="rename_reset">Ripristina</string>
     <string name="link_title">Mostrare lo schermo su “%1$s”?</string>
     <string name="link_message">Indirizzo %1$s. Android chiederà ancora una conferma prima di iniziare.</string>
+    <string name="link_no_ipv6">%1$s è un indirizzo IPv6 link-local, e questo telefono non ne ha uno sulla Wi‑Fi o Ethernet per raggiungerlo.</string>
     <string name="qr_tap">Tocca per mostrare il codice QR</string>
     <string name="qr_scan">Inquadralo con la fotocamera di un altro dispositivo</string>
     <string name="qr_back">Tocca per tornare indietro</string>

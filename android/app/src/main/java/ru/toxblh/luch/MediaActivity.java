@@ -978,7 +978,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         if (p == null || p.icon.isEmpty()) return;
         int px = Ui.dp(this, 20);
         new Thread(() -> {
-            android.graphics.Bitmap b = TvSession.fetchPicture(p.icon, Math.max(px, 64));
+            android.graphics.Bitmap b = TvSession.fetchPicture(SenderPath.fetchUrl(SenderPath.of(m.control), p.icon),
+                    Math.max(px, 64));
             if (b == null) return;
             runOnUiThread(() -> {
                 if (cast != m || isFinishing()) return;

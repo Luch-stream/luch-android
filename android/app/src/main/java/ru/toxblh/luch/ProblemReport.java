@@ -347,7 +347,7 @@ final class ProblemReport {
         java.util.List<ReceiverLogs.Part> parts = new java.util.ArrayList<>();
         for (Luch.Receiver x : seen) {
             boolean inUse = session != null && same(x, session.to);
-            ReceiverLogs.Part p = new ReceiverLogs.Part(x.name, x.model, x.address + ":" + x.port, inUse);
+            ReceiverLogs.Part p = new ReceiverLogs.Part(x.name, x.model, Address.hostPort(x.address, x.port), inUse);
             if (inUse) {
                 try {
                     p.log = session.receiverLog(ReceiverLogs.MAX_KB);

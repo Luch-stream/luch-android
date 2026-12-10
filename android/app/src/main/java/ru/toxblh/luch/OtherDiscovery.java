@@ -38,6 +38,7 @@ final class OtherDiscovery {
 
     private final NsdManager nsd;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final Context context;
     private final List<NsdManager.DiscoveryListener> browsing = new ArrayList<>();
     private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
     private boolean resolving;
@@ -45,6 +46,7 @@ final class OtherDiscovery {
     private DatagramSocket ssdp;
 
     private OtherDiscovery(Context context) {
+        this.context = context.getApplicationContext();
         nsd = (NsdManager) context.getSystemService(Context.NSD_SERVICE);
     }
 
@@ -199,7 +201,9 @@ final class OtherDiscovery {
             }
         }
         String type = s.getServiceType() == null ? "" : s.getServiceType();
-        String host = s.getHost().getHostAddress();
+        // as Luch's receivers are picked (IPv4 first, PROTOCOL.md 2), so one TV with both is one TV in the list
+        String host = Compat.nsdHost(context, s);
+        if (host.isEmpty()) return;
         OtherTv t = type.contains("googlecast") ? OtherTv.cast(txt, s.getServiceName(), host, s.getPort())
                 : OtherTv.airplay(txt, s.getServiceName(), host, s.getPort());
         if (t != null) OtherTvs.found(key(type.contains("googlecast") ? TYPE_CAST : TYPE_AIRPLAY, s.getServiceName()), t);

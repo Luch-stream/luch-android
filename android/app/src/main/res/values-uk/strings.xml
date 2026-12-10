@@ -103,6 +103,7 @@
     <string name="rename_reset">Скинути</string>
     <string name="link_title">Показати екран на «%1$s»?</string>
     <string name="link_message">Адреса %1$s. Перед початком Android запитає ще раз.</string>
+    <string name="link_no_ipv6">%1$s — локальна IPv6-адреса, а в цього телефона немає такої адреси у Wi‑Fi чи Ethernet, щоб до неї дістатися.</string>
     <string name="qr_tap">Торкніться, щоб показати QR-код</string>
     <string name="qr_scan">Відскануйте камерою іншого пристрою</string>
     <string name="qr_back">Торкніться, щоб повернутися</string>

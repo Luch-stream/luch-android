@@ -62,12 +62,18 @@ final class AirPlayPlay implements OtherLink.Player {
         return null;   // AirPlay 1 tells no volume
     }
 
+    /** {@code Host:}'s value: an IPv6 address in brackets, without its zone (RFC 7230, 3986). */
+    static String hostHeader(String address, int port) {
+        String h = Address.linkHost(address);
+        return (h != null ? h : address) + ":" + port;
+    }
+
     /** One request and its answer on the show's connection. */
     synchronized Answer request(String method, String path, String type, byte[] body) throws IOException {
         if (out == null) throw new IOException("not connected");
         StringBuilder h = new StringBuilder();
         h.append(method).append(' ').append(path).append(" HTTP/1.1\r\n")
-                .append("Host: ").append(tv.address).append(':').append(tv.port).append("\r\n")
+                .append("Host: ").append(hostHeader(tv.address, tv.port)).append("\r\n")
                 .append("User-Agent: AirPlay/550.10\r\n")
                 .append("CSeq: ").append(++cseq).append("\r\n")
                 .append("X-Apple-Session-ID: ").append(session).append("\r\n")
