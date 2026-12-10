@@ -300,6 +300,8 @@ public class ControlService extends AccessibilityService {
     }
 
     private void contact(int who, int kind, double fx, double fy) {
+        // gestures are Android 7 (InputWords.MIN_SDK): inject() lets nothing in before, said here for lint too
+        if (Build.VERSION.SDK_INT < 24) return;
         DisplayMetrics dm = metrics();
         // whole pixels: a continued stroke must start exactly where its last part ended
         int[] at = ControlPlan.px(fx, fy, dm.widthPixels, dm.heightPixels);
@@ -379,7 +381,7 @@ public class ControlService extends AccessibilityService {
 
     /** A swipe that scrolls by {dx, dy} dp (positive: the content goes down / right); null: none now. */
     private void swipe(double[] by) {
-        if (by == null) return;
+        if (by == null || Build.VERSION.SDK_INT < 24) return;   // gestures are Android 7, as contact()'s
         DisplayMetrics dm = metrics();
         int[] at = ControlPlan.px(cx, cy, dm.widthPixels, dm.heightPixels);
         int[] s = ControlPlan.swipe(at[0], at[1], dm.widthPixels, dm.heightPixels, dm.density, by[0], by[1]);
@@ -401,6 +403,7 @@ public class ControlService extends AccessibilityService {
     private static final int PART = 0, WHOLE = 1, SWIPE = 2;
 
     /** {@code gen}: a whole stroke's number, so a cancelled earlier one's end does not count for the one in flight. */
+    @android.annotation.TargetApi(24)   // its callers (contact, swipe, pump) return before Android 7
     private boolean dispatch(GestureDescription.StrokeDescription s, int part, int gen) {
         GestureDescription g = new GestureDescription.Builder().addStroke(s).build();
         return dispatchGesture(g, new GestureResultCallback() {
