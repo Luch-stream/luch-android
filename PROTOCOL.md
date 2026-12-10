@@ -143,7 +143,8 @@ given and is then checked against the welcome.
 
 `host` is an IPv4 address, or an IPv6 one in brackets as in a URL (RFC 3986): `host=[2001:db8::20]`,
 `host=[fe80::1c2b:3cff:fe4d:5e6f]`. A receiver with an IPv4 address on its LAN puts that in; IPv6 only when it has
-none (an IPv6-only network). A zone (`%en0`, written `%25en0`) names an interface of the receiver, which means nothing
+none (an IPv6-only network): a stable global or unique-local address, not a temporary one (RFC 4941), else its
+link-local one. A zone (`%en0`, written `%25en0`) names an interface of the receiver, which means nothing
 on the sender: a receiver never writes one, a reader drops it, and reaches a link-local address with the scope of its
 own interface (section 2: the LAN it is on, each one in turn when it has several). Readers take an IPv6 address
 without brackets too (`host=fe80::1`) and a person's `[2001:db8::20]:47800` as well as `192.168.1.20:47800`; a host
@@ -198,17 +199,26 @@ route:
   (`fe80::1%en0`: without it the address means no interface); an IPv4 link-local address (169.254/16) last. A
   service found on several interfaces is reached on the LAN one when it has a usable address there. The media goes
   to the same address as the control connection (section 4), the receiver takes it only from there.
-- **IPv6 sockets** are bound to the interface like IPv4 ones (`IPV6_BOUND_IF` on Apple systems,
-  `SO_BINDTODEVICE`, or the scope id of a link-local address). A receiver listens on IPv4 and IPv6 (two sockets, or
-  one dual-stack socket with `IPV6_V6ONLY` off) on the same port numbers, and announces both families in mDNS.
+- **IPv6 sockets** are bound to the interface like IPv4 ones (`IPV6_BOUND_IF` on Apple systems, `SO_BINDTODEVICE`
+  on Linux, `IPV6_UNICAST_IF` on Windows, `Network.bindSocket` on Android, or the scope id of a link-local
+  address). A sender's media socket is bound to the control connection's own address before `connect`: the kernel
+  would pick a temporary address that rotates, and the receiver takes media only from the control connection's. A receiver listens on IPv4 and IPv6 (two sockets, or
+  one dual-stack socket with `IPV6_V6ONLY` off) on the same port numbers, and announces both families in mDNS. A dual-stack socket says an IPv4 peer as
+  `::ffff:a.b.c.d`: that is the IPv4 address, compared as such (Windows: turn `IPV6_V6ONLY` off yourself). Limits
+  and bans that count a peer's address (3a, 4n) count a global IPv6 one by its /64, which one device has whole.
   A link the sender serves (4a, 4b) names an IPv6 address in brackets (`http://[fe80::1]:47810/…`), without a zone:
-  the receiver fetches a link-local one through the interface its control connection came on, and checks it against
-  that connection's address with the zone left out.
+  the receiver fetches a link-local one through the interface its control connection came on, and from the local
+  address of that connection where it can; the sender takes a fetch from that address, or for a global IPv6 one
+  from its /64 (the receiver may fetch from a temporary address). A receiver whose player cannot be given a zone
+  (a platform player, a WebView) relays the link through a socket of its own on loopback, or answers the request
+  with its usual `error` (`photo_failed`, `media_failed`, `doc_failed`) and a `detail` that says so.
 - **Apple peer-to-peer Wi-Fi (AWDL, `awdl0`, and its `llw0`)**: two Apple devices with Wi-Fi on reach each other
   over it without a router, with IPv6 link-local addresses only. It is never swept (1b: `awdl` and `llw` stay in
   `not_a_lan`), never carries a stream to a device that is on the same LAN with an address there, and is used only
   for a service that mDNS found on it (`kDNSServiceFlagsIncludeP2P`, Network.framework's `includePeerToPeer`),
-  only with that service's link-local IPv6 address scoped to `awdl0`. Other systems have no AWDL and need nothing.
+  only with that service's link-local IPv6 address scoped to `awdl0`. A BSD socket listening on every interface
+  gets nothing from `awdl0` unless it sets `SO_RECV_ANYIF` (or is bound to it); Network.framework's listeners with
+  `includePeerToPeer` do. Other systems have no AWDL and need nothing.
 
 ## 3. Control channel
 
