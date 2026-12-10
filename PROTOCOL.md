@@ -71,7 +71,8 @@ sender   → {"t":"bye"}
   Direct virtual adapter without a gateway, 192.168.137.1). Android does not list a hotspot among
   ConnectivityManager's networks: it is found by the interfaces themselves (`java.net.NetworkInterface`), and as no
   socket can be bound to it there, only its own address, it is not swept while a VPN is up (section 2). Every other
-  interface's probes are bound to its network.
+  interface's probes are bound to its network, and one whose network is cellular is never swept, whatever its
+  name.
 - Addresses: the whole subnet, but at most a /22 (1024 addresses) around the sender's own (a hotel's /16 is cut to
   where a DHCP server handing out addresses in order most likely put the TV too). Per interface, in this order:
   1. its **default gateway**, when it is on that subnet (even outside the /22) and not the sender's own address: on

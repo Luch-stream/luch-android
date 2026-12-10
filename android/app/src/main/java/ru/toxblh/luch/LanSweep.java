@@ -288,17 +288,20 @@ final class LanSweep {
      * A hotspot has none.
      */
     @SuppressWarnings("deprecation")   // getAllNetworks: its replacement needs API 31 and does the same
-    static Map<String, Network> networks(Context context, boolean[] vpn) {
+    static Map<String, Network> networks(Context context, boolean[] vpn, Set<String> cellular) {
         Map<String, Network> out = new HashMap<>();
         try {
             ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
             for (Network n : cm.getAllNetworks()) {
                 NetworkCapabilities c = cm.getNetworkCapabilities(n);
                 LinkProperties lp = cm.getLinkProperties(n);
+                String name = lp == null ? null : lp.getInterfaceName();
                 if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                     vpn[0] = true;
-                } else if (lp != null && lp.getInterfaceName() != null) {
-                    out.put(lp.getInterfaceName(), n);
+                } else if (name != null && c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                    cellular.add(name);   // mobile data under any name (an emulator's is eth0): never a LAN
+                } else if (name != null) {
+                    out.put(name, n);
                 }
             }
         } catch (RuntimeException e) {
@@ -379,10 +382,17 @@ final class LanSweep {
     static Set<String> sweep(Context context, java.util.concurrent.atomic.AtomicBoolean alive) {
         List<Iface> ifaces = interfaces();
         boolean[] vpn = {false};
-        Map<String, Network> networks = networks(context, vpn);
+        Set<String> cellular = new HashSet<>();
+        Map<String, Network> networks = networks(context, vpn, cellular);
+        // A cellular network is out before the order is made: its addresses stay this phone's own, never asked.
+        List<Iface> lans = new ArrayList<>();
+        for (Iface i : ifaces) {
+            lans.add(cellular.contains(i.name)
+                    ? new Iface(i.name, i.addr, i.prefix, false, i.loopback, i.pointToPoint) : i);
+        }
         List<Target> order = new ArrayList<>();
         Set<String> skipped = new LinkedHashSet<>();
-        for (Target t : order(ifaces, gateways(context, ifaces), neighbours())) {
+        for (Target t : order(lans, gateways(context, ifaces), neighbours())) {
             if (networks.get(t.via.name) == null && vpn[0]) skipped.add(t.via.name);
             else order.add(t);
         }
@@ -417,10 +427,16 @@ final class LanSweep {
                         try {
                             on.bindSocket(s);
                         } catch (IOException | RuntimeException e) {
-                            if (refused.add(t.via.name)) {
-                                Log.i(LuchService.TAG, "sweep: " + t.via.name + " refused a socket (" + e + ")");
+                            // With no VPN up the interface's own address does as well; with one it might not.
+                            if (vpn[0]) {
+                                if (refused.add(t.via.name)) {
+                                    Log.i(LuchService.TAG, "sweep: " + t.via.name + " refused a socket (" + e + ")");
+                                }
+                                return;
                             }
-                            return;
+                            s.close();
+                            s = new Socket();
+                            s.bind(new InetSocketAddress(InetAddress.getByName(text(t.via.addr)), 0));
                         }
                     } else {
                         s.bind(new InetSocketAddress(InetAddress.getByName(text(t.via.addr)), 0));
