@@ -119,6 +119,9 @@ public class LuchService extends Service {
 
     @Override
     public void onDestroy() {
+        // First: a session ending while the rest stops must not post the notification again after the service is gone.
+        destroyed = true;
+        Luch.removeListener(marks);
         try {
             if (registration != null) nsd.unregisterService(registration);
         } catch (RuntimeException ignored) {
@@ -130,7 +133,6 @@ public class LuchService extends Service {
         }
         if (server != null) server.stop();
         if (standby != null) unregisterReceiver(standby);
-        Luch.removeListener(marks);
         Nearby.stop();
         DirectGroup.stop();
         DeviceState.detach(this);
@@ -186,6 +188,9 @@ public class LuchService extends Service {
         return Icons.receiverTray(live && s.asking(), PairPrompt.current != null, live);
     }
 
+    /** Set first in onDestroy: a refresh already queued on the main thread posts nothing then. */
+    private volatile boolean destroyed;
+
     /** The mark last posted: the notification is posted again only when it changes. */
     private volatile String posted;
 
@@ -193,7 +198,7 @@ public class LuchService extends Service {
 
     private void refreshMark() {
         String now = mark();
-        if (refused || now.equals(posted)) return;
+        if (refused || destroyed || now.equals(posted)) return;
         posted = now;
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL)
                 : new Notification.Builder(this).setPriority(Notification.PRIORITY_MIN);
