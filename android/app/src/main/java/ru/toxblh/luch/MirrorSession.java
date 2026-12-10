@@ -2040,7 +2040,12 @@ final class MirrorSession {
     }
     private static final int OFFER_ID = 2;
     private static final String OFFER_CHANNEL = "mirror_offer";
-    private boolean offered;
+    private volatile boolean offered;
+
+    /** A sender's offer is up as a notification, waiting for the person's tap. */
+    boolean asking() {
+        return offered && !ended;
+    }
 
     int videoWidth() { return width; }
     int videoHeight() { return height; }
@@ -2079,6 +2084,7 @@ final class MirrorSession {
     private void cancelOffer() {
         if (!offered) return;
         offered = false;
+        Luch.notifyListeners();
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) nm.cancel(OFFER_ID);
     }
@@ -2102,7 +2108,10 @@ final class MirrorSession {
                             showScreen(false);   // the plate went up with the first start only
                             break;
                         case OFFER:
-                            if (!offered) offered = postOffer();
+                            if (!offered) {
+                                offered = postOffer();
+                                if (offered) Luch.notifyListeners();   // the receiver's mark asks too
+                            }
                             plan.offered(offered);
                             break;
                         case TOAST:

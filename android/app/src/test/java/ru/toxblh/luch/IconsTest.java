@@ -87,6 +87,37 @@ public class IconsTest {
         }
     }
 
+    @Test
+    public void aTvRowIsShowingOnlyOnceItsPictureIsUp() {
+        // Connecting, pairing or asking: the TV's kind, not state-showing (spec/icons.json: only showing rows).
+        assertEquals("kind-tv", Icons.castRow(true, false, false, "Living Room", "BRAVIA"));
+        assertEquals("kind-projector", Icons.castRow(true, false, false, "Bedroom", "XGIMI MoGo 4"));
+        assertEquals("state-showing", Icons.castRow(true, true, false, "Living Room", "BRAVIA"));
+        assertEquals("state-paused", Icons.castRow(true, true, true, "Living Room", "BRAVIA"));
+        // Another TV's show: this row is its kind.
+        assertEquals("kind-tv", Icons.castRow(false, true, false, "Kitchen", ""));
+    }
+
+    @Test
+    public void theReceiversMarkFollowsWhatComesIn() {
+        assertEquals("tray-idle", Icons.receiverTray(false, false, false));
+        assertEquals("tray-receiving", Icons.receiverTray(false, false, true));
+        // A sender's offer to tap, or a pairing question, wants the person first.
+        assertEquals("tray-attention", Icons.receiverTray(true, false, false));
+        assertEquals("tray-attention", Icons.receiverTray(false, true, true));
+    }
+
+    @Test
+    public void theShowTilesMarkFollowsTheScreenAndAFileOnATv() {
+        assertEquals("tray-idle", Icons.senderTray(false, false, false, false, false));
+        assertEquals("tray-showing", Icons.senderTray(true, false, false, false, false));
+        // A file going to a TV: starting, then showing, then paused.
+        assertEquals("tray-busy", Icons.senderTray(false, true, false, false, false));
+        assertEquals("tray-showing", Icons.senderTray(false, true, true, false, false));
+        assertEquals("tray-paused", Icons.senderTray(false, true, true, true, false));
+        assertEquals("tray-receiving", Icons.senderTray(false, false, false, false, true));
+    }
+
     private static JSONObject spec() throws Exception {
         try (InputStream in = IconsTest.class.getResourceAsStream("/icons_cases.json")) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

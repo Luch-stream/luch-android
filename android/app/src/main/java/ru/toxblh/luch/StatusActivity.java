@@ -2271,7 +2271,7 @@ public class StatusActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), dp(14), dp(12), dp(4));
         // Showing on it: the row's state (luch-parity spec/icons.json, row), else what kind of device it is.
-        int icon = showing ? Icons.drawable(Icons.row(null, true, n.paused, false, false)) : Ui.receiverIcon(r.name, r.model);
+        int icon = Icons.drawable(Icons.castRow(showing, n != null && n.showing, n != null && n.paused, r.name, r.model));
         row.addView(Ui.tile(this, icon, showing ? Ui.AMBER_CONTAINER : Ui.TILE, showing ? Ui.AMBER : Ui.TEXT, 48));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);

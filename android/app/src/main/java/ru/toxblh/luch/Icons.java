@@ -69,6 +69,29 @@ final class Icons {
         return "way-" + way;
     }
 
+    /**
+     * A TV's row while the phone may be showing something: state-showing or state-paused only for the TV the show is on
+     * and once its picture is up (CastService.Now.showing); connecting, pairing or asking it is its kind.
+     */
+    static String castRow(boolean thisTv, boolean showing, boolean paused, String name, String model) {
+        boolean up = thisTv && showing;
+        return row(null, up, up && paused, false, false, name, model, null);
+    }
+
+    /** The receiver's mark (its notification, its tile): a sender's offer or a pairing question first, then receiving. */
+    static String receiverTray(boolean asking, boolean pairing, boolean receiving) {
+        return tray(asking || pairing, false, false, false, receiving);
+    }
+
+    /**
+     * The phone's "Show screen on TV" tile: its screen shown on a TV, or a file going to one (CastService: starting
+     * until its picture is up, then showing or paused), or a picture coming in here.
+     */
+    static String senderTray(boolean screen, boolean cast, boolean castUp, boolean castPaused, boolean receiving) {
+        boolean file = !screen && cast;
+        return tray(false, file && !castUp, file && castUp && castPaused, screen || file && castUp, receiving);
+    }
+
     private static boolean has(String text, Set<String> tokens, List<String> words) {
         for (String w : words) {
             if (WHOLE.contains(w) ? tokens.contains(w) : text.contains(w)) return true;

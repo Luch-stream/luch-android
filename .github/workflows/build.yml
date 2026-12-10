@@ -30,7 +30,7 @@ jobs:
       - name: Icons are luch-linux's
         run: |
           python3 check-icons.py
-          rev=$(awk '/^source /{print $3}' icons.copies)
+          rev=$(sed -n 's/^source luch-linux //p' icons.copies)
           git init -q /tmp/luch-linux && git -C /tmp/luch-linux fetch -q --depth 1 https://github.com/Luch-stream/luch-linux.git "$rev"
           git -C /tmp/luch-linux checkout -q FETCH_HEAD
           python3 check-icons.py --against /tmp/luch-linux/assets/transports

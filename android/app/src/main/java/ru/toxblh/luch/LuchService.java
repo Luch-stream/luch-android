@@ -70,6 +70,7 @@ public class LuchService extends Service {
         // The foreground first, before anything that could take time.
         goForeground();
         if (refused) return;
+        Luch.addListener(marks);
         // Battery, charging and thermal: cached from system callbacks, reported only on change.
         DeviceState.attach(this);
         nsd = Compat.service(this, NsdManager.class);
@@ -129,6 +130,7 @@ public class LuchService extends Service {
         }
         if (server != null) server.stop();
         if (standby != null) unregisterReceiver(standby);
+        Luch.removeListener(marks);
         Nearby.stop();
         DirectGroup.stop();
         DeviceState.detach(this);
@@ -151,12 +153,8 @@ public class LuchService extends Service {
             // No channels before Android 8: the priority says the same.
             builder = new Notification.Builder(this).setPriority(Notification.PRIORITY_MIN);
         }
-        Notification n = builder
-                .setSmallIcon(R.drawable.ic_tray_idle)   // ready to receive, nothing shown
-                .setContentTitle(getString(R.string.app_name))
-                .setContentText(getString(R.string.notification_text))
-                .setOngoing(true)
-                .build();
+        posted = mark();
+        Notification n = notification(builder, posted);
         try {
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
@@ -170,6 +168,37 @@ public class LuchService extends Service {
             refused = true;
             stopSelf();
         }
+    }
+
+    private Notification notification(Notification.Builder builder, String mark) {
+        return builder
+                .setSmallIcon(Icons.drawable(mark))
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(getString(R.string.notification_text))
+                .setOngoing(true)
+                .build();
+    }
+
+    /** The receiver's mark now (luch-parity spec/icons.json, tray), as its quick-settings tile shows it. */
+    static String mark() {
+        MirrorSession s = MirrorSession.current;
+        boolean live = s != null && !s.ended();
+        return Icons.receiverTray(live && s.asking(), PairPrompt.current != null, live);
+    }
+
+    /** The mark last posted: the notification is posted again only when it changes. */
+    private volatile String posted;
+
+    private final Luch.Listener marks = () -> main.post(this::refreshMark);
+
+    private void refreshMark() {
+        String now = mark();
+        if (refused || now.equals(posted)) return;
+        posted = now;
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL)
+                : new Notification.Builder(this).setPriority(Notification.PRIORITY_MIN);
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(1, notification(builder, now));
     }
 
     /** The foreground was refused: onCreate stops there, onDestroy has nothing to undo. */
