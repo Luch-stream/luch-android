@@ -775,8 +775,10 @@ public final class ReportActivity extends Activity {
         if (ReportUpload.askFirst(what.getText().toString(), kept != null, files, askedBlank)) {
             // LUCH-3: a report with nothing written carries the log alone; ask once, a second press sends it.
             askedBlank = true;
+            // A toast: setError's text shows only while the field has focus, and focus goes to Say it.
+            Toast.makeText(this, R.string.report_blank, Toast.LENGTH_LONG).show();
             what.setError(getString(R.string.report_blank));
-            (voice != null && voice.isEnabled() ? voice : what).requestFocus();
+            (voice != null && voice.getVisibility() == View.VISIBLE && voice.isEnabled() ? voice : what).requestFocus();
             return;
         }
         // One send per report: a second press, or this form made again while it is on its way, watches that one.

@@ -64,4 +64,11 @@ public class UpdaterReleaseKeyTest {
         assertFalse(Updater.misread(false, new byte[][]{cert("release-cert.der")}));
         assertFalse(Updater.misread(true, null));
     }
+
+    @Test
+    public void onlyLuchsOwnFeedsJudgeTheKey() {
+        assertTrue(Updater.realFeed(true, true));
+        assertFalse(Updater.realFeed(false, true));   // -PluchUpdateFeeds: a fork's feed, signed with its key
+        assertFalse(Updater.realFeed(true, false));   // files/update-url in a debug build
+    }
 }

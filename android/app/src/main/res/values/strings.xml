@@ -157,6 +157,7 @@
     <string name="setting_paired">Forget remembered computers (%d)</string>
     <string name="forget_title">Forget the computers remembered here (%d)?</string>
     <string name="forget_message">To show things here again, each one will need the code from this screen.</string>
+    <string name="update_unverified">Luch %1$s could not be checked here, though it is signed like this copy. Install it by hand over this one, no need to uninstall: %2$s</string>
     <string name="update_other_key">Luch %1$s is out, but this copy is signed with another key than the releases, so it cannot update itself. Uninstall it, then install the new version: %2$s (also on %3$s).</string>
     <string name="pair_toast_code">%1$s wants to connect. Code: %2$s (type it there)</string>
     <string name="pair_toast_ask">%s asks to connect: open Luch on this TV to answer</string>

@@ -68,8 +68,10 @@ Failures worth knowing about (a digest or key mismatch, the installer refusing) 
   Scheme v3, `apksigner rotate`, the old key signing the lineage) and add the new certificate there too.
 - Up to 0.6.2 Android 9 read no certificates from the download and took every release for another key's, then
   remembered it: such a TV (LUCH-29, HiDPT Hi3751V350) is updated by installing `luch-release.apk` over it by hand,
-  without uninstalling (the key is the same). In the releases after 0.6.2 the remembered verdict is dropped when this copy has the
-  release key.
+  without uninstalling (the key is the same). In the releases after 0.6.2 the remembered verdict is ignored on the status screen when this copy has the
+  release key (it only stops the daily check from fetching that release again by itself), and a key check that
+  fails there says to install the release by hand over this copy. A build with `-PluchUpdateFeeds` (a fork's feed)
+  is never told its key is foreign.
 
 ## Trying an update on an emulator
 

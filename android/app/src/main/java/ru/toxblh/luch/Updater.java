@@ -402,7 +402,16 @@ final class Updater {
     /** Whether release {@code r} was found signed with a key other than this copy's: it cannot install over it. */
     static boolean otherKey(Context context, Release r) {
         return r != null && r.version.equals(context.getSharedPreferences("luch", Context.MODE_PRIVATE)
-                .getString(OTHER_KEY, "")) && !misread(LATEST.equals(latestUrl(context)), mine(context));
+                .getString(OTHER_KEY, "")) && !misread(realFeed(context), mine(context));
+    }
+
+    /**
+     * Whether this release's download was already refused by the key check, misread or not: not fetched again by
+     * itself every day (the status screen's button still tries, and then says what to do).
+     */
+    static boolean failedOnKey(Context context, Release r) {
+        return r != null && r.version.equals(context.getSharedPreferences("luch", Context.MODE_PRIVATE)
+                .getString(OTHER_KEY, ""));
     }
 
     /**
@@ -466,11 +475,28 @@ final class Updater {
      */
     static boolean foreignKey(Context context) {
         if (!enabled() || context.getPackageName().endsWith(".dev")) return false;
-        return foreignKey(!LATEST.equals(latestUrl(context)), mine(context));
+        return foreignKey(!realFeed(context), mine(context));
     }
+
+    /**
+     * Luch's own release feeds: not a feed of one's own (files/update-url in a debug build) nor a fork's
+     * (-PluchUpdateFeeds), whose releases carry another key than {@link #RELEASE_CERT_SHA256}.
+     */
+    private static boolean realFeed(Context context) {
+        return realFeed(BuildConfig.UPDATE_FEEDS_DEFAULT, LATEST.equals(latestUrl(context)));
+    }
+
+    static boolean realFeed(boolean defaultFeeds, boolean noOverride) {
+        return defaultFeeds && noOverride;
+    }
+
+    /** This copy's certificates: they cannot change while the process runs, so read once. */
+    private static volatile byte[][] mineCached;
 
     /** This copy's signing certificates, as the newer call reads them, else the older one; null if neither does. */
     private static byte[][] mine(Context context) {
+        byte[][] cached = mineCached;
+        if (cached != null) return cached;
         PackageManager pm = context.getPackageManager();
         String me = context.getPackageName();
         Signed s = Build.VERSION.SDK_INT >= 28 ? signingInfo(installed(pm, me, PackageManager.GET_SIGNING_CERTIFICATES)) : null;
@@ -478,6 +504,7 @@ final class Updater {
             @SuppressWarnings("deprecation") int legacy = PackageManager.GET_SIGNATURES;
             s = signatures(installed(pm, me, legacy));
         }
+        if (readable(s)) mineCached = s.certs;
         return s == null ? null : s.certs;
     }
 
@@ -517,7 +544,7 @@ final class Updater {
                     start(app, r, true);
                     return;
                 }
-                if (mayInstall && r != null && !otherKey(app, r) && !stuckOnDebugKey(app) && quiet(app) && idle(app)) {
+                if (mayInstall && r != null && !failedOnKey(app, r) && !stuckOnDebugKey(app) && quiet(app) && idle(app)) {
                     start(app, r, false);
                 }
             } catch (IOException e) {
@@ -596,6 +623,11 @@ final class Updater {
                     // over it, whatever is tried. Not a fault to report; remembered, so the release is not fetched
                     // again, and the status screen says how to move to it (LUCH-1L).
                     app.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putString(OTHER_KEY, r.version).apply();
+                    if (misread(realFeed(app), mine(app))) {
+                        // This copy has the release key, so the release has it too: its certificates were not read.
+                        // Installing it by hand over this copy works, without uninstalling.
+                        note = app.getString(R.string.update_unverified, r.version, RELEASE_APK);
+                    }
                 } else if (String.valueOf(e.getMessage()).contains("digest")) {
                     // A download that is not the release published: worth knowing about; a network hiccup is not.
                     Reports.error(app, "update " + r.version + ": " + e.getMessage(), null, null);
