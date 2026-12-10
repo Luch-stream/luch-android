@@ -287,7 +287,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         showOsd();
         main.removeCallbacks(loadTimeout);   // counted from open(): only a screen with a surface loads
         if (surfaceReady) open();
-        for (JSONObject c : m.attach(this)) command(c, "sender");
+        for (MediaCast.Early c : m.attach(this)) command(c.cmd, c.by);
     }
 
     private void open() {

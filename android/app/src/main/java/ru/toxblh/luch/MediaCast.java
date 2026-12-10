@@ -37,13 +37,24 @@ final class MediaCast {
     final List<JSONObject> qualities = new ArrayList<>();
     /** Where it sits in a series (PROTOCOL.md 4b, episodes), or null; a media_nav replaces it. */
     volatile EpisodeNav nav;
-    /** Commands that came before the player was ready, applied once it is. */
-    private final List<JSONObject> early = new ArrayList<>();
+    /** A command that came before the player was ready, with who sent it ("sender" or "receiver", 4o). */
+    static final class Early {
+        final JSONObject cmd;
+        final String by;
+
+        Early(JSONObject cmd, String by) {
+            this.cmd = cmd;
+            this.by = by;
+        }
+    }
+
+    /** Commands that came before the player was ready, applied once it is, each as by whom it came. */
+    private final List<Early> early = new ArrayList<>();
     /** The player's states before media_ready went (it says "loading" before its screen is in front). */
     private final UntilShown held = new UntilShown();
     private MediaActivity player;
 
-    private MediaCast(MirrorSession.Control control, String sender, JSONObject msg, String url) {
+    MediaCast(MirrorSession.Control control, String sender, JSONObject msg, String url) {
         this.control = control;
         this.sender = sender;
         this.direct = !"sender".equals(msg.optString("via", "direct"));
@@ -174,11 +185,11 @@ final class MediaCast {
         if (m != null) m.give(cmd, "receiver");
     }
 
-    private void give(JSONObject cmd, String by) {
+    void give(JSONObject cmd, String by) {
         synchronized (this) {
             MediaActivity a = player;
             if (a == null) {
-                early.add(cmd);
+                early.add(new Early(cmd, by));
                 return;
             }
             a.runOnUiThread(() -> a.command(cmd, by));
@@ -214,10 +225,10 @@ final class MediaCast {
     }
 
     /** The player is up; it gets the commands that waited. */
-    List<JSONObject> attach(MediaActivity a) {
+    List<Early> attach(MediaActivity a) {
         synchronized (this) {
             player = a;
-            List<JSONObject> out = new ArrayList<>(early);
+            List<Early> out = new ArrayList<>(early);
             early.clear();
             return out;
         }
