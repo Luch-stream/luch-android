@@ -421,4 +421,10 @@
     <string name="ask_failed">Could not reach %1$s.</string>
     <string name="ask_seconds">%1$d s</string>
     <string name="ask_minutes">%1$d min</string>
+    <string name="no_picture_app_hidden">%1$s shares one app, and that app is not on its screen. Open it there to see it here.</string>
+    <string name="no_picture_screen_off">The screen of %1$s is off. Turn it on to see it here.</string>
+    <string name="no_picture_not_made">Sound comes from %1$s, but it makes no picture. Stop the show there and start it again.</string>
+    <string name="no_picture_not_arriving">Sound comes from %1$s, but its picture does not reach this TV. The network drops it: try another Wi-Fi, or bring the two closer.</string>
+    <string name="no_picture_unknown">Sound comes from %1$s, but no picture yet. If it does not come, stop the show there and start it again.</string>
+    <string name="cast_app_hidden">Only one app is shown on “%1$s”, and it is not on this screen now: the TV gets its sound alone. Open that app again, or share the whole screen next time.</string>
 </resources>

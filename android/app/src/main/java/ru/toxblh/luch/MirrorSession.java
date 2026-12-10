@@ -188,6 +188,13 @@ final class MirrorSession {
     private volatile long decodeUsSum, decodeCount, hostLatencySum, hostLatencyCount;
     private volatile long shownSeq = -1;
     private volatile long bytesIn;
+    /** Datagrams that reached the video socket (any kind, any address) and sound packets taken, for the end's line. */
+    private volatile long videoDatagrams, soundPackets;
+    /** Sound and no picture (PROTOCOL.md 4, "When sound comes and no picture"): whether to say so, and why. */
+    private final long upAt = SystemClock.uptimeMillis();
+    private final NoPicture noPicture = new NoPicture(upAt);
+    /** What the last session's screen said of a missing picture, for a report's about.txt; null for nothing. */
+    static volatile String lastNoPicture;
     /** The sender's own figures, once a second ({"t":"sender_stats",...}); null until the first. */
     private volatile JSONObject senderStats;
     /** The last session's start message and its latest stats line, for a report's about.txt (ProblemReport). */
@@ -415,6 +422,8 @@ final class MirrorSession {
         current = s;
         lastStart = msg.toString();
         lastStats = null;
+        lastNoPicture = null;
+        MirrorActivity.notice(null);   // what an earlier session said is not this one's
         broadcast(context, true, false);
         if (!again) Wake.screen(context);
         if (!s.audioOnly) thread(s::videoLoop, "luch-video");
@@ -624,9 +633,13 @@ final class MirrorSession {
                 if (sync != null && sync.onPacket(buf, p.getLength(), System.nanoTime() / 1000)) continue;
                 lastPacket = SystemClock.uptimeMillis();
                 bytesIn += p.getLength();
+                videoDatagrams++;
                 if (first) {
                     first = false;
-                    Log.i(LuchService.TAG, "video from " + p.getAddress().getHostAddress() + ":" + p.getPort());
+                    long late = noPicture.video(lastPacket);
+                    Log.i(LuchService.TAG, "video from " + p.getAddress().getHostAddress() + ":" + p.getPort() + ", "
+                            + (lastPacket - upAt) + " ms after the start"
+                            + (late >= 0 ? ": the picture came late, after the TV said it had none" : ""));
                     input.setPeer(videoSocket, p.getAddress(), p.getPort());
                 }
                 int n = p.getLength();
@@ -1339,6 +1352,7 @@ final class MirrorSession {
             byte[] buf = r.buf;
             int n = r.p.getLength();
             if (n < HEADER || (buf[0] & 0xff) != KIND_AUDIO || !from.equals(r.p.getAddress())) return;
+            if (soundPackets++ == 0) noPicture.audio(SystemClock.uptimeMillis());
             if (sync != null) sync.mediaFrom(audioSocket, r.p.getAddress(), r.p.getPort());
             ByteBuffer h = r.h;
             int flags = buf[1] & 0xff;
@@ -1966,6 +1980,42 @@ final class MirrorSession {
 
     void onSenderStats(JSONObject msg) {
         senderStats = msg;
+        double fps = msg.optDouble("fps", -1);
+        noPicture.senderStats(Double.isNaN(fps) ? -1 : fps, msg.optString("capture", null));
+    }
+
+    /**
+     * Sound (or the sender's stats) and not one video datagram for a few seconds: said on the screen in plain words,
+     * in the log and in a report (NoPicture), each time the reason changes; taken down when the picture comes.
+     */
+    private void sayNoPicture() {
+        long now = SystemClock.uptimeMillis();
+        NoPicture.Why why;
+        synchronized (MirrorSession.class) {
+            if (ended || current != this) return;   // an ended session's words would stay over the next one's picture
+            if (noPicture.cleared()) MirrorActivity.notice(null);
+            why = noPicture.changed(now);
+            if (why == null) return;
+        }
+        JSONObject st = senderStats;
+        String line = "no picture " + (now - upAt) / 1000 + " s after the start: " + why.wire + "; sound packets "
+                + soundPackets + ", video datagrams " + videoDatagrams + (st == null ? ", no sender_stats"
+                : ", sender says fps " + st.opt("fps") + (st.has("capture") ? ", capture " + st.opt("capture") : ""));
+        Log.w(LuchService.TAG, line);
+        lastNoPicture = line;
+        String who = senderName.isEmpty() ? context.getString(R.string.offer_someone) : senderName;
+        int text;
+        switch (why) {
+            case APP_HIDDEN: text = R.string.no_picture_app_hidden; break;
+            case SCREEN_OFF: text = R.string.no_picture_screen_off; break;
+            case NOT_MADE: text = R.string.no_picture_not_made; break;
+            case NOT_ARRIVING: text = R.string.no_picture_not_arriving; break;
+            default: text = R.string.no_picture_unknown; break;
+        }
+        String words = context.getString(text, who);
+        synchronized (MirrorSession.class) {
+            if (!ended && current == this) MirrorActivity.notice(words);
+        }
     }
 
     /** The on-screen overlay, after Moonlight's: the estimate first, then where it comes from. */
@@ -2138,6 +2188,7 @@ final class MirrorSession {
             long hc = hostLatencyCount, hs = hostLatencySum;
             hostLatencyCount = 0;
             hostLatencySum = 0;
+            if (!audioOnly) sayNoPicture();
             long bytes = bytesIn;
             bytesIn = 0;
             if (ended) continue;
@@ -2304,7 +2355,12 @@ final class MirrorSession {
             if (current == this) current = null;
         }
         Log.i(LuchService.TAG, "mirror ended" + (byReceiver != null ? " here (" + byReceiver + ")" : "") + ": in=" + framesIn + " rendered="
-                + framesRendered + " dropped=" + framesDropped + " lost=" + framesLost + " decoder=" + decoderName);
+                + framesRendered + " dropped=" + framesDropped + " lost=" + framesLost + " decoder=" + decoderName
+                + " datagrams=" + videoDatagrams + " sound=" + soundPackets);
+        synchronized (MirrorSession.class) {
+            // a later start judges its own picture again; under the lock, so a late sayNoPicture cannot put it back
+            if (current == null) MirrorActivity.notice(null);
+        }
         broadcast(context, false, false);
         // Only close the screen when nothing newer took over: on a codec switch the picture stays up.
         if (!replaced) {

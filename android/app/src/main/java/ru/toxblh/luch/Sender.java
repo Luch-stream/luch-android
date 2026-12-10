@@ -66,10 +66,17 @@ final class Sender {
      * An encoder that made frames and then none for this long is nudged (a still screen is repeated ten times only,
      * EncoderStall), again after each PROBE_MS with nothing; NUDGES unanswered with the screen on and it has broken.
      */
-    private static final long STALL_MS = 5000, PROBE_MS = 2000;
+    private static final long STALL_MS = 5000, FIRST_MS = 3000, PROBE_MS = 2000;
     private static final int NUDGES = 3;
     /** How long a nudge leaves the display without its surface: none at all and it draws nothing. */
     static final long NUDGE_GAP_MS = 100;
+
+    /** The mirror's figures of the last second, once a second to the receiver (protocol/schema/sender_stats.json). */
+    static JSONObject senderStats(double rttMs, double hostMs, int fps, double mbps, String encoder, String res,
+            String capture) throws JSONException {
+        return new JSONObject().put("t", "sender_stats").put("rtt_ms", rttMs).put("host_ms", hostMs).put("fps", fps)
+                .put("mbps", mbps).put("encoder", encoder).put("res", res).put("capture", capture);
+    }
 
     /** A system property, through getprop, which every app may run: "" when unset. */
     static String getprop(String name) {
@@ -595,6 +602,11 @@ final class Sender {
         private int failAfter = -1;
         private int dpi;
         private DisplayManager.DisplayListener rotation;
+        /**
+         * Android 14+: the person shared one app, and it is not on the phone's screen now (MediaProjection's
+         * onCapturedContentVisibilityChanged): nothing new is drawn, the sound goes on. The TV is told in sender_stats.
+         */
+        private volatile boolean contentHidden;
         /** A move of this show to another TV under way (PROTOCOL.md 4p): the session to that TV. */
         volatile Session movingTo;
         /** A session moved here from {@code movedFrom}, and the move; null for a show started here. */
@@ -815,6 +827,8 @@ final class Sender {
                 move.oldGone();
                 tookOver = true;
                 movedFrom = null;
+                // the capture's state comes with it: Android tells visibility on a change, not to a new callback
+                contentHidden = old.contentHidden;
                 synchronized (Sender.class) {
                     if (current == old) current = this;
                 }
@@ -859,6 +873,11 @@ final class Sender {
                 @Override
                 public void onStop() {
                     end("projection");
+                }
+
+                @Override
+                public void onCapturedContentVisibilityChanged(boolean visible) {
+                    contentHidden(!visible);
                 }
             };
             projection.registerCallback(projectionEnd, main);
@@ -1010,6 +1029,30 @@ final class Sender {
                 SystemClock.sleep(NUDGE_GAP_MS);
                 display.setSurface(encoderInput);
             }
+        }
+
+        /**
+         * The one shared app went off the phone's screen, or came back: the person is told when it goes, since the TV
+         * then gets the sound alone (LUCH-3: a car's TV played sound and showed nothing).
+         */
+        private void contentHidden(boolean hidden) {
+            if (contentHidden == hidden) return;
+            contentHidden = hidden;
+            Log.i(TAG, "sender capture: the shared app is " + (hidden ? "hidden: no picture, the sound goes on" : "shown again"));
+            if (hidden && !ended) {
+                // a moment's hiding (the share's own start, switching apps) is not said: still hidden a second later is
+                main.postDelayed(() -> {
+                    if (contentHidden && !ended) {
+                        android.widget.Toast.makeText(context, context.getString(R.string.cast_app_hidden, to.name),
+                                android.widget.Toast.LENGTH_LONG).show();
+                    }
+                }, 1000);
+            }
+        }
+
+        /** What the capture shows now, for sender_stats (PROTOCOL.md 4): app_hidden, screen_off or screen. */
+        private String capture() {
+            return contentHidden ? "app_hidden" : screenOn() ? "screen" : "screen_off";
         }
 
         /** The phone's own screen is on and drawn (not off, not dozing): only then does a still screen mean quiet. */
@@ -1245,7 +1288,7 @@ final class Sender {
             // Frames out of the encoder at work: one quiet for STALL_MS after its first is nudged, and broken only if
             // the nudge brings nothing either (EncoderStall: a still screen stops being repeated after ten frames).
             int made = 0;
-            EncoderStall stall = new EncoderStall(STALL_MS, PROBE_MS, NUDGES, SystemClock.elapsedRealtime());
+            EncoderStall stall = new EncoderStall(STALL_MS, FIRST_MS, PROBE_MS, NUDGES, SystemClock.elapsedRealtime());
             while (!ended) {
                 int[] want = pendingSize;
                 Plan moved = null;
@@ -1272,17 +1315,22 @@ final class Sender {
                         flags = info.flags;
                         pts = info.presentationTimeUs;
                         encoder.releaseOutputBuffer(i, false);
-                        made++;
-                        stall.frame(SystemClock.elapsedRealtime());
+                        // the parameter sets are not a picture: an encoder that gives them and no frame is quiet
+                        if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            made++;
+                            stall.frame(SystemClock.elapsedRealtime());
+                        }
                         if (failAfter >= 0 && made > failAfter) {
                             throw new IllegalStateException("the test switch: fail-after:" + failAfter);
                         }
                     } else {
-                        EncoderStall.Verdict v = stall.quiet(SystemClock.elapsedRealtime(), screenOn());
+                        EncoderStall.Verdict v = stall.quiet(SystemClock.elapsedRealtime(), screenOn() && !contentHidden);
                         if (v == EncoderStall.Verdict.NUDGE) {
                             nudge();
                         } else if (v == EncoderStall.Verdict.BROKEN) {
-                            throw new IllegalStateException("no frame for " + (STALL_MS + NUDGES * PROBE_MS) / 1000
+                            throw new IllegalStateException((made == 0
+                                    ? "no first frame in " + (FIRST_MS + NUDGES * PROBE_MS) / 1000
+                                    : "no frame for " + (STALL_MS + NUDGES * PROBE_MS) / 1000)
                                     + " s with the screen on, " + NUDGES + " redraws asked for brought none");
                         }
                     }
@@ -1326,8 +1374,7 @@ final class Sender {
                     double mbps = bytes * 8 / secs / 1e6;
                     double hostMs = frames == 0 ? 0 : hostSum / (double) frames / 10.0;
                     int fps = (int) Math.round(frames / secs);
-                    send(new JSONObject().put("t", "sender_stats").put("rtt_ms", rtt).put("host_ms", hostMs).put("fps", fps)
-                            .put("mbps", mbps).put("encoder", name).put("res", res));
+                    send(senderStats(rtt, hostMs, fps, mbps, name, res, capture()));
                     live = new Live(codec, res, name.replaceFirst("^c2\\.", "").replaceFirst("\\.encoder$", ""), to.name, to.address, fps, rxLost, mbps, rtt,
                             hostMs + rtt / 2 + rxDecodeMs, now - startedAt);
                     Luch.notifyListeners();

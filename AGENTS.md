@@ -18,7 +18,7 @@ sides together.
     refusal limits, guest mode; plain logic with a test clock), `PairPrompt` (the card in the corner),
     `MediaCrypt` (sealed frames). On-device: `PairingFlowTest` installs a `Gate` of its own; `TestSender` is a
     paired TLS sender by default.
-  - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen. Its sound is Opus
+  - `MirrorSession`: one session (UDP video and audio, decoding); `MirrorActivity`: its screen. `NoPicture` (plain Java, JVM test against luch-parity's `spec/no_picture.json`): sound and no video datagram for 5 s, said on that screen with the reason from `sender_stats` (PROTOCOL.md 4). Its sound is Opus
     (`OpusNative`, libopus in libluchaudio, or a MediaCodec decoder; fed in sequence by `sync/InOrder`;
     `OpusNativeTest` checks the former bit for bit against `tools/opus_vectors.sh`'s 5 ms packets) or raw PCM (`audio/pcm`), PROTOCOL.md 4, always played
     at pts + D by `sync/AudioPlayout`: D and the sender's clock from the arrivals (`sync/ArrivalSchedule`) without a

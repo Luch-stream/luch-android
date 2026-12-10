@@ -291,7 +291,8 @@ receiver → {"t":"stats","decode_ms":..,"host_ms":..,"fps":..,"lost":..,"droppe
            receiver; "audio_after_video_ms": how far the sound trails the picture; "audio": how it fares, below
            may also carry "battery" (percent), "charging", "thermal"
            ("none|light|moderate|severe|critical|emergency|shutdown"), "power_save", "interactive"
-sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH"}
+sender   → {"t":"sender_stats","rtt_ms":..,"host_ms":..,"fps":..,"mbps":..,"encoder":"..","res":"WxH",
+            "capture":"screen"|"app_hidden"|"screen_off"}            capture optional: see "When sound comes and no picture"
 receiver → {"t":"display","current":"WxH@Hz","output":"WxH@Hz","rotation":deg}
            how the picture's screen stands now: once it is up, and again whenever a phone turned it the other way
 ```
@@ -541,6 +542,28 @@ one thing at a time: while a pairing (3a) or another question is up the request 
 and a question goes away when its sender disconnects. A show that waits because its screen did not come up (below)
 is on nobody's screen: nobody is asked, the new show takes its place and its sender gets the `replaced` stop.
 
+**When sound comes and no picture.** A receiver that got sound (or `sender_stats`) and not one video datagram, of any
+kind, in the first 5 s of a session (each `start` counts as one) says so on its screen in plain words, in its log and
+in a problem report, and says it again only when the reason changes; the words go when the first video datagram comes,
+and its log then says how late. The reason comes from the sender's latest `sender_stats`, the last `fps` it gave (luch-parity's
+`spec/no_picture.json` is the rule): `capture` `app_hidden` (the person shared one app and it is not on the sender's
+screen: open it there), `screen_off` (the sender's screen is off), else `fps` 0 (the sender makes no picture: stop and
+start again there), `fps` above 0 (it sends and none arrives: the network drops it), no `fps` at all (an older
+sender: no picture yet). `capture` (optional, protocol/schema/sender_stats.json) is what the sender's capture shows
+now: `screen` (the default), `app_hidden` (Android 14+: MediaProjection's `onCapturedContentVisibilityChanged`) or
+`screen_off`; a value a receiver does not know reads as absent. A sender whose shared app goes off its screen tells
+its person at once that the TV now gets the sound alone. A sender's encoder that makes no first frame in 3 s with its
+screen on and drawn (the shared app shown) is nudged (the display given its surface again, which draws a frame) as a
+still one is, and broken when 3 nudges 2 s apart bring nothing: the ladder's next rung takes over ("A later start in
+the same session"). Android's log lines:
+
+```
+no picture 5 s after the start: <reason>; sound packets N, video datagrams 0, sender says fps F[, capture C]
+                                                                    (or ", no sender_stats")
+video from <addr>:<port>, <ms> ms after the start[: the picture came late, after the TV said it had none]
+mirror ended: in=.. rendered=.. dropped=.. lost=.. decoder=.. datagrams=<video datagrams> sound=<sound packets>
+```
+
 **When the screen does not come up.** A receiver in the background may not be allowed to bring its screen up (Android
 10+ without the "display over other apps" permission; up to 5 s after Home on older Android). A receiver answers
 `photo_ready`, `media_ready` and `app_opened` only once its screen is up (`doc_ready` once the file is in and the
@@ -668,7 +691,13 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   sound `by` decoder unless said. Google Cast (the Default Media Receiver; a converted playlist goes by a master
   playlist, `master.m3u8` beside `index.m3u8`, whose one `EXT-X-STREAM-INF` gives `BANDWIDTH`, `RESOLUTION` and
   `CODECS` as RFC 6381 names read from the init piece (`avc1.64001F`, `hvc1.2.4.L153.B0`, `av01.0.08M.10`,
-  `mp4a.40.2`, `ac-3`, `ec-3`), with `hlsSegmentFormat` and `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
+  `vp09.00.31.08`, `mp4a.40.2`, `ac-3`, `ec-3`, `Opus`, `fLaC`; no `CODECS` at all when a track cannot be named; a
+  film of several sound tracks instead offers each as an audio rendition, `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a"` with
+  `NAME` its title, else its language, else `Sound N`, `LANGUAGE` as the file tags it, `DEFAULT=YES` for the one
+  chosen, `CHANNELS` and `URI` `a<k>/index.m3u8`, the variant `v/index.m3u8` being the picture alone with `AUDIO="a"`
+  and `CODECS` the picture's and each sound's; every part's pieces start where the whole's do, and `index.m3u8` stays
+  the picture with the chosen sound for TVs that do not read a master playlist), with `hlsSegmentFormat` and
+  `hlsVideoSegmentFormat` `fmp4`): `video/mp4`, `video/webm`, `video/ogg`, `audio/mpeg`,
   `audio/mp4`, `audio/aac`, `audio/flac`, `audio/ogg`, `audio/wav`, HLS; H.264 and VP8 to 1920x1080 at 60, 8 bits;
   HEVC and VP9 to 4K, but to 1920x1080 (10 bits) on a model named with the word `HD`; AAC, MP3, Opus, Vorbis, FLAC,
   PCM; AC-3 and E-AC-3 `passthrough` (a TV without Dolby on its HDMI side is silent for them). AirPlay:
@@ -1453,7 +1482,8 @@ after those of 4o.
   `loading` or `paused`, with no time gone by), heard `elapsed` ago: `start` the position moved on by `rate` × `elapsed` while `playing` (not while
   `loading` or `paused`), at least 0 and at most `dur`, in seconds rounded to the millisecond; none for a live stream. `rate` kept on Luch
   and Cast, 1 on DLNA and AirPlay. `paused` when it was paused. The same `src`, `headers`, `title`, `poster`, `subs`
-  and `nav`; a converted stream (4b) is converted again for the new TV's welcome.
+  and `nav`; a converted stream (4b) is converted again for the new TV's welcome, its `start` moved on by `rate` ×
+  the time the conversion took to open (unless paused; a plain cast's `start` stays as asked).
 - **Tracks** follow by what they are, not by id: on the first `media_state` of the new TV that lists a track (an empty list while it loads is none; once:
   later the person's own choice there stays), the sender asks
   (`media_cmd` `audio`, `sub`) for the one of the old track's language (its part before `-` or `_`, without case;

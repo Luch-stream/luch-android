@@ -436,7 +436,8 @@ final class ProblemReport {
                 .block("What the receiver can do (welcome hw)", Caps.collect(context).toString(2))
                 .block("Bench", bench == null ? null : bench.toString(2))
                 .block("Last session", start == null ? null
-                        : "start " + start + (stats == null ? "" : "\nstats " + stats))
+                        : "start " + start + (stats == null ? "" : "\nstats " + stats)
+                        + (MirrorSession.lastNoPicture == null ? "" : "\n" + MirrorSession.lastNoPicture))
                 .block("Receivers this phone can show its screen on", receivers)
                 .text();
     }

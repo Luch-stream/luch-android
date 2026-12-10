@@ -421,4 +421,10 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="ask_failed">Impossibile raggiungere %1$s.</string>
     <string name="ask_seconds">%1$d s</string>
     <string name="ask_minutes">%1$d min</string>
+    <string name="no_picture_app_hidden">%1$s condivide una sola app, e quell\'app non è sul suo schermo. Aprila lì per vederla qui.</string>
+    <string name="no_picture_screen_off">Lo schermo di %1$s è spento. Accendilo per vederlo qui.</string>
+    <string name="no_picture_not_made">Arriva l\'audio da %1$s, ma l\'immagine non viene creata. Ferma la trasmissione lì e riavviala.</string>
+    <string name="no_picture_not_arriving">Arriva l\'audio da %1$s, ma la sua immagine non raggiunge questa TV: la rete la perde. Prova un\'altra Wi-Fi o avvicina i due dispositivi.</string>
+    <string name="no_picture_unknown">Arriva l\'audio da %1$s, ma ancora nessuna immagine. Se non arriva, ferma la trasmissione lì e riavviala.</string>
+    <string name="cast_app_hidden">Su “%1$s” viene mostrata una sola app, che ora non è su questo schermo: la TV riceve solo l\'audio. Riapri quell\'app, o la prossima volta condividi tutto lo schermo.</string>
 </resources>
