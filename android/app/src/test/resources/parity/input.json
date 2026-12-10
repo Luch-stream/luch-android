@@ -1,0 +1,64 @@
+{
+ "about": "What a sender does with a receiver's input datagrams (PROTOCOL.md 4i): the state records a receiver sends (the Linux receiver's luch-recv writes these: an absolute pointer from its window, numbered key events repeated for 300 ms with a held list), read by the sender's own parser and tracker into the events it injects. A Linux user found that neither mouse nor keyboard did anything Linux to Linux (luch-recv 0.6.2's input thread died at the grant, LUCH-4K); this table checks the sender half of the round trip on every platform. `token`: the grant's; `sealed_key`: the session's media key when the grant asked for sealed input (then a datagram in the clear is dropped). `datagrams`: hex, in the order they arrive. `want`: the events, in order: `pointer X Y` (fractions of the picture, 4 decimals), `button CODE down|up` (evdev BTN_*), `key CODE down|up` (evdev KEY_*).",
+ "cases": [
+  {
+   "id": "click-and-type",
+   "token": "00000000000000aa",
+   "datagrams": [
+    "0300000000000001000003e800000000000000aa021600018000400000000000000000000000000000000000",
+    "0300000000000002000007d000000000000000aa0216010180004000000000000000000000000000000000000309000001001e0101001e",
+    "030000000000000300000bb800000000000000aa021600018000400000000000000000000000000000000000030a000002001e01001e0000"
+   ],
+   "want": [
+    "pointer 0.5000 0.2500",
+    "button 272 down",
+    "key 30 down",
+    "button 272 up",
+    "key 30 up"
+   ]
+  },
+  {
+   "id": "lost-datagram-key-still-typed",
+   "token": "00000000000000aa",
+   "datagrams": [
+    "0300000000000001000003e800000000000000aa021600018000400000000000000000000000000000000000",
+    "030000000000000300000bb800000000000000aa021600018000400000000000000000000000000000000000030a000002001e01001e0000"
+   ],
+   "want": [
+    "pointer 0.5000 0.2500",
+    "key 30 down",
+    "key 30 up"
+   ]
+  },
+  {
+   "id": "older-datagram-dropped",
+   "token": "00000000000000aa",
+   "datagrams": [
+    "0300000000000002000007d000000000000000aa0216010180004000000000000000000000000000000000000309000001001e0101001e",
+    "0300000000000001000003e800000000000000aa021600018000400000000000000000000000000000000000"
+   ],
+   "want": [
+    "pointer 0.5000 0.2500",
+    "button 272 down",
+    "key 30 down"
+   ]
+  },
+  {
+   "id": "wrong-token-dropped",
+   "token": "00000000000000aa",
+   "datagrams": [
+    "0300000000000001000003e800000000000000bb021601018000400000000000000000000000000000000000"
+   ],
+   "want": []
+  },
+  {
+   "id": "clear-when-sealed-was-granted-dropped",
+   "token": "00000000000000aa",
+   "sealed_key": "000102030405060708090a0b0c0d0e0f",
+   "datagrams": [
+    "0300000000000002000007d000000000000000aa0216010180004000000000000000000000000000000000000309000001001e0101001e"
+   ],
+   "want": []
+  }
+ ]
+}

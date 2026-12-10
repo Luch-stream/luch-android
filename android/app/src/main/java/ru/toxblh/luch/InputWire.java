@@ -383,4 +383,169 @@ final class InputWire {
             return null;
         }
     }
+
+    // ---- the sender's side: reading a datagram -------------------------------------------------------------------
+
+    /** A datagram that is not taken: not input, cut short, not sealed where it must be, not opening. */
+    static final class Bad extends Exception {
+        Bad(String why) {
+            super(why);
+        }
+    }
+
+    /** One datagram as read: the header and its records in order (Touch, Pointer, Keys; pads and pens are skipped). */
+    static final class Packet {
+        final long seq;
+        final long timeUs;
+        final long token;
+        final List<Object> records;
+
+        Packet(long seq, long timeUs, long token, List<Object> records) {
+            this.seq = seq;
+            this.timeUs = timeUs;
+            this.token = token;
+            this.records = records;
+        }
+    }
+
+    /** Record 1: every contact down now. */
+    static final class Touch {
+        final List<Contact> contacts;
+
+        Touch(List<Contact> contacts) {
+            this.contacts = contacts;
+        }
+    }
+
+    /** Record 2 as it came. */
+    static final class Pointer {
+        final int buttons;
+        final boolean absValid, smooth;
+        final int x, y, relX, relY, wheelY, wheelX;
+
+        Pointer(int buttons, boolean absValid, boolean smooth, int x, int y, int relX, int relY, int wheelY, int wheelX) {
+            this.buttons = buttons;
+            this.absValid = absValid;
+            this.smooth = smooth;
+            this.x = x;
+            this.y = y;
+            this.relX = relX;
+            this.relY = relY;
+            this.wheelY = wheelY;
+            this.wheelX = wheelX;
+        }
+    }
+
+    /** Record 3: numbered key events (the first's number, then one by one) and the keys held now. */
+    static final class Keys {
+        final int first;
+        final int[] codes;
+        final boolean[] down;
+        final int[] held;
+
+        Keys(int first, int[] codes, boolean[] down, int[] held) {
+            this.first = first;
+            this.codes = codes;
+            this.down = down;
+            this.held = held;
+        }
+    }
+
+    /** {@code a} comes after {@code b} (u32, wrap-around). */
+    static boolean newer(long a, long b) {
+        long d = (a - b) & 0xffffffffL;
+        return d != 0 && d < 1L << 31;
+    }
+
+    /** {@code a} comes after {@code b} (u16, wrap-around). */
+    static boolean newer16(int a, int b) {
+        int d = (a - b) & 0xffff;
+        return d != 0 && d < 1 << 15;
+    }
+
+    /**
+     * Reads a datagram as the sender takes it (PROTOCOL.md 4i). {@code seal}: the session's media key when the grant
+     * said {@code "sealed":true}; a version-0 datagram is then refused (no downgrade), and a version-1 one must open.
+     * Unknown record types are skipped; a record cut short refuses the whole datagram.
+     */
+    static Packet parse(byte[] buf, int len, MediaCrypt seal) throws Bad {
+        if (len < HEADER) throw new Bad("short");
+        if ((buf[0] & 0xff) != KIND) throw new Bad("not input");
+        byte[] body;
+        int version = buf[1] & 0xff;
+        if (version == VERSION) {
+            if (seal != null) throw new Bad("in the clear where sealed input was granted");
+            body = java.util.Arrays.copyOfRange(buf, HEADER, len);
+        } else if (version == VERSION_SEALED) {
+            if (seal == null) throw new Bad("sealed, without a key");
+            byte[] header = java.util.Arrays.copyOf(buf, HEADER);
+            byte[] sealed = java.util.Arrays.copyOfRange(buf, HEADER, len);
+            long number = ByteBuffer.wrap(buf, 4, 4).getInt() & 0xffffffffL;
+            int n = seal.open(NONCE_KIND, number, header, sealed, 0, sealed.length);
+            if (n < 0) throw new Bad("does not open");
+            body = java.util.Arrays.copyOf(sealed, n);
+        } else {
+            throw new Bad("unknown version " + version);
+        }
+        ByteBuffer h = ByteBuffer.wrap(buf, 0, HEADER).order(ByteOrder.BIG_ENDIAN);
+        long seq = h.getInt(4) & 0xffffffffL, time = h.getInt(8) & 0xffffffffL, token = h.getLong(12);
+        ByteBuffer r = ByteBuffer.wrap(body).order(ByteOrder.BIG_ENDIAN);
+        List<Object> records = new ArrayList<>();
+        try {
+            while (r.hasRemaining()) {
+                int type = r.get() & 0xff;
+                if (!r.hasRemaining()) throw new Bad("bad record");
+                int n = r.get() & 0xff;
+                if (r.remaining() < n) throw new Bad("record cut short");
+                ByteBuffer rec = ByteBuffer.wrap(body, r.position(), n).slice().order(ByteOrder.BIG_ENDIAN);
+                r.position(r.position() + n);
+                switch (type) {
+                    case T_TOUCH: {
+                        int count = rec.get() & 0xff;
+                        List<Contact> cs = new ArrayList<>(count);
+                        for (int i = 0; i < count; i++) {
+                            int id = rec.get() & 0xff, tool = rec.get() & 0xff;
+                            int kind = tool & 0x3f;
+                            if (kind < TOOL_FINGER || kind > TOOL_ERASER) throw new Bad("unknown tool " + tool);
+                            int x = rec.getShort() & 0xffff, y = rec.getShort() & 0xffff, p = rec.getShort() & 0xffff;
+                            cs.add(new Contact(id, tool, x, y, p));
+                        }
+                        records.add(new Touch(cs));
+                        break;
+                    }
+                    case T_POINTER: {
+                        int buttons = rec.get() & 0xff, flags = rec.get() & 0xff;
+                        int x = rec.getShort() & 0xffff, y = rec.getShort() & 0xffff;
+                        records.add(new Pointer(buttons, (flags & 1) != 0, (flags & 2) != 0, x, y, rec.getInt(),
+                                rec.getInt(), rec.getInt(), rec.getInt()));
+                        break;
+                    }
+                    case T_KEYS: {
+                        int first = rec.getShort() & 0xffff, count = rec.get() & 0xff;
+                        int[] codes = new int[count];
+                        boolean[] down = new boolean[count];
+                        for (int i = 0; i < count; i++) {
+                            codes[i] = rec.getShort() & 0xffff;
+                            down[i] = rec.get() != 0;
+                        }
+                        int[] held = new int[rec.get() & 0xff];
+                        for (int i = 0; i < held.length; i++) held[i] = rec.getShort() & 0xffff;
+                        records.add(new Keys(first, codes, down, held));
+                        break;
+                    }
+                    case T_GAMEPAD:
+                        if (n < 18) throw new Bad("record cut short");   // read, but nothing on a phone takes it
+                        break;
+                    case T_PEN:
+                        if (n < 1 || n < 1 + (rec.get(0) & 0xff) * 11) throw new Bad("record cut short");
+                        break;
+                    default:
+                        break;   // unknown types are skipped
+                }
+            }
+        } catch (java.nio.BufferUnderflowException cut) {
+            throw new Bad("record cut short");
+        }
+        return new Packet(seq, time, token, records);
+    }
 }
