@@ -366,7 +366,9 @@ final class OtherLink implements TvLink {
                 try {
                     player.show(item);
                 } catch (IOException refused) {
-                    if (asIs == null || !OtherTv.DLNA.equals(tv.way) || closed) throw refused;
+                    // a SOAP error, not a TV that did not answer
+                    if (asIs == null || !OtherTv.DLNA.equals(tv.way) || closed
+                            || refused instanceof java.net.SocketTimeoutException) throw refused;
                     if (player.mayHaveTaken()) {
                         try {
                             player.stop();

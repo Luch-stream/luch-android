@@ -60,7 +60,7 @@ final class ConvertJob implements Closeable {
     private static final int AHEAD = 3;
     /** Pieces kept at most, and their bytes; older ones are made again if asked. */
     private static final int KEEP = 24;
-    private static final long KEEP_BYTES = 192L << 20;
+    private static final long KEEP_BYTES = Math.min(192L << 20, Runtime.getRuntime().maxMemory() / 8);
     /** How long a request for a piece waits for it. */
     static final long WAIT_MS = 60_000;
 
@@ -464,11 +464,12 @@ final class ConvertJob implements Closeable {
         this.alts = alts;
     }
 
-    /** The sound this phone makes for {@code s}: AC-3 where it has an AC-3 encoder, else AAC stereo (as luchd). */
+    /**
+     * The sound this phone makes for {@code s}: AAC stereo (MediaCodec's AAC encoder). luchd makes AC-3 5.1 for a TV
+     * that takes it; the phone does not (few phones have an AC-3 encoder, and SoundMade makes AAC only).
+     */
     private static Convert.SoundOut makeable(Convert.SoundOut s, Tools tools) {
-        if (s == null) return null;
-        if (s.codec.equals(Convert.AC3) && !tools.ac3) return Convert.aac();
-        return s;
+        return s == null ? null : Convert.aac();
     }
 
     /**
@@ -489,7 +490,11 @@ final class ConvertJob implements Closeable {
             canDecode(probed, plan);
             ConvertJob job = start(c, probed, plan, welcome, left);
             try {
-                job.open(start);
+                try {
+                    job.open(start);
+                } catch (RuntimeException | OutOfMemoryError bug) {
+                    throw new IOException("the conversion failed: " + bug, bug);
+                }
                 return job;
             } catch (IOException e) {
                 job.close();
@@ -596,10 +601,11 @@ final class ConvertJob implements Closeable {
                     : new SoundMade(context, probed, sound, soundOut));
         }
         int first = pieceAt(start);
+        startAt = start;
         byte[] p = make(first, false);
         synchronized (lock) {
             pieces.put(first, p);
-            asked = first;
+            asked = idle ? -1 : first;
             next = first + 1;
         }
         openedMs = SystemClock.elapsedRealtime() - t0;
@@ -624,6 +630,27 @@ final class ConvertJob implements Closeable {
 
     /** The next piece the current run makes (-1: none: a request starts one where it is). */
     private int next = -1;
+    /** Where the show started (s): the parts of a film of several sound tracks open there too. */
+    private volatile double startAt;
+    /**
+     * Makes nothing ahead before a piece is asked for: the whole a Cast TV does not fetch (it plays the master's parts),
+     * whose pieces would only take the encoder from them.
+     */
+    private boolean idle;
+
+    /** Makes nothing ahead until asked (a Cast TV given the master playlist of several sound tracks). */
+    void idle() {
+        synchronized (lock) {
+            idle = true;
+            if (asked >= 0 && pieces.containsKey(asked)) asked = -1;
+        }
+    }
+
+    private long bytes() {
+        long b = 0;
+        for (byte[] x : pieces.values()) b += x.length;
+        return b;
+    }
 
     private void work() {
         while (true) {
@@ -633,8 +660,21 @@ final class ConvertJob implements Closeable {
                 while (true) {
                     if (stopped) return;
                     int missing = -1;
-                    if (asked >= 0) {
-                        for (int k = asked; k < Math.min(asked + AHEAD + 1, starts.size()); k++) {
+                    for (int k : new java.util.TreeSet<>(waiting.keySet())) {
+                        if (!pieces.containsKey(k)) {
+                            missing = k;
+                            break;
+                        }
+                    }
+                    if (missing < 0 && asked >= 0) {
+                        // ahead only while the pieces fit in memory: the asked one and the next always
+                        int ahead = AHEAD;
+                        long b = bytes();
+                        if (!pieces.isEmpty() && b > 0) {
+                            long each = Math.max(1, b / pieces.size());
+                            ahead = (int) Math.max(1, Math.min(AHEAD, KEEP_BYTES / each - 1));
+                        }
+                        for (int k = asked; k < Math.min(asked + ahead + 1, starts.size()); k++) {
                             if (!pieces.containsKey(k)) {
                                 missing = k;
                                 break;
@@ -656,7 +696,7 @@ final class ConvertJob implements Closeable {
             byte[] p;
             try {
                 p = make(i, runOn);
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 Log.w(TAG, "piece " + i + ": " + e);
                 synchronized (lock) {
                     failed = String.valueOf(e.getMessage());
@@ -679,7 +719,8 @@ final class ConvertJob implements Closeable {
         for (byte[] b : pieces.values()) bytes += b.length;
         if (pieces.size() <= KEEP && bytes <= KEEP_BYTES) return;
         List<Integer> far = new ArrayList<>();
-        for (int k : pieces.keySet()) if (k != made && !(k >= asked && k <= asked + AHEAD)) far.add(k);
+        for (int k : pieces.keySet()) if (k != made && k != asked && k != asked + 1) far.add(k);
+        // those behind the asked one first, then the farthest ahead: the window just ahead goes last
         Collections.sort(far, (a, b) -> {
             boolean aa = a > asked, ba = b > asked;
             if (aa != ba) return aa ? 1 : -1;
@@ -719,12 +760,31 @@ final class ConvertJob implements Closeable {
         long until = SystemClock.elapsedRealtime() + ms;
         synchronized (lock) {
             asked = i;
+            Integer w = waiting.get(i);
+            waiting.put(i, w == null ? 1 : w + 1);
             lock.notifyAll();
+            try {
+                return waitFor(i, until);
+            } finally {
+                Integer w2 = waiting.get(i);
+                if (w2 == null || w2 <= 1) waiting.remove(i);
+                else waiting.put(i, w2 - 1);
+            }
+        }
+    }
+
+    /** Pieces requests wait for (a request for the one before the last asked is made too), by how many wait. */
+    private final Map<Integer, Integer> waiting = new HashMap<>();
+
+    private byte[] waitFor(int i, long until) throws IOException {
+        synchronized (lock) {
             while (true) {
                 byte[] p = pieces.get(i);
                 if (p != null) return p;
                 if (failed != null) throw new IOException(failed);
                 if (stopped) throw new IOException("the conversion has ended");
+                // a seek far from it since: it is not made, and its connection is wanted for others
+                if (asked >= 0 && Math.abs(i - asked) > AHEAD + 1) throw new IOException("asked for elsewhere since");
                 long left = until - SystemClock.elapsedRealtime();
                 if (left <= 0) throw new IOException("the piece took too long");
                 try {
@@ -746,6 +806,7 @@ final class ConvertJob implements Closeable {
             }
             while (init == null) {
                 if (failed != null) throw new IOException(failed);
+                if (stopped) throw new IOException("the conversion has ended");
                 long left = until - SystemClock.elapsedRealtime();
                 if (left <= 0) throw new IOException("the conversion took too long to start");
                 try {
@@ -779,9 +840,11 @@ final class ConvertJob implements Closeable {
     /** A part of a film of several sound tracks: "v" the picture alone, "a<k>" sound track k alone; null when none. */
     ConvertJob part(String name) throws IOException {
         if (alts == null) return null;
+        ConvertJob j;
         synchronized (parts) {
-            ConvertJob j = parts.get(name);
-            if (j != null) return j;
+            if (stopped) throw new IOException("the conversion has ended");
+            j = parts.get(name);
+            if (j != null) return opened(name, j);
             if (renditions == null) {
                 renditions = new ArrayList<>();
                 for (Convert.SoundOut s : Convert.renditionSounds(alts.first, probed.probe, alts.second.encoders())) {
@@ -804,9 +867,25 @@ final class ConvertJob implements Closeable {
             } else {
                 return null;
             }
-            j.open(0);
             parts.put(name, j);
-            return j;
+        }
+        return opened(name, j);
+    }
+
+    /** Part {@code j} opened where the show started (once, outside the parts' lock); dropped when it will not open. */
+    private ConvertJob opened(String name, ConvertJob j) throws IOException {
+        synchronized (j) {
+            if (j.worker != null) return j;
+            try {
+                j.open(startAt);
+                return j;
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                synchronized (parts) {
+                    if (parts.get(name) == j) parts.remove(name);
+                }
+                j.close();
+                throw e instanceof IOException ? (IOException) e : new IOException(String.valueOf(e), e);
+            }
         }
     }
 
@@ -868,6 +947,7 @@ final class ConvertJob implements Closeable {
     public void close() {
         synchronized (lock) {
             stopped = true;
+            pieces.clear();
             lock.notifyAll();
         }
         Thread w = worker;
@@ -1522,7 +1602,7 @@ final class ConvertJob implements Closeable {
             double stepIn = (double) in / out;
             List<Short> o = new ArrayList<>();
             // positions in this buffer, -1 being the last sample of the one before
-            while (pos < n - 1 + 1e-9) {
+            while (pos < n - 1) {
                 int i = (int) Math.floor(pos);
                 double f = pos - i;
                 short l0 = i < 0 ? lastL : s[i * 2], r0 = i < 0 ? lastR : s[i * 2 + 1];
@@ -1583,6 +1663,10 @@ final class ConvertJob implements Closeable {
         @Override
         public List<Fmp4.Sample> read(double from, double end, boolean last) throws IOException {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no room for the conversion");
+            // past the end of the picture (a sound longer than it): nothing of it in this piece
+            long vdurUs = probed.videoFormat != null && probed.videoFormat.containsKey(MediaFormat.KEY_DURATION)
+                    ? probed.videoFormat.getLong(MediaFormat.KEY_DURATION) : 0;
+            if (vdurUs > 0 && from >= vdurUs / 1e6 - 0.05) return new ArrayList<>();
             File out = new File(dir, Integer.toHexString(System.identityHashCode(this)) + "-" + Math.round(from * 1000) + ".mp4");
             File staged = staging() ? new File(dir, out.getName().replace(".mp4", "-in.mp4")) : null;
             try {
@@ -1620,6 +1704,10 @@ final class ConvertJob implements Closeable {
          * into {@code into} (MediaMuxer), its times from that key frame; that key frame's time, s.
          */
         private double stage(double from, double end, File into) throws IOException {
+            if (Build.VERSION.SDK_INT < 25) {
+                // MediaMuxer takes frames out of order (B-frames) from Android 7.1 on
+                throw new IOException("before Android 7.1 this phone cannot re-encode the picture of this kind of file");
+            }
             MediaExtractorCompat ex = open(context, probed.uri);
             android.media.MediaMuxer mux = null;
             boolean started = false;
