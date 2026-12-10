@@ -621,7 +621,7 @@ public class StatusActivity extends Activity {
             if (session != null && Sender.movable(session.to.id) != null) {
                 // "Move to ▸" (PROTOCOL.md 4p): the screen goes on on another TV
                 String on = session.to.id;
-                content.addView(Ui.button(this, getString(R.string.move_to), false, R.drawable.ic_tv,
+                content.addView(Ui.button(this, getString(R.string.move_to), false, R.drawable.ic_kind_tv,
                         v -> moveMenu(on)), pill(0));
             }
             content.addView(Ui.button(this, getString(R.string.action_stop_send), true, R.drawable.ic_stop,
