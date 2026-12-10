@@ -260,6 +260,10 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_stopped_elsewhere">%s ha fermato la riproduzione</string>
     <string name="show_controls_title">Su “%s”</string>
     <string name="show_control_failed">La TV non l’ha fatto: %s</string>
+    <string name="move_to">Sposta su ▸</string>
+    <string name="move_to_title">Sposta su</string>
+    <string name="move_none">Nessun’altra TV su cui spostare</string>
+    <string name="move_nothing">Niente da spostare ora</string>
     <string name="sender_capture_refused">Android non ha permesso a Luch di catturare lo schermo: riprova</string>
     <string name="cast_vpn">È attiva una VPN che manda il traffico locale del telefono nel suo tunnel, quindi la TV non si raggiunge. Nell\'app della VPN escludi Luch (WireGuard: Applicazioni escluse) o lascia passare la rete locale, poi riprova.</string>
     <string name="cast_no_link">Niente da mostrare: nessun file e nessun link</string>

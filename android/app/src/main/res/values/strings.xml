@@ -261,6 +261,10 @@
     <string name="cast_stopped_elsewhere">%s stopped the show</string>
     <string name="show_controls_title">On “%s”</string>
     <string name="show_control_failed">The TV did not do it: %s</string>
+    <string name="move_to">Move to ▸</string>
+    <string name="move_to_title">Move to</string>
+    <string name="move_none">No other TV to move to</string>
+    <string name="move_nothing">Nothing to move now</string>
     <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
     <string name="cast_vpn">A VPN is on and takes this phone\'s local traffic into its tunnel, so the TV can\'t be reached. In the VPN app, exclude Luch (WireGuard: Excluded applications) or let local network traffic through, then try again.</string>
     <string name="cast_no_link">Nothing to show: no file and no link</string>

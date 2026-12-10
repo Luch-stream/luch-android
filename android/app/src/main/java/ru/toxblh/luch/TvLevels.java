@@ -160,6 +160,8 @@ final class TvLevels {
         Long heardAt, askedAt;
         /** Its last welcome carried tls_port: it speaks the probe. */
         boolean tls;
+        /** Its last welcome's modes (what it shows, PROTOCOL.md 4p's "Move to"); null: not known. */
+        java.util.List<String> modes;
     }
 
     /** Every TV's state; the probes' threads, the shows' readers and the screen all go through this lock. */
@@ -205,6 +207,14 @@ final class TvLevels {
         synchronized (KNOWN) {
             Tv t = KNOWN.get(receiverId);
             return t == null ? "" : t.show.text(ownId);
+        }
+    }
+
+    /** A Luch receiver's modes from its last welcome; null when not known (taken as able, 4p). */
+    static java.util.List<String> modes(String receiverId) {
+        synchronized (KNOWN) {
+            Tv t = KNOWN.get(receiverId);
+            return t == null || t.modes == null ? null : new java.util.ArrayList<>(t.modes);
         }
     }
 
@@ -293,6 +303,12 @@ final class TvLevels {
                         t.show.welcome(w);
                         t.heardAt = clock();
                         t.tls = w.optInt("tls_port") > 0;
+                        org.json.JSONArray modes = w.optJSONArray("modes");
+                        t.modes = null;
+                        if (modes != null) {
+                            t.modes = new java.util.ArrayList<>();
+                            for (int k = 0; k < modes.length(); k++) t.modes.add(modes.optString(k));
+                        }
                     } else {
                         long ago = t.heardAt == null ? Long.MAX_VALUE : clock() - t.heardAt;
                         t.levels.probeFailed(ago);

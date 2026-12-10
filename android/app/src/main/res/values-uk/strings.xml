@@ -260,6 +260,10 @@
     <string name="cast_stopped_elsewhere">%s зупинив показ</string>
     <string name="show_controls_title">На «%s»</string>
     <string name="show_control_failed">Телевізор цього не зробив: %s</string>
+    <string name="move_to">Перенести на ▸</string>
+    <string name="move_to_title">Перенести на</string>
+    <string name="move_none">Немає іншого телевізора, куди перенести</string>
+    <string name="move_nothing">Зараз нічого переносити</string>
     <string name="sender_capture_refused">Android не дозволив Лучу знімати екран: спробуйте ще раз</string>
     <string name="cast_vpn">Увімкнено VPN, і він спрямовує локальний трафік телефона в тунель, тому до ТБ не достукатися. У застосунку VPN виключіть Luch (WireGuard: «Виключені застосунки») або пропустіть локальну мережу повз тунель і спробуйте знову.</string>
     <string name="cast_no_link">Нема чого показати: немає ні файлу, ні посилання</string>

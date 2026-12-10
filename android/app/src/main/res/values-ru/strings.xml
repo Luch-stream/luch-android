@@ -258,6 +258,10 @@
     <string name="cast_stopped_elsewhere">%s остановил показ</string>
     <string name="show_controls_title">На «%s»</string>
     <string name="show_control_failed">Телевизор не сделал этого: %s</string>
+    <string name="move_to">Перенести на ▸</string>
+    <string name="move_to_title">Перенести на</string>
+    <string name="move_none">Нет другого телевизора, куда перенести</string>
+    <string name="move_nothing">Сейчас нечего переносить</string>
     <string name="sender_capture_refused">Android не дал Лучу снять экран: попробуйте ещё раз</string>
     <string name="cast_vpn">Включён VPN, и он уводит локальный трафик телефона в туннель, поэтому до ТВ не достучаться. В приложении VPN исключите Луч (в списке приложений он называется Luch; в WireGuard это «Исключённые приложения») или пропустите локальную сеть мимо туннеля и попробуйте снова.</string>
     <string name="cast_no_link">Нечего показать: ни файла, ни ссылки</string>
