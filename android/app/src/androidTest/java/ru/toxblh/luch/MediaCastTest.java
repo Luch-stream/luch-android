@@ -98,12 +98,29 @@ public class MediaCastTest {
         return until(m -> m.optString("t").equals("media_state") && p.test(m), 15_000, what);
     }
 
+    /** The state of the last {@link #sample}. */
+    private String lastState;
+
     /** {uptime ms, position s} right now. */
     private double[] sample() throws Exception {
         sender.drain(); // older reports still queued would give an old position
         cmd(new JSONObject().put("do", "state"));
         JSONObject m = state(x -> true, "state");
+        lastState = m.optString("state");
         return new double[]{SystemClock.uptimeMillis(), m.getDouble("pos")};
+    }
+
+    /** A {@link #sample} once the player plays (not loading) past {@code from} s; fails after {@code ms}. */
+    private double[] moving(double from, long ms) throws Exception {
+        long end = SystemClock.uptimeMillis() + ms;
+        while (true) {
+            double[] s = sample();
+            if ("playing".equals(lastState) && s[1] > from + 0.05) return s;
+            if (SystemClock.uptimeMillis() > end) {
+                throw new AssertionError("not playing past " + from + " s: " + lastState + " at " + s[1]);
+            }
+            SystemClock.sleep(100);
+        }
     }
 
     private void cmd(JSONObject c) throws Exception {
@@ -154,10 +171,13 @@ public class MediaCastTest {
         cmd(new JSONObject().put("do", "play"));
         JSONObject fast = state(m -> m.optString("state").equals("playing") && Math.abs(m.getDouble("rate") - 1.5) < 0.01,
                 "playing at 1.5x");
-        SystemClock.sleep(1000); // the seek settles
-        double[] first = sample();
+        // "playing" is said as play is pressed, before the seek to 1 s has its data: on a slow emulator the position
+        // then stood at 1 s well past a fixed second's wait, and the speed came out low (1.32x). Measured from a
+        // moment the position is past the seek and moving, the player no longer loading.
+        double[] first = moving(1, 10_000);
         SystemClock.sleep(4000);
         double[] second = sample();
+        assertEquals("still playing, not loading again", "playing", lastState);
         double speed = (second[1] - first[1]) / ((second[0] - first[0]) / 1000.0);
         assertTrue("runs at about 1.5x: " + speed, speed > 1.35 && speed < 1.65);
 
