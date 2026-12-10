@@ -69,7 +69,7 @@ public class LanSweepTest {
         assertTrue(LanSweep.scannable(up("rndis0", "192.168.42.129/24")));
         assertTrue(LanSweep.scannable(up("p2p-wlan0-0", "192.168.49.1/24")));
         for (String n : new String[]{"tun0", "wg0", "ppp0", "ipsec0", "tailscale0", "rmnet_data0", "r_rmnet_data1",
-                "v4-rmnet_data0", "clat4", "ccmni1", "pdp0", "seth_lte0", "dummy0", "docker0", "br-1a2b"}) {
+                "v4-rmnet_data0", "clat4", "ccmni1", "pdp0", "seth_lte0", "wwan0", "epdg1", "dummy0", "docker0", "br-1a2b"}) {
             assertFalse(n, LanSweep.scannable(up(n, "10.0.0.2/24")));
         }
         assertFalse("point to point", LanSweep.scannable(LanSweep.Iface.of("anything", "10.0.0.2/24", true, false, true)));

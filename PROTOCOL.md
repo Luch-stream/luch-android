@@ -58,7 +58,8 @@ sender   → {"t":"bye"}
   link or a bridge of containers and virtual machines on this device. The names, one list on every platform (a name
   that starts with one of them): `tun`, `tap`, `wg`, `ppp`, `ipsec`, `utun`, `gif`, `stf`, `tailscale`, `zt`,
   `nordlynx`, `proton`, `docker`, `br-`, `veth`, `virbr`, `lxc`, `podman`, `vmnet`, `vboxnet`, `awdl`, `llw`,
-  `anpi`, `rmnet`, `r_rmnet`, `rev_rmnet`, `v4-`, `clat`, `ccmni`, `pdp`, `seth_lte`, `dummy`, `sit`, `ip6tnl`.
+  `anpi`, `rmnet`, `r_rmnet`, `rev_rmnet`, `v4-`, `clat`, `ccmni`, `pdp`, `seth_lte`, `wwan`, `epdg`, `dummy`, `sit`,
+  `ip6tnl`.
   Windows has no such names; there an adapter is swept when it is up and of none of the types loopback (24),
   tunnel (131), PPP (23), virtual (53, WireGuard's and Wintun's) or mobile broadband (243, 244), and it has a
   gateway, is Wi-Fi (71) or holds 192.168.137.1 (Internet Connection Sharing's own address). Sockets are bound to
@@ -68,7 +69,9 @@ sender   → {"t":"bye"}
   the phone's hotspot): Android's `ap0`, `swlan0`, `wlan1`, `softap0` (or `wlan0` itself), `rndis0`, `bt-pan`;
   NetworkManager's hotspot on `wlan0`; the Mac's Internet Sharing `bridge100`; Windows' Mobile Hotspot (a Wi-Fi
   Direct virtual adapter without a gateway, 192.168.137.1). Android does not list a hotspot among
-  ConnectivityManager's networks: it is found by the interfaces themselves (`java.net.NetworkInterface`).
+  ConnectivityManager's networks: it is found by the interfaces themselves (`java.net.NetworkInterface`), and as no
+  socket can be bound to it there, only its own address, it is not swept while a VPN is up (section 2). Every other
+  interface's probes are bound to its network.
 - Addresses: the whole subnet, but at most a /22 (1024 addresses) around the sender's own (a hotel's /16 is cut to
   where a DHCP server handing out addresses in order most likely put the TV too). Per interface, in this order:
   1. its **default gateway**, when it is on that subnet (even outside the /22) and not the sender's own address: on
@@ -81,7 +84,7 @@ sender   → {"t":"bye"}
   With several interfaces, all their gateways go first, then all their neighbours, then the rest, interface by
   interface. luch-parity `spec/sweep.json` holds the cases (hotspot included, gateway first, VPN and cellular left
   out), the same on every sender.
-- Bounds: 128 connections in flight, 400 ms to connect, 2 s for the welcome, 20 s in all. A /24 with no host on most
+- Bounds (at most): 128 connections in flight, 400 ms to connect, 2 s for the welcome, 20 s in all. A /24 with no host on most
   addresses takes about 1 s.
 - A receiver found this way (or by 1c–1e) leaves the list when it stops answering at a later climb; mDNS has its
   own removal.

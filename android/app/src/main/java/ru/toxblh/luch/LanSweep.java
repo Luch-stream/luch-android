@@ -5,6 +5,7 @@ import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.LinkProperties;
 import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.RouteInfo;
 import android.net.wifi.WifiManager;
 
@@ -45,14 +46,14 @@ final class LanSweep {
     /** Names that are never a LAN with a TV on it (PROTOCOL.md 1b, one list on every platform). */
     static final String[] NOT_A_LAN = {"tun", "tap", "wg", "ppp", "ipsec", "utun", "gif", "stf", "tailscale", "zt",
             "nordlynx", "proton", "docker", "br-", "veth", "virbr", "lxc", "podman", "vmnet", "vboxnet", "awdl", "llw",
-            "anpi", "rmnet", "r_rmnet", "rev_rmnet", "v4-", "clat", "ccmni", "pdp", "seth_lte", "dummy", "sit", "ip6tnl"};
+            "anpi", "rmnet", "r_rmnet", "rev_rmnet", "v4-", "clat", "ccmni", "pdp", "seth_lte", "wwan", "epdg", "dummy", "sit", "ip6tnl"};
     /** At most this many addresses per interface: the /22 around ours. */
     static final int MAX_HOSTS = 1024;
-    /** Connections in flight (the protocol allows 128; an old head unit is better off with fewer threads). */
+    /** Connections in flight (the protocol allows at most 128; an old head unit is better off with fewer threads). */
     static final int IN_FLIGHT = 64;
     static final int CONNECT_MS = 400, WELCOME_MS = 2000, ALL_MS = 20000;
     /** How often the list is asked again while it is on screen: a receiver that stops answering leaves it. */
-    static final long AGAIN_MS = 60_000;
+    static final long AGAIN_MS = 120_000;
 
     /** An IPv4 interface: its name, address (an int, big-endian as written) and prefix, and its flags. */
     static final class Iface {
@@ -216,12 +217,17 @@ final class LanSweep {
         List<Iface> out = new ArrayList<>();
         try {
             for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                boolean up = n.isUp(), lo = n.isLoopback(), p2p = n.isPointToPoint();
-                for (InterfaceAddress a : n.getInterfaceAddresses()) {
-                    if (!(a.getAddress() instanceof Inet4Address)) continue;
-                    byte[] b = a.getAddress().getAddress();
-                    int addr = (b[0] & 255) << 24 | (b[1] & 255) << 16 | (b[2] & 255) << 8 | (b[3] & 255);
-                    out.add(new Iface(n.getName(), addr, a.getNetworkPrefixLength(), up, lo, p2p));
+                try {
+                    // isUp is IFF_UP alone on Android 5 and 6, IFF_UP and IFF_RUNNING later: the best there is.
+                    boolean up = n.isUp(), lo = n.isLoopback(), p2p = n.isPointToPoint();
+                    for (InterfaceAddress a : n.getInterfaceAddresses()) {
+                        if (!(a.getAddress() instanceof Inet4Address)) continue;
+                        byte[] b = a.getAddress().getAddress();
+                        int addr = (b[0] & 255) << 24 | (b[1] & 255) << 16 | (b[2] & 255) << 8 | (b[3] & 255);
+                        out.add(new Iface(n.getName(), addr, a.getNetworkPrefixLength(), up, lo, p2p));
+                    }
+                } catch (IOException | RuntimeException gone) {
+                    // this one went away while it was read: the others still count
                 }
             }
         } catch (IOException | RuntimeException e) {
@@ -276,28 +282,61 @@ final class LanSweep {
         return neighbours(s.toString());
     }
 
+    /**
+     * The networks the phone knows, by interface name, VPNs left out: a probe on one is bound to it, so it goes there
+     * whatever the default network is (mobile data while the Wi-Fi has no internet) and past a VPN that lets apps by.
+     * A hotspot has none.
+     */
+    @SuppressWarnings("deprecation")   // getAllNetworks: its replacement needs API 31 and does the same
+    static Map<String, Network> networks(Context context, boolean[] vpn) {
+        Map<String, Network> out = new HashMap<>();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                LinkProperties lp = cm.getLinkProperties(n);
+                if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    vpn[0] = true;
+                } else if (lp != null && lp.getInterfaceName() != null) {
+                    out.put(lp.getInterfaceName(), n);
+                }
+            }
+        } catch (RuntimeException e) {
+            Log.w(LuchService.TAG, "sweep: no networks (" + e + ")");
+        }
+        return out;
+    }
+
     private static Thread running;
     private static java.util.concurrent.atomic.AtomicBoolean alive;
     private static int holders;
+    /** When the last sweep began: screens coming and going do not start one sooner than {@link #MIN_GAP_MS}. */
+    private static volatile long lastStart;
+    static final long MIN_GAP_MS = 30_000;
 
-    /** Sweeps now and every minute while some screen holds it; the first holder starts it. */
+    /** Sweeps now and every {@link #AGAIN_MS} while some screen holds it; the first holder starts it. */
     static synchronized void hold(Context context) {
         if (holders++ > 0) return;
         Context app = context.getApplicationContext();
         java.util.concurrent.atomic.AtomicBoolean on = new java.util.concurrent.atomic.AtomicBoolean(true);
         alive = on;
         Thread t = new Thread(() -> {
-            Set<String> listed = new HashSet<>();
-            while (!Thread.currentThread().isInterrupted()) {
-                Set<String> now = sweep(app, on);
-                if (Thread.currentThread().isInterrupted()) break;
-                for (String id : listed) if (!now.contains(id)) Luch.receiverGone(Luch.SWEPT + id);
-                listed = now;
-                try {
+            // What an earlier hold left listed (a show started from it) leaves when it no longer answers.
+            Set<String> listed = Luch.sweptIds();
+            try {
+                Thread.sleep(Math.max(0, lastStart + MIN_GAP_MS - System.currentTimeMillis()));
+                while (on.get() && !Thread.currentThread().isInterrupted()) {
+                    lastStart = System.currentTimeMillis();
+                    Set<String> now = sweep(app, on);
+                    if (!on.get() || Thread.currentThread().isInterrupted()) break;
+                    if (now != null) {   // null: cut short, so not answering says nothing
+                        for (String id : listed) if (!now.contains(id)) Luch.receiverGone(Luch.SWEPT + id);
+                        listed = now;
+                    }
                     Thread.sleep(AGAIN_MS);
-                } catch (InterruptedException e) {
-                    break;
                 }
+            } catch (InterruptedException stopped) {
+                // released
             }
         }, "luch-sweep");
         t.setDaemon(true);
@@ -331,12 +370,24 @@ final class LanSweep {
         return w;
     }
 
-    /** One sweep of every LAN, its finds listed while {@code alive}; returns the ids it found. */
+    /**
+     * One sweep of every LAN, its finds listed while {@code alive}; the ids it found, or null when it was cut short
+     * (20 s in all) before every address was asked. Never through a VPN (PROTOCOL.md 2): a probe goes on its
+     * interface's network; an interface with none (a hotspot) is swept from its own address only while no VPN is up,
+     * as Android's VPN rules may come before the hotspot's routes.
+     */
     static Set<String> sweep(Context context, java.util.concurrent.atomic.AtomicBoolean alive) {
         List<Iface> ifaces = interfaces();
-        List<Target> order = order(ifaces, gateways(context, ifaces), neighbours());
+        boolean[] vpn = {false};
+        Map<String, Network> networks = networks(context, vpn);
+        List<Target> order = new ArrayList<>();
+        Set<String> skipped = new LinkedHashSet<>();
+        for (Target t : order(ifaces, gateways(context, ifaces), neighbours())) {
+            if (networks.get(t.via.name) == null && vpn[0]) skipped.add(t.via.name);
+            else order.add(t);
+        }
+        if (!skipped.isEmpty()) Log.i(LuchService.TAG, "sweep: a VPN is on, not asked on " + skipped);
         Set<String> found = Collections.synchronizedSet(new LinkedHashSet<>());
-        List<String> seen = Collections.synchronizedList(new ArrayList<>());
         if (order.isEmpty()) return found;
         JSONObject hello;
         try {
@@ -352,19 +403,32 @@ final class LanSweep {
             return t;
         });
         Set<String> nets = new LinkedHashSet<>();
+        // An interface whose network refused a socket (a VPN that lets no app by) is not asked any further.
+        Set<String> refused = Collections.synchronizedSet(new HashSet<>());
         for (Target t : order) {
             nets.add(t.via.name);
+            Network on = networks.get(t.via.name);
             pool.execute(() -> {
+                if (refused.contains(t.via.name)) return;
                 String to = text(t.ip);
                 Socket s = new Socket();
                 try {
-                    s.bind(new InetSocketAddress(InetAddress.getByName(text(t.via.addr)), 0));
-                    LanRoute.bind(context, s, InetAddress.getByName(to));
+                    if (on != null) {
+                        try {
+                            on.bindSocket(s);
+                        } catch (IOException | RuntimeException e) {
+                            if (refused.add(t.via.name)) {
+                                Log.i(LuchService.TAG, "sweep: " + t.via.name + " refused a socket (" + e + ")");
+                            }
+                            return;
+                        }
+                    } else {
+                        s.bind(new InetSocketAddress(InetAddress.getByName(text(t.via.addr)), 0));
+                    }
                     Luch.Receiver r = receiverFrom(ask(s, new InetSocketAddress(to, Luch.PORT),
                             new JSONObject(helloText)), to, Luch.PORT);
                     if (r != null && !r.id.equals(own)) {
                         found.add(r.id);
-                        seen.add(r.name + " at " + to);
                         synchronized (LanSweep.class) {
                             if (alive.get()) Luch.receiverSwept(r);
                         }
@@ -381,13 +445,17 @@ final class LanSweep {
             });
         }
         pool.shutdown();
+        boolean whole;
         try {
-            if (!pool.awaitTermination(ALL_MS, TimeUnit.MILLISECONDS)) pool.shutdownNow();
+            whole = pool.awaitTermination(ALL_MS, TimeUnit.MILLISECONDS);
+            if (!whole) pool.shutdownNow();
         } catch (InterruptedException e) {
             pool.shutdownNow();
             Thread.currentThread().interrupt();
+            whole = false;
         }
-        Log.i(LuchService.TAG, "sweep: asked " + order.size() + " addresses on " + nets + ", found " + found.size() + " " + seen);
-        return found;
+        Log.i(LuchService.TAG, "sweep: asked " + order.size() + " addresses on " + nets + (whole ? "" : " (cut short)")
+                + ", found " + found.size());
+        return whole && refused.isEmpty() ? found : null;
     }
 }

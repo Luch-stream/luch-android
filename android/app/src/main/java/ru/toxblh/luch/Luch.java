@@ -299,6 +299,13 @@ final class Luch {
         receiver(SWEPT + r.id, r);
     }
 
+    /** The ids of the receivers only the sweep found. */
+    static synchronized java.util.Set<String> sweptIds() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String k : RECEIVERS.keySet()) if (k.startsWith(SWEPT)) out.add(k.substring(SWEPT.length()));
+        return out;
+    }
+
     /** Every receiver only the sweep found leaves the list (nothing says when one of them goes). */
     static synchronized void forgetSwept() {
         boolean any = false;
