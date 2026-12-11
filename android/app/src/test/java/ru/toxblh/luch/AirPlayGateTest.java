@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class AirPlayGateTest {
     /** A person who types what the test hands over, when the test hands it; writes down each ask. */
-    static final class Person implements Link.Ui {
+    static class Person implements Link.Ui {
         final LinkedBlockingQueue<String> typed = new LinkedBlockingQueue<>();
         final List<String> asked = Collections.synchronizedList(new ArrayList<>());
         final List<String> askedAgain = Collections.synchronizedList(new ArrayList<>());
@@ -283,6 +283,54 @@ public class AirPlayGateTest {
             assertEquals("ok", new Show(t, again).end());
             assertEquals("no transient try first", 1, tv.transientM1s.get());
             assertEquals(Collections.singletonList("code|null"), again.asked);
+        }
+    }
+
+    @Test
+    public void aTvThatShowedACodeAndNowAsksForItsPasswordTakesThePassword() throws Exception {
+        try (FakeTvs.AirPlay2 tv = new FakeTvs.AirPlay2()) {
+            OtherTv t = tv.tv();
+            Person p = new Person();
+            p.typed.add("1234");
+            assertEquals("ok", new Show(t, p).end());
+            AirPlayPlay.pairings = AirPlayPairings.memory();
+            tv.known.clear();
+            tv.pinStartAnswer = 401;   // its settings changed: a password, no code shown
+            tv.password = "hunter2";
+            Person again = new Person();
+            again.typed.add("hunter2");
+            assertEquals("ok", new Show(t, again).end());
+            assertEquals(Collections.singletonList("password|null"), again.asked);
+            assertFalse(AirPlayGate.showedCode(t.id));
+            String log = String.join("\n", said);
+            assertTrue(log, log.contains("password typed (7 characters)"));
+            assertFalse(log, log.contains("hunter2"));
+        }
+    }
+
+    @Test
+    public void aSecondShowIsToldWhenItsTryGoes() throws Exception {
+        try (FakeTvs.AirPlay2 tv = new FakeTvs.AirPlay2()) {
+            OtherTv t = tv.tv();
+            Person p = new Person();
+            List<String> told = Collections.synchronizedList(new ArrayList<>());
+            Person q = new Person() {
+                @Override
+                public void airPlayTryGoes(String tvName) {
+                    told.add(tvName);
+                }
+            };
+            Show a = new Show(t, p);
+            until("asked", () -> p.asked.size() == 1);
+            Show b = new Show(t, q);
+            until("asked again", () -> q.askedAgain.size() == 1);
+            assertTrue(told.isEmpty());
+            p.typed.add("1234");
+            assertEquals("ok", a.end());
+            assertEquals("ok", b.end());
+            assertEquals(Collections.singletonList(t.name), told);
+            a.link.close();
+            b.link.close();
         }
     }
 

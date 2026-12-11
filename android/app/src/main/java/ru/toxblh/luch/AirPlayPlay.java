@@ -243,6 +243,14 @@ final class AirPlayPlay implements OtherLink.Player {
                     if (!password) {
                         AirPlayGate.say.line(tv.name + ": AirPlay pairing: asking it to show a code");
                         AirPlayConn.Message r = c.request("POST", "/pair-pin-start", HKP3, null, null);
+                        if (r.code() == 401) {
+                            // it asks for its AirPlay password now (its settings changed): that is what is typed
+                            AirPlayGate.say.line(tv.name + ": AirPlay pairing: it asks for its password instead");
+                            AirPlayGate.asksPassword(tv.id);
+                            password = true;
+                            tries--;
+                            continue;
+                        }
                         if (r.code() != 200) throw new IOException("it answered the request to show a code with " + r.code());
                     } else {
                         AirPlayGate.say.line(tv.name + ": AirPlay pairing with its password (pair-setup M1)");
@@ -254,7 +262,7 @@ final class AirPlayPlay implements OtherLink.Player {
                     AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (" + r.getMessage() + ")");
                     throw refusal(tv, r);
                 }
-                if (!password && t != null) AirPlayGate.codeShown(t);
+                if (t != null) AirPlayGate.codeShown(t, password);
                 String typed = askWatching(ui, c, password, why, t);
                 byte[] code = typed.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + (password ? "password" : "code") + " typed ("
@@ -324,6 +332,7 @@ final class AirPlayPlay implements OtherLink.Player {
             if (tvGone) {
                 Thread.interrupted();   // the watcher's, not the person's
                 if (t != null) AirPlayGate.codeOver(t, "the TV took its code away (it closed pair-setup's connection)");
+                if (password) throw new IOException("it closed the connection while its password was asked for");
                 throw new Link.Failure("airplay_code_gone", "it no longer shows that code: show on it again for a new one");
             }
             if (t != null) AirPlayGate.codeOver(t, "given up (" + r.getMessage() + ")");

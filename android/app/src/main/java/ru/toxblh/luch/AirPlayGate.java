@@ -37,7 +37,10 @@ final class AirPlayGate {
         long now();
     }
 
-    static volatile Clock clock = System::currentTimeMillis;
+    /** Monotonic: a clock set meanwhile (NTP, by hand) neither shortens nor lengthens a lockout. */
+    static final Clock MONOTONIC = () -> System.nanoTime() / 1_000_000;
+
+    static volatile Clock clock = MONOTONIC;
 
     /** One try to a TV: let through by {@link #enter}, over at {@link #leave}. */
     static final class Try {
@@ -89,6 +92,7 @@ final class AirPlayGate {
                     t = new Try(tv.id, tv.name);
                     trying.put(tv.id, t);
                     if (waited) say.line(tv.name + ": AirPlay: the other try is over, this one goes");
+                    if (told && ui != null) ui.airPlayTryGoes(tv.name);
                     return t;
                 }
                 waits = t.codeWaits;
@@ -123,13 +127,17 @@ final class AirPlayGate {
         }
     }
 
-    /** The TV shows its code (pair-setup M1/M2 done): it waits to be typed; next time it is asked for straight away. */
-    static void codeShown(Try t) {
+    /**
+     * The TV shows its code (pair-setup M1/M2 done), or asks for its password: it waits to be typed. A TV that showed a
+     * code is asked for it straight away next time.
+     */
+    static void codeShown(Try t, boolean password) {
         synchronized (LOCK) {
             t.codeWaits = true;
-            showedCode.add(t.id);
+            if (!password) showedCode.add(t.id);
         }
-        say.line(t.name + ": AirPlay pairing: it shows a code (pair-setup M1/M2 done), waiting for it to be typed");
+        say.line(t.name + ": AirPlay pairing: " + (password ? "its password asked for (pair-setup M1/M2 done)"
+                : "it shows a code (pair-setup M1/M2 done)") + ", waiting for it to be typed");
     }
 
     /** The code waits no more: typed (and now checked), given up, its time up, or taken away by the TV. */
@@ -200,6 +208,6 @@ final class AirPlayGate {
             showedCode.clear();
             LOCK.notifyAll();
         }
-        clock = System::currentTimeMillis;
+        clock = MONOTONIC;
     }
 }

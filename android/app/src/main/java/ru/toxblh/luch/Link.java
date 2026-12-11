@@ -73,6 +73,10 @@ final class Link implements TvLink {
         default void airPlayCodeWaits(String tvName) {
         }
 
+        /** The other show's pairing is over ({@link #airPlayCodeWaits} before): this one connects now. */
+        default void airPlayTryGoes(String tvName) {
+        }
+
         /**
          * The TV did not bring its screen up ({@code screen_not_shown}, PROTOCOL.md 4): the show waits there a minute
          * for its person to open Luch; the request goes on waiting for the late ready.

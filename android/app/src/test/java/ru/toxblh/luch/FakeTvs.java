@@ -619,6 +619,9 @@ final class FakeTvs {
                 transientM1s = new java.util.concurrent.atomic.AtomicInteger();
         /** Refuses a transient pair-setup (470) whatever its flags say (a TV whose /info says nothing of a code). */
         volatile boolean refuseTransient;
+        /** How it answers /pair-pin-start (401: it asks for its password now), and that password (null: none). */
+        volatile int pinStartAnswer = 200;
+        volatile String password;
         final List<HapDevice.Controller> known = Collections.synchronizedList(new ArrayList<>());
         volatile String contentLocation, mediaType, streamIdHeader, insertedUuid, seekUuid;
         volatile double rate;
@@ -773,7 +776,8 @@ final class FakeTvs {
                     d.put("features", features);
                     body = BPlist.encodeAny(d);
                 } else if ("/pair-pin-start".equals(path)) {
-                    shown.add(code());
+                    if (pinStartAnswer == 200) shown.add(code());
+                    else code = pinStartAnswer;
                 } else if ("/pair-setup".equals(path)) {
                     java.util.List<Tlv8.Item> items = Tlv8.read(r.body);
                     byte[] st = Tlv8.get(items, Tlv8.STATE);
@@ -790,7 +794,8 @@ final class FakeTvs {
                         } else if (tr && ((flags & 0x8) != 0 || refuseTransient)) {
                             code = 470;   // a code first
                         } else {
-                            setup = new HapDevice.SetupServer(HapDevice.ascii(shownLast()), id, seed);
+                            setup = new HapDevice.SetupServer(HapDevice.ascii(password != null ? password : shownLast()),
+                                    id, seed);
                             if (wrong >= triesBeforeLockout) setup.refuseWith = Tlv8.ERR_BACKOFF;
                         }
                     }

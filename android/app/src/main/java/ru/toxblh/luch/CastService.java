@@ -1882,7 +1882,13 @@ public class CastService extends Service {
         public void airPlayCodeWaits(String tvName) {
             status = service.getString(R.string.cast_code, to.name);
             post(status);
-            PairCode.again(service);
+            PairCode.again(service, to.name);   // its ask is under this show's name for the TV
+        }
+
+        @Override
+        public void airPlayTryGoes(String tvName) {
+            status = service.getString(R.string.cast_connecting, to.name);
+            post(status);
         }
 
         // ---- the notification and the share screen ----

@@ -43,6 +43,8 @@ public class PairCode extends Activity {
         final Integer hint;
         final String why;
         volatile PairCode shown;
+        /** Its window was asked for (startActivity) and has not ended: no second one for it. */
+        volatile boolean windowAsked;
 
         Ask(CodeAsk q) {
             this.q = q;
@@ -86,10 +88,11 @@ public class PairCode extends Activity {
         current = a;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notify(context, a, open);
+        a.windowAsked = true;
         try {
             context.startActivity(open);
         } catch (RuntimeException blocked) {
-            // the notification is the way then
+            a.windowAsked = false;   // the notification is the way then
         }
         try {
             return a.q.await(ap ? AIRPLAY_WAIT_S : WAIT_S);
@@ -105,16 +108,18 @@ public class PairCode extends Activity {
      * The code asked for now is asked for again (another show to the same AirPlay TV while its code waits,
      * AirPlayGate): its window and notification come back, the same ask behind them.
      */
-    static void again(Context context) {
+    static void again(Context context, String tvName) {
         Ask a = current;
-        if (a == null || a.over()) return;
+        // only that TV's AirPlay ask: never another TV's, nor a Luch TV's six digits
+        if (a == null || a.over() || !a.airPlay || !a.tv.equals(tvName)) return;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notify(context, a, open);
-        if (a.shown != null) return;   // its window is up already: one window per ask
+        if (a.shown != null || a.windowAsked) return;   // its window is up or coming: one window per ask
+        a.windowAsked = true;
         try {
             context.startActivity(open);
         } catch (RuntimeException blocked) {
-            // the notification is the way then
+            a.windowAsked = false;   // the notification is the way then
         }
     }
 
@@ -245,7 +250,10 @@ public class PairCode extends Activity {
         // a window closed some other way is a "no", not a wait of two minutes
         Ask a = ask;
         if (!answered && isFinishing() && a != null) a.q.answer(null);
-        if (a != null && a.shown == this) a.shown = null;
+        if (a != null && a.shown == this) {
+            a.shown = null;
+            a.windowAsked = false;   // gone: asked again, it may come back
+        }
         AlertDialog d = dialog;
         if (d != null && d.isShowing()) d.dismiss();
         super.onDestroy();
