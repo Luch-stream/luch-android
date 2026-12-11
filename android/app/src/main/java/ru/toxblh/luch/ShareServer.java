@@ -51,11 +51,19 @@ final class ShareServer implements Closeable {
         final Tree tree;
         /** Its DLNA features when not the type's own (a JPEG made to fit names its profile); null: by the type. */
         final String features;
-        /** What the receiver fetched of it: requests, bytes sent, the length when known. */
-        final java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
-        final java.util.concurrent.atomic.AtomicLong bytes = new java.util.concurrent.atomic.AtomicLong();
+        /**
+         * What the receiver fetched of it since the show began ({@link #restart}): HEAD and GET requests, the bytes
+         * sent, how far from the start they cover without a gap, the last status of a GET that went to its end; the
+         * length when known. Under the entry's lock.
+         */
+        int heads, gets, status;
+        long bytes, covered;
         volatile long length = -1;
-        volatile int status;
+
+        synchronized void sent(long from, long n) {
+            bytes += n;
+            if (from <= covered) covered = Math.max(covered, from + n);
+        }
 
         Entry(Source source, String mime, Tree tree, String features) {
             this.source = source;
@@ -70,19 +78,22 @@ final class ShareServer implements Closeable {
      * short, all of it): HEAD and GET requests, the bytes sent, the last status, the file's length (-1: unknown).
      */
     static final class Fetched {
-        final int requests, status;
-        final long bytes, length;
+        final int requests, heads, gets, status;
+        final long bytes, covered, length;
 
-        Fetched(int requests, long bytes, long length, int status) {
-            this.requests = requests;
+        Fetched(int heads, int gets, long bytes, long covered, long length, int status) {
+            this.heads = heads;
+            this.gets = gets;
+            this.requests = heads + gets;
             this.bytes = bytes;
+            this.covered = covered;
             this.length = length;
             this.status = status;
         }
 
-        /** All of it went (a file of unknown length: something went). */
+        /** All of it went, from its start without a gap (a file of unknown length: something went). */
         boolean whole() {
-            return requests > 0 && (length >= 0 ? bytes >= length : bytes > 0);
+            return gets > 0 && (length >= 0 ? covered >= length : covered > 0);
         }
     }
 
@@ -132,7 +143,24 @@ final class ShareServer implements Closeable {
         int slash = url.indexOf('/', url.indexOf("://") + 3);
         Entry e = slash < 0 ? null : find(url.substring(slash));
         if (e == null || e.tree != null) return null;
-        return new Fetched(e.requests.get(), e.bytes.get(), e.length, e.status);
+        synchronized (e) {
+            return new Fetched(e.heads, e.gets, e.bytes, e.covered, e.length, e.status);
+        }
+    }
+
+    /** Counts {@code url}'s fetches from now on: a photo shown again reuses its link. */
+    void restart(String url) {
+        if (url == null) return;
+        int slash = url.indexOf('/', url.indexOf("://") + 3);
+        Entry e = slash < 0 ? null : find(url.substring(slash));
+        if (e == null || e.tree != null) return;
+        synchronized (e) {
+            e.heads = 0;
+            e.gets = 0;
+            e.bytes = 0;
+            e.covered = 0;
+            e.status = 0;
+        }
     }
 
     /** Offers the files of {@code t}; the link of their folder (ending in /), on this phone's {@code host}. */
@@ -239,14 +267,16 @@ final class ShareServer implements Closeable {
                 return;
             }
             long size = e.source.length();
-            e.requests.incrementAndGet();
+            synchronized (e) {
+                if (head) e.heads++;
+                else e.gets++;
+            }
             if (size >= 0) e.length = size;
             long start = 0, end = size - 1;
             StringBuilder h = status(200, "OK");
             if (range != null && size >= 0) {
                 long[] r = parseRange(range, size);
                 if (r == null) {
-                    e.status = 416;
                     out.write(status(416, "Range Not Satisfiable").append("Content-Range: bytes */").append(size)
                             .append("\r\nContent-Length: 0\r\n\r\n").toString().getBytes(StandardCharsets.US_ASCII));
                     return;
@@ -266,30 +296,34 @@ final class ShareServer implements Closeable {
                                 : e.mime.toLowerCase(Locale.ROOT).contains("mpegurl") ? Dlna.DLNA_PLAYLIST : DLNA_STREAM)
                         .append("\r\n");
             }
-            if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
+            if (picture) {
+                h.append("transferMode.dlna.org: Interactive\r\n");   // a picture is always that, whatever is asked
+            } else if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
                 h.append("transferMode.dlna.org: ").append(transferMode).append("\r\n");
-            } else if (picture) {
-                h.append("transferMode.dlna.org: Interactive\r\n");
             }
             if (origin) {
                 h.append("Access-Control-Allow-Origin: *\r\n")
                         .append("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n");
             }
             out.write(h.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
-            e.status = range != null && size >= 0 ? 206 : 200;
             if (head) return;
             long left = size >= 0 ? end - start + 1 : Long.MAX_VALUE;
+            long pos = start;
             try (InputStream src = e.source.open(start)) {
                 byte[] buf = new byte[64 * 1024];
                 while (left > 0) {
                     int n = src.read(buf, 0, (int) Math.min(buf.length, left));
                     if (n < 0) break;
                     out.write(buf, 0, n);
+                    e.sent(pos, n);
+                    pos += n;
                     left -= n;
-                    e.bytes.addAndGet(n);
                 }
             }
             out.flush();
+            synchronized (e) {
+                e.status = range != null && size >= 0 ? 206 : 200;   // all of what was asked went
+            }
         } catch (IOException e) {
             // the receiver let go (a seek ends the request before): nothing to do
         }

@@ -120,6 +120,10 @@ final class OtherLink implements TvLink {
         /** What the TV fetched of {@code url}; null when the link is not this phone's. */
         ShareServer.Fetched fetched(String url);
 
+        /** Counts {@code url}'s fetches from now: the picture goes up (again). */
+        default void restart(String url) {
+        }
+
         void say(String line);
 
         /** {@code what}: photo_not_fetched, photo_cut_short, photo_not_shown, photo_error. */
@@ -451,10 +455,15 @@ final class OtherLink implements TvLink {
         item.fitted = it.optBoolean("fitted");
         shows++;
         long t0 = now();
+        Diag d = diag;
+        if (d != null) d.restart(item.url);
         try {
             player.show(item);
         } catch (IOException e) {
-            say("photo " + (i + 1) + "/" + items.length() + " on " + tv.way + ": refused, " + e.getMessage());
+            // a SOAP fault says its UPnP error; anything else may name the TV's address: its kind only
+            String why = e.getMessage() != null && e.getMessage().contains("UPnP error") ? e.getMessage()
+                    : e.getClass().getSimpleName();
+            say("photo " + (i + 1) + "/" + items.length() + " on " + tv.way + ": refused, " + why);
             throw e;
         } finally {
             shows++;
@@ -549,14 +558,16 @@ final class OtherLink implements TvLink {
         long s = photoCheckMs / 1000;
         if (f == null) {
             d.say(where + ": " + state + " after " + s + " s");
-        } else if (f.requests == 0) {
-            d.say(where + ": not fetched in " + s + " s, " + state);
-            d.problem("photo_not_fetched", "the TV took the picture's link and did not fetch it in " + s + " s; "
-                    + state + "; " + tv.way + " " + tv.model);
+        } else if (f.gets == 0) {
+            String heads = f.heads > 0 ? " (" + f.heads + " HEAD only)" : "";
+            d.say(where + ": not fetched in " + s + " s" + heads + ", " + state);
+            d.problem("photo_not_fetched", "the TV took the picture's link and did not fetch it in " + s + " s" + heads
+                    + "; " + state + "; " + tv.way + " " + tv.model);
         } else if (!f.whole()) {
-            d.say(where + ": fetched " + f.bytes + " of " + f.length + " bytes in " + f.requests + " request(s), " + state);
-            d.problem("photo_cut_short", "the TV fetched " + f.bytes + " of " + f.length + " bytes (HTTP " + f.status
-                    + "); " + state + "; " + tv.way + " " + tv.model);
+            String got = "covered " + f.covered + " of " + f.length + " bytes in " + f.gets + " GET(s)"
+                    + (f.status == 0 ? ", none to its end yet" : "");
+            d.say(where + ": " + got + ", " + state);
+            d.problem("photo_cut_short", "the TV " + got + "; " + state + "; " + tv.way + " " + tv.model);
         } else if ("TRANSITIONING".equals(raw) || "NO_MEDIA_PRESENT".equals(raw)) {
             d.say(where + ": fetched " + f.bytes + " bytes, still " + raw + " after " + s + " s");
             d.problem("photo_not_shown", "the TV fetched the picture (" + f.bytes + " bytes) and stayed " + raw
@@ -659,7 +670,7 @@ final class OtherLink implements TvLink {
                 player.command("seek", at);
                 return;
             } catch (IOException e) {
-                if (now() > until || e.getMessage() == null || !e.getMessage().contains("701")) {
+                if (now() > until || e.getMessage() == null || !e.getMessage().contains("UPnP error 701")) {
                     return;   // plays from the start: the person sees it, the show goes on
                 }
             }

@@ -131,7 +131,7 @@ final class Dlna {
         String cls = item.photo ? "object.item.imageItem.photo"
                 : mime.startsWith("audio/") ? "object.item.audioItem.musicTrack" : "object.item.videoItem";
         // a photo made to fit (PhotoFit: at most 3840x2160) is a JPEG_LRG; the HTTP answer says the same words
-        String features = item.photo ? PhotoFit.features(item.fitted ? "JPEG_LRG" : null)
+        String features = item.photo ? PhotoFit.features(item.fitted ? PhotoFit.FIT_PROFILE : null)
                 : item.playlist ? DLNA_PLAYLIST : DLNA_STREAM;
         return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
                 + "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">"
@@ -269,7 +269,7 @@ final class Dlna {
                     av("Play", "InstanceID", "0", "Speed", "1");
                     return;
                 } catch (IOException e) {
-                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("701")) {
+                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("UPnP error 701")) {
                         throw e;
                     }
                 }
@@ -290,7 +290,7 @@ final class Dlna {
                     av("Pause", "InstanceID", "0");
                     return;
                 } catch (IOException e) {
-                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("701")) {
+                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("UPnP error 701")) {
                         throw e;
                     }
                 }

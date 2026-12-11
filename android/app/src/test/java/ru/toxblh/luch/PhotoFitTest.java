@@ -73,4 +73,40 @@ public class PhotoFitTest {
                 (byte) 0xFF, (byte) sof, 0, 17, 8, (byte) (h >> 8), (byte) h, (byte) (w >> 8), (byte) w, 3,
                 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1};
     }
+
+    /** EXIF's turn read here (Thumbs.exif has nothing before Android 7): both byte orders, a JFIF first. */
+    @Test
+    public void theExifTurnIsReadWithoutAndroid() throws Exception {
+        assertEquals(90, PhotoFit.exifTurn(new ByteArrayInputStream(withExif(6, true))));
+        assertEquals(270, PhotoFit.exifTurn(new ByteArrayInputStream(withExif(8, false))));
+        assertEquals(180, PhotoFit.exifTurn(new ByteArrayInputStream(withExif(3, true))));
+        assertEquals(0, PhotoFit.exifTurn(new ByteArrayInputStream(withExif(1, true))));
+        assertEquals(0, PhotoFit.exifTurn(new ByteArrayInputStream(jpegHeader(0xC0, 10, 10))));
+        assertEquals(0, PhotoFit.exifTurn(new ByteArrayInputStream(new byte[]{1, 2, 3})));
+    }
+
+    @Test
+    public void aHeaderCutInItsSizeIsNoJpeg() throws Exception {
+        byte[] h = jpegHeader(0xC0, 2880, 2160);
+        assertNull(PhotoFit.info(new ByteArrayInputStream(java.util.Arrays.copyOf(h, 12))));
+    }
+
+    /** SOI, a JFIF APP0, an EXIF APP1 with one IFD entry (Orientation), then a SOF0. */
+    static byte[] withExif(int orientation, boolean bigEndian) {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        b.write(0xFF);
+        b.write(0xD8);
+        byte[] jfif = {(byte) 0xFF, (byte) 0xE0, 0, 7, 'J', 'F', 'I', 'F', 0};
+        b.write(jfif, 0, jfif.length);
+        byte[] tiff = bigEndian
+                ? new byte[]{'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, (byte) orientation, 0, 0, 0, 0, 0, 0}
+                : new byte[]{'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, (byte) orientation, 0, 0, 0, 0, 0, 0, 0};
+        int len = 2 + 6 + tiff.length;
+        byte[] app1 = {(byte) 0xFF, (byte) 0xE1, (byte) (len >> 8), (byte) len, 'E', 'x', 'i', 'f', 0, 0};
+        b.write(app1, 0, app1.length);
+        b.write(tiff, 0, tiff.length);
+        byte[] sof = jpegHeader(0xC0, 10, 10);
+        b.write(sof, 2, sof.length - 2);
+        return b.toByteArray();
+    }
 }

@@ -489,7 +489,10 @@ public class CastService extends Service {
         };
     }
 
-    /** Fitted photos made one after another, off the show's thread. */
+    /**
+     * Fitted photos made one after another, off the show's thread: each session's in the order of their distance from
+     * the photo shown, cancelled when it ends, its folder deleted after.
+     */
     private static final java.util.concurrent.ExecutorService FITTING =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "luch-photo-fit");
@@ -497,28 +500,52 @@ public class CastService extends Service {
                 return t;
             });
 
-    /** Makes {@code src}'s JPEG now ({@code now}: on this thread, the photo shown first) or soon, on FITTING. */
-    private static void prepare(ShareServer.Source src, boolean now) {
-        Runnable make = () -> {
-            try {
-                src.open(0).close();
-            } catch (IOException e) {
-                // said when the TV asks for it
-            }
-        };
-        if (now) make.run();
-        else FITTING.execute(make);
+    /** The JPEGs made for one session live in a folder of its own, deleted when it ends; older ones at a start. */
+    static File fitDir(Context c) {
+        File root = new File(c.getCacheDir(), "share-jpeg");
+        long now = System.currentTimeMillis();
+        File[] old = root.listFiles();
+        for (int i = 0; old != null && i < old.length; i++) {
+            if (now - old[i].lastModified() > 6 * 3600_000L) deleteTree(old[i]);   // a session that died with the app
+        }
+        return new File(root, Long.toHexString(System.nanoTime()) + "-" + Integer.toHexString(System.identityHashCode(root)));
+    }
+
+    static void deleteTree(File f) {
+        File[] in = f.listFiles();
+        for (int i = 0; in != null && i < in.length; i++) deleteTree(in[i]);
+        f.delete();
+    }
+
+    /** Told why a photo could not be made to fit (it then goes as it is). */
+    interface NotFitted {
+        void why(String kind);
+    }
+
+    /** Makes {@code src}'s JPEG; anything that goes wrong is said when the TV asks for it, never a crash here. */
+    private static void make(ShareServer.Source src) {
+        try {
+            src.open(0).close();
+        } catch (Throwable e) {
+            // the TV's request tries again and says why
+        }
+    }
+
+    /** As {@link #jpeg(Context, Uri, boolean, File, java.util.function.Consumer)} in a folder of its own (tests). */
+    static ShareServer.Source jpeg(Context c, Uri uri, boolean fit) {
+        return jpeg(c, uri, fit, fitDir(c), null);
     }
 
     /**
-     * A photo as a JPEG made here when first asked: for a Luch receiver that does not read it (a HEIC or an AVIF,
+     * A photo as a JPEG made here when first asked, in {@code dir} (the session's: a link shared again, or a photo
+     * edited in place, is never an old picture): for a Luch receiver that does not read it (a HEIC or an AVIF,
      * PROTOCOL.md 4a) at its full size unless that is more than a quarter of this phone's heap; for a DLNA TV
      * ({@code fit}) every photo, within PhotoFit's 3840x2160, sRGB, without an Ultra HDR gain map, baseline. Upright:
-     * ImageDecoder turns it by its EXIF, before Android 9 (fitted only) BitmapFactory and the EXIF read here. A fitted
-     * one that cannot be made goes as the original when that is a JPEG.
+     * ImageDecoder turns it by its EXIF; before Android 9 (fitted only) BitmapFactory and PhotoFit.exifTurn. A fitted
+     * one that cannot be made goes as the original when that is a JPEG, {@code notFitted} told the kind of failure.
      */
-    static ShareServer.Source jpeg(Context c, Uri uri, boolean fit) {
-        File dir = new File(c.getCacheDir(), "share-jpeg");
+    static ShareServer.Source jpeg(Context c, Uri uri, boolean fit, File dir,
+                                   NotFitted notFitted) {
         File out = new File(dir, Integer.toHexString(uri.toString().hashCode()) + (fit ? "-fit" : "") + ".jpg");
         return new ShareServer.Source() {
             private volatile ShareServer.Source original;
@@ -543,15 +570,20 @@ public class CastService extends Service {
             public InputStream open(long from) throws IOException {
                 ShareServer.Source o = original;
                 if (o != null) return o.open(from);
-                synchronized (out) {
+                synchronized (this) {
+                    o = original;
+                    if (o != null) return o.open(from);
                     if (!out.isFile() || out.length() == 0) {
                         try {
                             convert(c, uri, out, fit);
-                        } catch (IOException | RuntimeException e) {
+                        } catch (IOException | RuntimeException | OutOfMemoryError e) {
                             if (!fit || !"image/jpeg".equals(ImageTypes.normal(c.getContentResolver().getType(uri)))) {
-                                throw e instanceof IOException ? (IOException) e : new IOException(e);
+                                throw e instanceof IOException ? (IOException) e : new IOException(e.getClass().getSimpleName());
                             }
-                            Log.w(TAG, "photo not made to fit, sent as it is: " + e.getMessage());
+                            // its kind only: a message may hold the file's path or name
+                            String why = e.getClass().getSimpleName();
+                            Log.w(TAG, "photo not made to fit, sent as it is: " + why);
+                            if (notFitted != null) notFitted.why(why);
                             original = o = file(c, uri);
                             return o.open(from);
                         }
@@ -577,7 +609,7 @@ public class CastService extends Service {
             throw new IOException("too big to convert");
         }
         if (b == null) throw new IOException("cannot decode");
-        File part = new File(out.getPath() + ".part");
+        File part = File.createTempFile(out.getName(), ".part", dir);
         try (java.io.OutputStream o = new java.io.FileOutputStream(part)) {
             // Android 14 writes a bitmap with a gain map as an Ultra HDR JPEG: the TV gets a plain one
             if (android.os.Build.VERSION.SDK_INT >= 34 && b.hasGainmap()) b.setGainmap(null);
@@ -592,7 +624,10 @@ public class CastService extends Service {
             }
             b.recycle();
         }
-        if (!part.renameTo(out)) throw new IOException("cannot keep the JPEG");
+        if (!part.renameTo(out)) {
+            part.delete();
+            if (!out.isFile()) throw new IOException("cannot keep the JPEG");
+        }
     }
 
     @android.annotation.TargetApi(28)
@@ -639,7 +674,10 @@ public class CastService extends Service {
             b = android.graphics.BitmapFactory.decodeStream(in, null, d);
         }
         if (b == null) return null;
-        int turn = Thumbs.exif(cr, uri);
+        int turn;
+        try (InputStream in = cr.openInputStream(uri)) {
+            turn = in == null ? 0 : PhotoFit.exifTurn(new java.io.BufferedInputStream(in));
+        }
         android.graphics.Matrix m = new android.graphics.Matrix();
         m.postScale((float) to[0] / b.getWidth(), (float) to[1] / b.getHeight());
         if (turn != 0) m.postRotate(turn);
@@ -719,6 +757,9 @@ public class CastService extends Service {
         private int queuedTurn = -1;
         /** Each file's link on the share server: a file sent again in the next list keeps it. */
         private final java.util.Map<String, String> served = new java.util.HashMap<>();
+        /** This session's JPEGs (CastService.fitDir) and the ones still to make, cancelled at its end. */
+        private File fitDir;
+        private final List<java.util.concurrent.Future<?>> fits = new ArrayList<>();
         /** The photo up on the TV: the turns this phone sent, said back, told from the remote's. */
         private final PhotoTurns turns = new PhotoTurns(0);
         private volatile boolean turnedOnTv;
@@ -1258,6 +1299,14 @@ public class CastService extends Service {
             };
         }
 
+        /** A photo that could not be made to fit went as it is: reported, as a black screen may follow. */
+        private NotFitted notFitted() {
+            return why -> {
+                if (isOther) diag().problem("photo_not_fitted", "sent as it is after " + why + "; " + other.way + " "
+                        + other.model);
+            };
+        }
+
         /** The photos' kinds for the log: "3 made to fit" or "2 as they are, 1 as a JPEG". */
         private static String photoKinds(SharePlan p) {
             int fit = 0, conv = 0, asIs = 0;
@@ -1276,6 +1325,7 @@ public class CastService extends Service {
         /** Where the receiver fetches each thing: from here, or (a media link) from the internet itself. */
         private List<String> links() throws IOException {
             List<String> out = new ArrayList<>();
+            List<Object[]> toFit = new ArrayList<>();
             for (SharePlan.Thing t : plan.things) {
                 if (t.isLink() && plan.kind == SharePlan.Kind.MEDIA) {
                     out.add(null);
@@ -1288,15 +1338,29 @@ public class CastService extends Service {
                     out.add(was);
                     continue;
                 }
+                if (t.converted && fitDir == null) fitDir = fitDir(service);
                 ShareServer.Source src = t.isLink() ? relay(t.url)
-                        : t.converted ? jpeg(service, uris.get(t.index), t.fitted) : file(service, uris.get(t.index));
-                // a JPEG made to fit is made now, in turn, the one shown first: the TV's first request gets its length
-                // at once (a renderer that waits on a conversion, or gets no Content-Length, may show black)
-                if (t.fitted) prepare(src, out.size() == plan.index);
+                        : t.converted ? jpeg(service, uris.get(t.index), t.fitted, fitDir, t.fitted ? notFitted() : null)
+                        : file(service, uris.get(t.index));
+                if (t.fitted) toFit.add(new Object[]{Math.abs(out.size() - plan.index), src});
                 String at = server.share(src, t.mime.isEmpty() ? "application/octet-stream" : t.mime, t.name,
-                        link.localAddress().getHostAddress(), t.fitted ? PhotoFit.features("JPEG_LRG") : null);
+                        link.localAddress().getHostAddress(), t.fitted ? PhotoFit.features(PhotoFit.FIT_PROFILE) : null);
                 if (key != null) served.put(key, at);
                 out.add(at);
+            }
+            // JPEGs made to fit: the one shown first now, before the TV has its link (its first request gets a length
+            // at once: a renderer that waits on a conversion, or gets no Content-Length, may show black), unless a
+            // lock the gallery's thread takes is held here; the others nearest first, on FITTING
+            toFit.sort((a, b) -> Integer.compare((Integer) a[0], (Integer) b[0]));
+            for (Object[] f : toFit) {
+                ShareServer.Source src = (ShareServer.Source) f[1];
+                if ((Integer) f[0] == 0 && !Thread.holdsLock(this)) {
+                    make(src);
+                } else {
+                    synchronized (fits) {
+                        if (!ended) fits.add(FITTING.submit(() -> make(src)));
+                    }
+                }
             }
             return out;
         }
@@ -1877,6 +1941,12 @@ public class CastService extends Service {
             TvLink l = link;
             if (l != null) l.close();
             if (server != null) server.close();
+            synchronized (fits) {
+                for (java.util.concurrent.Future<?> f : fits) f.cancel(false);
+                fits.clear();
+            }
+            File dir = fitDir;
+            if (dir != null) FITTING.execute(() -> deleteTree(dir));   // after what is being made now
             closeConv();
             sends.shutdown();
             volumes.shutdown();

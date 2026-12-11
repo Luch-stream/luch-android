@@ -316,4 +316,33 @@ public class ShareServerTest {
         return server.fetched(url);
     }
 
+
+    /**
+     * A show's fetch is counted from its start (a photo shown again reuses its link): HEAD apart, and "whole" only for
+     * bytes that cover the file from its start, not two fetches of its first half.
+     */
+    @Test
+    public void aShowsFetchIsCountedFromItsStartAndCoversTheFile() throws Exception {
+        byte[] d = data();
+        try (ShareServer server = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = server.share(source(d, true), "image/jpeg", "a.jpg", "127.0.0.1", PhotoFit.features("JPEG_LRG"));
+            get(server.port(), "GET", path(url), null);
+            until(server, url);
+            server.restart(url);
+            ShareServer.Fetched again = server.fetched(url);
+            assertEquals(0, again.requests);
+            assertFalse(again.whole());
+            get(server.port(), "HEAD", path(url), null);
+            get(server.port(), "GET", path(url), "bytes=0-99999");
+            get(server.port(), "GET", path(url), "bytes=0-99999");
+            Thread.sleep(200);
+            ShareServer.Fetched half = server.fetched(url);
+            assertEquals(1, half.heads);
+            assertEquals(2, half.gets);
+            assertEquals(100_000, half.covered);
+            assertFalse("twice the first half is not the whole", half.whole());
+            get(server.port(), "GET", path(url), "bytes=100000-");
+            assertTrue(until(server, url).whole());
+        }
+    }
 }

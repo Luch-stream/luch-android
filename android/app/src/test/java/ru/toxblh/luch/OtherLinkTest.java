@@ -721,6 +721,11 @@ public class OtherLinkTest {
         }
 
         @Override
+        public void restart(String url) {
+            srv.restart(url);
+        }
+
+        @Override
         public void say(String line) {
             lines.add(line);
         }
