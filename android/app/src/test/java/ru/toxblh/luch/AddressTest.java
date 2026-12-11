@@ -205,9 +205,9 @@ public class AddressTest {
     /** Host headers and a person's lines name an IPv6 address in brackets. */
     @Test
     public void hostHeaders() {
-        assertEquals("[2001:db8::20]:7000", AirPlayPlay.hostHeader("2001:db8::20", 7000));
-        assertEquals("[fe80::1]:7000", AirPlayPlay.hostHeader("fe80::1%wlan0", 7000));
-        assertEquals("192.168.1.20:7000", AirPlayPlay.hostHeader("192.168.1.20", 7000));
+        assertEquals("[2001:db8::20]:7000", AirPlayConn.hostHeader("2001:db8::20", 7000));
+        assertEquals("[fe80::1]:7000", AirPlayConn.hostHeader("fe80::1%wlan0", 7000));
+        assertEquals("192.168.1.20:7000", AirPlayConn.hostHeader("192.168.1.20", 7000));
     }
 
     /** The QR code's host (PROTOCOL.md 1e): IPv4 first, else a stable global or ULA IPv6, else link-local; no zone. */

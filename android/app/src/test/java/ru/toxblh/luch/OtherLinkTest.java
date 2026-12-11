@@ -31,7 +31,7 @@ import java.util.Map;
 public class OtherLinkTest {
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
 
-    private static ShareServer.Source bytes(String s) {
+    static ShareServer.Source bytes(String s) {
         byte[] d = s.getBytes(StandardCharsets.UTF_8);
         return new ShareServer.Source() {
             @Override
@@ -522,17 +522,17 @@ public class OtherLinkTest {
     }
 
     @Test
-    public void anAirPlayTvThatWantsPairingSaysSo() throws Exception {
+    public void anOldWayAirPlayTvThatRefusesSaysSo() throws Exception {
         try (FakeTvs.AirPlay tv = new FakeTvs.AirPlay()) {
             tv.playAnswer = 403;
-            OtherLink l = OtherLink.open(tv.tv("0x4A7FCFD5,0x38174FDE"));
+            OtherLink l = OtherLink.open(tv.tv("0x527FFFF7,0x1E"));
             l.hello(new JSONObject(), "x", null, null);
             try {
                 l.request(media("http://127.0.0.1:1/film.mp4", "video/mp4"), "media_ready", null);
                 fail("refused");
             } catch (Link.Failure f) {
                 assertEquals("not_allowed", f.code);
-                assertTrue(f.getMessage(), f.getMessage().contains("paired"));
+                assertTrue(f.getMessage(), f.getMessage().contains("allowance"));
             }
             l.close();
         }

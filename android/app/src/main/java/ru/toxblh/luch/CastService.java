@@ -353,6 +353,10 @@ public class CastService extends Service {
                 return R.string.cast_screen_never;
             case "replaced":
                 return R.string.cast_replaced;
+            case "airplay_locked":
+                return R.string.cast_airplay_locked;
+            case "airplay_wrong_code":
+                return R.string.cast_airplay_wrong_code;
             default:
                 return 0;
         }
@@ -1031,7 +1035,10 @@ public class CastService extends Service {
                     fail(service.getString(R.string.cast_other_gone, to.name), false);
                     return;
                 }
-                if (isOther) OtherDiscovery.lan(service);
+                if (isOther) {
+                    OtherDiscovery.lan(service);
+                    AirPlayPlay.ourName = Luch.name(service);   // how an AirPlay TV names this phone
+                }
                 link = isOther ? OtherLink.open(other) : Link.open(service, to);
                 if (link instanceof OtherLink) ((OtherLink) link).diag(diag(), 10_000);
                 if (ended) return;
@@ -1777,6 +1784,16 @@ public class CastService extends Service {
             status = service.getString(R.string.cast_code, to.name);
             post(status);
             String c = PairCode.ask(service, to.name);
+            status = service.getString(R.string.cast_connecting, to.name);
+            post(status);
+            return c;
+        }
+
+        @Override
+        public String airPlayCode(String tvName, boolean password, Integer hint, String why) throws InterruptedException {
+            status = service.getString(password ? R.string.cast_airplay_password : R.string.cast_code, to.name);
+            post(status);
+            String c = PairCode.askAirPlay(service, to.name, password, hint, why);
             status = service.getString(R.string.cast_connecting, to.name);
             post(status);
             return c;
