@@ -9,6 +9,7 @@ public class LuchApp extends Application {
     public void onCreate() {
         super.onCreate();
         Log.start(this);
+        registerActivityLifecycleCallbacks(QuitReceiver.TRACK); // Quit Luch closes every screen of Luch
         AudioFeed.restoreVolume(this); // a phone left muted by a session that was cut short
         Reports.install(this);
         ReportActivity.clearVoice(this, null); // a problem report's recording left by a process that was killed

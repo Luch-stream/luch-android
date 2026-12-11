@@ -39,7 +39,8 @@ removes the updater code from the other builds (check with the APK's dex: no `ap
      installed itself, allowed to install apps) and nothing is playing, mirroring or measuring. If the system wants
      to ask anyway, the background update is dropped rather than popping up over a film; the status screen still
      offers it.
-5. After the update Android restarts the app; `BootReceiver` starts the service again (`MY_PACKAGE_REPLACED`).
+5. After the update Android restarts the app; `BootReceiver` starts the service again (`MY_PACKAGE_REPLACED`), unless
+   Luch was quit (*Quit Luch*) and not opened since.
 
 Failures worth knowing about (a digest or key mismatch, the installer refusing) become crash and error reports
 (PROTOCOL.md, section 6); a network error is only logged.

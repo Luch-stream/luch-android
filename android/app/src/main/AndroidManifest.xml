@@ -403,6 +403,11 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- "Quit Luch" on the receiver's notification (QuitReceiver). -->
+        <receiver
+            android:name=".QuitReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
