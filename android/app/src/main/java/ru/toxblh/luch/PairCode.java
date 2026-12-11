@@ -16,8 +16,6 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.widget.EditText;
 
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 
 /**
  * The six digits a Luch TV shows when this phone pairs with it (PROTOCOL.md 3a), or the code an AirPlay TV shows (4 to
@@ -34,33 +32,33 @@ public class PairCode extends Activity {
 
     private static final String CHANNEL = "pair";
     private static final int NOTIFICATION = 7;
-    private static final long WAIT_S = 150;   // the TV keeps its code for 2 minutes
-    /**
-     * One ask: its own answer queue and words. The window holds the ask it was opened for and answers only that one:
-     * a code typed into a window left from an ask that ended goes nowhere, never to another TV as a wrong try.
-     */
+    private static final long WAIT_S = 150;   // a Luch TV keeps its code for 2 minutes
+    /** An AirPlay TV's code waits as long as luchd's (AirPlayGate.ASK_FOR_MS): for a person to find the remote. */
+    private static final long AIRPLAY_WAIT_S = AirPlayGate.ASK_FOR_MS / 1000;
+    /** The ask a window was opened for: it answers only that one (CodeAsk), never a later one. */
     private static final class Ask {
-        final LinkedBlockingQueue<String> answer = new LinkedBlockingQueue<>();
+        final CodeAsk q;
         final String tv;
-        /** An AirPlay TV's code (4 to 8 digits, AirPlayCodes) or password rather than a Luch receiver's six digits. */
         final boolean airPlay, password;
         final Integer hint;
         final String why;
-        volatile boolean over;
         volatile PairCode shown;
 
-        Ask(String tv, boolean airPlay, boolean password, Integer hint, String why) {
-            this.tv = tv;
-            this.airPlay = airPlay;
-            this.password = password;
-            this.hint = hint;
-            this.why = why;
+        Ask(CodeAsk q) {
+            this.q = q;
+            tv = q.tv;
+            airPlay = q.airPlay;
+            password = q.password;
+            hint = q.hint;
+            why = q.why;
         }
 
-        /** What would go to the TV for {@code typed}: the cleaned code, the password as typed, or null (not yet). */
         String taken(String typed) {
-            if (password) return typed.isEmpty() ? null : typed;
-            return airPlay ? AirPlayCodes.clean(typed) : Pairing.cleanCode(typed);
+            return q.taken(typed);
+        }
+
+        boolean over() {
+            return q.over();
         }
     }
 
@@ -84,7 +82,7 @@ public class PairCode extends Activity {
 
     private static String ask(Context context, String tvName, boolean ap, boolean pw, Integer digits, String reason)
             throws InterruptedException {
-        Ask a = new Ask(tvName, ap, pw, digits, reason);
+        Ask a = new Ask(new CodeAsk(tvName, ap, pw, digits, reason));
         current = a;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notify(context, a, open);
@@ -94,14 +92,29 @@ public class PairCode extends Activity {
             // the notification is the way then
         }
         try {
-            String code = a.answer.poll(WAIT_S, TimeUnit.SECONDS);
-            return code == null || code.isEmpty() ? null : code;
+            return a.q.await(ap ? AIRPLAY_WAIT_S : WAIT_S);
         } finally {
-            a.over = true;
             if (current == a) current = null;
             ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
             PairCode w = a.shown;   // its window goes with it: nothing typed later goes anywhere
             if (w != null) w.runOnUiThread(w::finish);
+        }
+    }
+
+    /**
+     * The code asked for now is asked for again (another show to the same AirPlay TV while its code waits,
+     * AirPlayGate): its window and notification come back, the same ask behind them.
+     */
+    static void again(Context context) {
+        Ask a = current;
+        if (a == null || a.over()) return;
+        Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        notify(context, a, open);
+        if (a.shown != null) return;   // its window is up already: one window per ask
+        try {
+            context.startActivity(open);
+        } catch (RuntimeException blocked) {
+            // the notification is the way then
         }
     }
 
@@ -133,13 +146,13 @@ public class PairCode extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Ask a = current;
-        if (a == null || a.over) {
+        if (a == null || a.over()) {
             finish();
             return;
         }
         ask = a;
         a.shown = this;
-        if (a.over) {   // it ended while this window opened
+        if (a.over()) {   // it ended while this window opened
             finish();
             return;
         }
@@ -223,10 +236,7 @@ public class PairCode extends Activity {
         if (answered) return;
         answered = true;
         Ask a = ask;
-        if (a != null && !a.over) {
-            String c = code == null ? null : a.taken(code);
-            a.answer.offer(c == null ? "" : c);
-        }
+        if (a != null) a.q.answer(code);
         finish();
     }
 
@@ -234,7 +244,7 @@ public class PairCode extends Activity {
     protected void onDestroy() {
         // a window closed some other way is a "no", not a wait of two minutes
         Ask a = ask;
-        if (!answered && isFinishing() && a != null && !a.over) a.answer.offer("");
+        if (!answered && isFinishing() && a != null) a.q.answer(null);
         if (a != null && a.shown == this) a.shown = null;
         AlertDialog d = dialog;
         if (d != null && d.isShowing()) d.dismiss();

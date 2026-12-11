@@ -326,6 +326,9 @@
     <string name="airplay_password_hint">Пароль AirPlay</string>
     <string name="cast_airplay_password">Введите пароль AirPlay «%s»</string>
     <string name="cast_airplay_locked">«%s» какое-то время не принимает коды после неверных. Подождите несколько минут и попробуйте снова.</string>
+    <string name="cast_airplay_locked_s">«%1$s» какое-то время не принимает коды после неверных. Попробуйте снова через %2$d с.</string>
+    <string name="cast_airplay_locked_min">«%1$s» какое-то время не принимает коды после неверных. Попробуйте снова через %2$d мин.</string>
+    <string name="cast_airplay_code_gone">«%s» больше не показывает этот код. Начните показ снова, чтобы получить новый.</string>
     <string name="cast_airplay_wrong_code">Код для «%s» трижды оказался неверным. Попробуйте снова с кодом с экрана телевизора.</string>
     <string name="setting_airplay_paired">Сопряжённые телевизоры AirPlay (%d)</string>
     <string name="airplay_forget_title">Забыть телевизор AirPlay</string>

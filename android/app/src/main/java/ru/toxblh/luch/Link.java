@@ -66,6 +66,14 @@ final class Link implements TvLink {
         }
 
         /**
+         * An AirPlay TV's code asked for by another show is still on its screen, waiting to be typed: nothing new goes
+         * to the TV (a new try would put another code there), the same code is asked for again (its window back), and
+         * this show waits for that pairing (AirPlayGate, LUCH-6K).
+         */
+        default void airPlayCodeWaits(String tvName) {
+        }
+
+        /**
          * The TV did not bring its screen up ({@code screen_not_shown}, PROTOCOL.md 4): the show waits there a minute
          * for its person to open Luch; the request goes on waiting for the late ready.
          */
@@ -109,7 +117,7 @@ final class Link implements TvLink {
             this(m.optString("code"), m.optString("detail"), m);
         }
 
-        private Failure(String code, String detail, JSONObject said) {
+        Failure(String code, String detail, JSONObject said) {
             super(detail == null || detail.isEmpty() ? code : code + ": " + detail);
             this.code = code;
             this.detail = detail == null || detail.isEmpty() ? null : detail;

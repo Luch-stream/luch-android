@@ -293,10 +293,17 @@ final class Hap {
     /** The TV refused, with HAP's error code ({@code Tlv8.ERR_*}); its words say why. */
     static final class Refusal extends IOException {
         final int code;
+        /** How long it refuses new tries ({@link #lockedOut}): its retry delay, else {@link #LOCKED_FOR_MS}; else 0. */
+        final long lockedMs;
 
         Refusal(int code) {
+            this(code, code == Tlv8.ERR_BACKOFF || code == Tlv8.ERR_MAX_TRIES ? LOCKED_FOR_MS : 0);
+        }
+
+        Refusal(int code, long lockedMs) {
             super(words(code));
             this.code = code;
+            this.lockedMs = lockedMs;
         }
 
         static String words(int code) {
@@ -317,16 +324,57 @@ final class Hap {
         }
     }
 
+    /** How long a device that locked pair-setup out without saying for how long is left alone (HomeKit's backoff). */
+    static final long LOCKED_FOR_MS = 60_000;
+    /** The longest lockout taken as said: a TV saying more (a broken retry delay) is tried again after an hour. */
+    static final long LOCKED_AT_MOST_MS = 3_600_000;
+
+    /** The refusal {@code items} carry (with its lockout), or null. */
+    private static Refusal refusalIn(List<Tlv8.Item> items) {
+        byte[] e = Tlv8.get(items, Tlv8.ERROR);
+        if (e == null || e.length == 0) return null;
+        int code = e[0] & 0xFF;
+        Long ms = lockout(items);
+        return ms == null ? new Refusal(code) : new Refusal(code, ms);
+    }
+
+    /**
+     * How long, in ms, a pair-setup answer says the device refuses new tries after wrong codes (its error 3 or 5, with
+     * its retry delay, else {@link #LOCKED_FOR_MS}, at most {@link #LOCKED_AT_MOST_MS}); null when it did not lock out
+     * (luch-parity's pair_codes.json {@code locked_at_m2}, as luchd's airplay::session::lockout_in).
+     */
+    static Long lockout(byte[] msg) {
+        try {
+            return lockout(Tlv8.read(msg));
+        } catch (IOException | RuntimeException notTlv) {
+            return null;
+        }
+    }
+
+    private static Long lockout(List<Tlv8.Item> items) {
+        byte[] e = Tlv8.get(items, Tlv8.ERROR);
+        if (e == null || e.length == 0) return null;
+        int code = e[0] & 0xFF;
+        if (code != Tlv8.ERR_BACKOFF && code != Tlv8.ERR_MAX_TRIES) return null;
+        byte[] d = Tlv8.get(items, Tlv8.RETRY_DELAY);
+        long secs = 0;
+        if (d != null && d.length > 0 && d.length <= 8) {
+            for (int i = d.length - 1; i >= 0; i--) secs = secs << 8 | (d[i] & 0xFF);
+        }
+        if (secs == 0) return LOCKED_FOR_MS;   // no delay said (or a zero one)
+        return secs < 0 || secs > LOCKED_AT_MOST_MS / 1000 ? LOCKED_AT_MOST_MS : secs * 1000;
+    }
+
     /** Throws the TV's refusal when {@code msg} carries one. */
     static void refused(byte[] msg) throws IOException {
-        byte[] e = Tlv8.get(Tlv8.read(msg), Tlv8.ERROR);
-        if (e != null && e.length > 0) throw new Refusal(e[0] & 0xFF);
+        Refusal r = refusalIn(Tlv8.read(msg));
+        if (r != null) throw r;
     }
 
     private static List<Tlv8.Item> expect(byte[] msg, int state) throws IOException {
         List<Tlv8.Item> items = Tlv8.read(msg);
-        byte[] e = Tlv8.get(items, Tlv8.ERROR);
-        if (e != null && e.length > 0) throw new Refusal(e[0] & 0xFF);
+        Refusal r = refusalIn(items);
+        if (r != null) throw r;
         byte[] s = Tlv8.get(items, Tlv8.STATE);
         if (s == null || s.length != 1 || s[0] != state) {
             throw new IOException("the TV answered out of turn (not M" + state + ")");

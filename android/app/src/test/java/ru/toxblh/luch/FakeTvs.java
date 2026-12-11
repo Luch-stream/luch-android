@@ -595,7 +595,10 @@ final class FakeTvs {
      * "SETUP", "command insertPlayQueueItem", ...; what it knows lasts across connections, as a TV's does.
      */
     static final class AirPlay2 extends Fake {
-        final byte[] id = HapDevice.ascii("A2:8C:C9:00:40:60"), seed = Hap.random(32);
+        /** Its device id: each fake a TV of its own (what the phone keeps by TV, AirPlayGate's holds, stays apart). */
+        final String deviceId = String.format("A2:8C:C9:%02X:%02X:%02X", Hap.random(1)[0] & 0xFF,
+                Hap.random(1)[0] & 0xFF, Hap.random(1)[0] & 0xFF);
+        final byte[] id = HapDevice.ascii(deviceId), seed = Hap.random(32);
         /** The code it shows on /pair-pin-start (a new one each time, as an Apple TV does). */
         volatile String code = "1234";
         final List<String> shown = Collections.synchronizedList(new ArrayList<>());
@@ -605,6 +608,17 @@ final class FakeTvs {
         /** Wrong codes it takes before it locks new tries out (its M2 answers backoff then). */
         volatile int triesBeforeLockout = 5;
         volatile int wrong;
+        /**
+         * A TV that locks pair-setup out after a wrong code (HomeKit's backoff, as luchd's fake lock_after_wrong): every
+         * pair-setup M1 for this many seconds after it is answered with error 3 and this retry delay; 0 for none.
+         */
+        volatile int lockAfterWrong;
+        volatile long lockedUntil;
+        /** Each pair-setup M1 (a code one or transient), each transient one. */
+        final java.util.concurrent.atomic.AtomicInteger setupM1s = new java.util.concurrent.atomic.AtomicInteger(),
+                transientM1s = new java.util.concurrent.atomic.AtomicInteger();
+        /** Refuses a transient pair-setup (470) whatever its flags say (a TV whose /info says nothing of a code). */
+        volatile boolean refuseTransient;
         final List<HapDevice.Controller> known = Collections.synchronizedList(new ArrayList<>());
         volatile String contentLocation, mediaType, streamIdHeader, insertedUuid, seekUuid;
         volatile double rate;
@@ -625,7 +639,7 @@ final class FakeTvs {
 
         OtherTv tv() {
             java.util.Map<String, String> txt = new java.util.HashMap<>();
-            txt.put("deviceid", "A2:8C:C9:00:40:60");
+            txt.put("deviceid", deviceId);
             long f = features;
             txt.put("features", String.format("0x%X,0x%X", f & 0xFFFFFFFFL, f >>> 32));
             txt.put("flags", String.format("0x%X", flags));
@@ -754,7 +768,7 @@ final class FakeTvs {
                 boolean sealNow = false;
                 if ("/info".equals(path)) {
                     java.util.Map<String, Object> d = new java.util.LinkedHashMap<>();
-                    d.put("deviceID", "A2:8C:C9:00:40:60");
+                    d.put("deviceID", deviceId);
                     d.put("statusFlags", flags);
                     d.put("features", features);
                     body = BPlist.encodeAny(d);
@@ -763,21 +777,31 @@ final class FakeTvs {
                 } else if ("/pair-setup".equals(path)) {
                     java.util.List<Tlv8.Item> items = Tlv8.read(r.body);
                     byte[] st = Tlv8.get(items, Tlv8.STATE);
+                    boolean locked = false;
                     if (st != null && st[0] == 1) {
                         byte[] f = Tlv8.get(items, Tlv8.FLAGS);
                         boolean tr = f != null && f[0] == Tlv8.TRANSIENT;
-                        if (tr && (flags & 0x8) != 0) {
+                        setupM1s.incrementAndGet();
+                        if (tr) transientM1s.incrementAndGet();
+                        if (lockAfterWrong > 0 && System.currentTimeMillis() < lockedUntil) {
+                            locked = true;
+                            body = Tlv8.write(Tlv8.item(Tlv8.STATE, 2), Tlv8.item(Tlv8.ERROR, Tlv8.ERR_BACKOFF),
+                                    Tlv8.item(Tlv8.RETRY_DELAY, lockAfterWrong));
+                        } else if (tr && ((flags & 0x8) != 0 || refuseTransient)) {
                             code = 470;   // a code first
                         } else {
                             setup = new HapDevice.SetupServer(HapDevice.ascii(shownLast()), id, seed);
                             if (wrong >= triesBeforeLockout) setup.refuseWith = Tlv8.ERR_BACKOFF;
                         }
                     }
-                    if (code == 200) {
+                    if (code == 200 && !locked) {
                         body = setup.step(r.body);
                         java.util.List<Tlv8.Item> out = Tlv8.read(body);
                         byte[] ost = Tlv8.get(out, Tlv8.STATE);
-                        if (Tlv8.get(out, Tlv8.ERROR) != null && ost != null && ost[0] == 4) wrong++;
+                        if (Tlv8.get(out, Tlv8.ERROR) != null && ost != null && ost[0] == 4) {
+                            wrong++;
+                            if (lockAfterWrong > 0) lockedUntil = System.currentTimeMillis() + lockAfterWrong * 1000L;
+                        }
                         if (setup.transientOnly && setup.key != null && ost != null && ost[0] == 4
                                 && Tlv8.get(out, Tlv8.ERROR) == null) {
                             secret = setup.key;

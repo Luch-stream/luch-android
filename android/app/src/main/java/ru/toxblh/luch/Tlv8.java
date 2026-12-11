@@ -14,7 +14,8 @@ import java.util.List;
  */
 final class Tlv8 {
     static final int METHOD = 0x00, IDENTIFIER = 0x01, SALT = 0x02, PUBLIC_KEY = 0x03, PROOF = 0x04,
-            ENCRYPTED_DATA = 0x05, STATE = 0x06, ERROR = 0x07, SIGNATURE = 0x0a, FLAGS = 0x13;
+            ENCRYPTED_DATA = 0x05, STATE = 0x06, ERROR = 0x07, RETRY_DELAY = 0x08, SIGNATURE = 0x0a, FLAGS = 0x13;
+    // RETRY_DELAY: with ERR_BACKOFF, how many seconds the device refuses new tries (an integer, little endian)
 
     /** {@code FLAGS}: pair for this session only, with the fixed code 3939 (no code shown, nothing kept). */
     static final int TRANSIENT = 0x10;

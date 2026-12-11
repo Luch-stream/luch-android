@@ -357,6 +357,8 @@ public class CastService extends Service {
                 return R.string.cast_airplay_locked;
             case "airplay_wrong_code":
                 return R.string.cast_airplay_wrong_code;
+            case "airplay_code_gone":
+                return R.string.cast_airplay_code_gone;
             default:
                 return 0;
         }
@@ -1189,8 +1191,15 @@ public class CastService extends Service {
                 fail("cancelled".equals(r.reason) ? null : refusal(r), "other_device".equals(r.reason));
             } catch (Link.Failure f) {
                 int text = failureText(f.code);
-                fail(text != 0 ? service.getString(text, to.name) : service.getString(R.string.cast_failed, f.getMessage()),
-                        false);
+                long retry = f.said == null ? 0 : f.said.optLong("retry_s", 0);
+                if ("airplay_locked".equals(f.code) && retry > 0) {
+                    // how long the TV said it refuses new codes (LUCH-5J): nothing goes to it until then
+                    fail(retry < 90 ? service.getString(R.string.cast_airplay_locked_s, to.name, (int) retry)
+                            : service.getString(R.string.cast_airplay_locked_min, to.name, (int) ((retry + 59) / 60)), false);
+                } else {
+                    fail(text != 0 ? service.getString(text, to.name) : service.getString(R.string.cast_failed, f.getMessage()),
+                            false);
+                }
             } catch (InterruptedException e) {
                 fail(null, false);
             } catch (LanRoute.InTheWay v) {
@@ -1866,6 +1875,14 @@ public class CastService extends Service {
             status = service.getString(R.string.cast_connecting, to.name);
             post(status);
             return c;
+        }
+
+        /** Another show's code for this TV is on its screen: the same code asked for again, its window back. */
+        @Override
+        public void airPlayCodeWaits(String tvName) {
+            status = service.getString(R.string.cast_code, to.name);
+            post(status);
+            PairCode.again(service);
         }
 
         // ---- the notification and the share screen ----

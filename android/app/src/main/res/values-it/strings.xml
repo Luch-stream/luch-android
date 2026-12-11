@@ -327,6 +327,9 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="airplay_password_hint">Password AirPlay</string>
     <string name="cast_airplay_password">Digita la password AirPlay di “%s”</string>
     <string name="cast_airplay_locked">“%s” rifiuta nuovi codici per un po’ dopo quelli sbagliati. Aspetta qualche minuto e riprova.</string>
+    <string name="cast_airplay_locked_s">“%1$s” rifiuta nuovi codici per un po’ dopo quelli sbagliati. Riprova tra %2$d s.</string>
+    <string name="cast_airplay_locked_min">“%1$s” rifiuta nuovi codici per un po’ dopo quelli sbagliati. Riprova tra %2$d min.</string>
+    <string name="cast_airplay_code_gone">“%s” non mostra più quel codice. Avvia di nuovo la trasmissione per averne uno nuovo.</string>
     <string name="cast_airplay_wrong_code">Il codice per “%s” è stato sbagliato tre volte. Riprova con il codice mostrato dalla TV.</string>
     <string name="setting_airplay_paired">TV AirPlay associate (%d)</string>
     <string name="airplay_forget_title">Dimentica una TV AirPlay</string>

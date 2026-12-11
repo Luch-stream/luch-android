@@ -266,6 +266,38 @@ final class AirPlayConn {
         throw last;
     }
 
+    /**
+     * Whether the TV closed this connection, looked at for up to {@code ms} while no request waits (pair-setup's
+     * connection while its code is on the screen: the TV closing it takes the code away). What it sends meanwhile is
+     * kept for the next answer.
+     */
+    synchronized boolean peerClosed(int ms) {
+        if (socket.isClosed()) return true;
+        try {
+            socket.setSoTimeout(Math.max(1, ms));
+            byte[] chunk = new byte[4096];
+            int n = in.read(chunk);
+            if (n < 0) return true;
+            if (channel != null) {
+                byte[] opened = channel.open(chunk, 0, n);
+                plain.write(opened, 0, opened.length);
+            } else {
+                plain.write(chunk, 0, n);
+            }
+            return false;
+        } catch (java.net.SocketTimeoutException quiet) {
+            return false;
+        } catch (IOException gone) {
+            return true;
+        } finally {
+            try {
+                if (!socket.isClosed()) socket.setSoTimeout(ANSWER_MS);
+            } catch (IOException ignored) {
+                // closed meanwhile
+            }
+        }
+    }
+
     void close() {
         try {
             socket.close();

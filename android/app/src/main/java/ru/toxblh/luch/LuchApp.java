@@ -16,5 +16,6 @@ public class LuchApp extends Application {
         AutoReports.kick(this); // a crash's report from the last run, and any that did not go then
         ReportDelivery.kick(this); // problem reports kept because they did not reach the server yet
         AirPlayPlay.pairings = AirPlayPairings.of(this); // the AirPlay TVs paired with, kept across runs
+        AirPlayGate.say = line -> Log.i("Luch", line); // each AirPlay pairing step, a code only by its length
     }
 }
