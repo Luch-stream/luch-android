@@ -317,9 +317,7 @@ final class AirPlayPlay implements OtherLink.Player {
     private void photo(AirPlayConn c, OtherLink.Item item) throws IOException {
         if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) throw new Link.Failure("unsupported", NO_PHOTO);
         byte[] jpeg = read(item.url, PHOTO_MAX);
-        if (jpeg.length < 4 || (jpeg[0] & 0xFF) != 0xFF || (jpeg[1] & 0xFF) != 0xD8) {
-            throw new Link.Failure("unsupported", NO_PHOTO + ": only a JPEG goes as it is");
-        }
+        if (!isJpeg(jpeg)) throw new Link.Failure("unsupported", NO_PHOTO + ": only a JPEG goes as it is");
         if (streamId != null) {
             try {
                 stop();
@@ -327,6 +325,15 @@ final class AirPlayPlay implements OtherLink.Player {
                 // the session is ended here all the same
             }
         }
+        putPhoto(c, jpeg);
+    }
+
+    static boolean isJpeg(byte[] b) {
+        return b.length >= 4 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8;
+    }
+
+    /** {@code PUT /photo} with a JPEG's bytes, its own asset key; anything but 200 said as luchd says it. */
+    static void putPhoto(AirPlayConn c, byte[] jpeg) throws IOException {
         Map<String, String> h = new LinkedHashMap<>();
         h.put("X-Apple-AssetKey", upperUuid());
         h.put("X-Apple-Transition", "Dissolve");
