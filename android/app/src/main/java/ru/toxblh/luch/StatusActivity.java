@@ -70,6 +70,12 @@ public class StatusActivity extends Activity {
     private GalleryPane gallery;
     private ImageButton scanFab;
     private boolean started, browsing, sweeping, othersHeld;
+    /** The phone's pull to refresh around the TVs page (luch-parity spec/refresh.json). */
+    private androidx.swiperefreshlayout.widget.SwipeRefreshLayout swipe;
+    /** The refresh under way, or null. */
+    private Refresh refresh;
+    /** What the last refresh could not do (Wi-Fi Direct not searched: why), said under the list until the next. */
+    private List<Refresh.Start> refreshHints = Collections.emptyList();
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
@@ -268,6 +274,10 @@ public class StatusActivity extends Activity {
         render();
         stir();
         if (SleepService.returnedTooSoon(this) || !askSleepOnce()) hintCecOnce();
+        if (refreshOnResume) {
+            refreshOnResume = false;
+            if (!tvMode && page == PAGE_TVS) startRefresh();
+        }
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
         // Back from Android's page for "display over other apps" still without it: the adb way.
         ScreenOpener.afterAsking(this);
@@ -344,6 +354,7 @@ public class StatusActivity extends Activity {
     @Override
     protected void onPause() {
         inFront = false;
+        stopRefresh();   // before the looks are let go: its own finds go with theirs
         if (browsing) {
             ReceiverBrowse.release(true);
             browsing = false;
@@ -923,6 +934,10 @@ public class StatusActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == REQUEST_AUDIO && pending != null) askCapture(); // without it the picture goes alone
         if (request == REQUEST_NEARBY) Nearby.start(this);
+        if (request == REQUEST_WFD && WfdScout.granted(this)) {
+            refreshHints = Collections.emptyList();
+            refreshOnResume = true;
+        }
         if (gallery != null) gallery.onRequestPermissionsResult(request);
     }
 
@@ -1993,7 +2008,13 @@ public class StatusActivity extends Activity {
         });
         gallery.restore(state);
         pageArea = new FrameLayout(this);
-        pageArea.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Pulled down on the TVs page: every look for TVs again at once, Wi-Fi Direct's for Miracast screens too.
+        swipe = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
+        swipe.setColorSchemeColors(Ui.AMBER);
+        swipe.setProgressBackgroundColorSchemeColor(Ui.CARD);
+        swipe.setOnRefreshListener(this::startRefresh);
+        swipe.addView(scroll, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        pageArea.addView(swipe, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pageArea.addView(gallery.view(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         boolean rail = Ui.kind(this) == 1;
@@ -2117,6 +2138,12 @@ public class StatusActivity extends Activity {
         if (scanFab != null) scanFab.setVisibility(page == PAGE_TVS && !sendingNow ? View.VISIBLE : View.GONE);
         boolean grid = page == PAGE_GALLERY;
         scroll.setVisibility(grid ? View.GONE : View.VISIBLE);
+        // only the TVs page refreshes; a refresh under way keeps its spinner where it may still be pulled
+        boolean pullable = page == PAGE_TVS && live == null && !sendingNow && !demo;
+        // a show starting stops it: no search off the channel, no second sweep, while the stream comes up
+        if (live != null || sendingNow) stopRefresh();
+        swipe.setEnabled(pullable || refresh != null);
+        swipe.setVisibility(grid ? View.GONE : View.VISIBLE);
         gallery.view().setVisibility(grid ? View.VISIBLE : View.GONE);
         if (grid) {
             if (started) gallery.start();
@@ -2205,7 +2232,112 @@ public class StatusActivity extends Activity {
             card.addView(tvRow(list.get(i), n));
         }
         content.addView(card, Ui.below(this, 0));
+        View miracast = demo ? null : miracastNote(list);
+        if (miracast != null) content.addView(miracast, Ui.below(this, 12));
         content.addView(galleryRow(), Ui.below(this, 16));
+    }
+
+    // ---- pull to refresh (luch-parity spec/refresh.json) ----
+
+    private static final int REQUEST_WFD = 84;   // GalleryPane takes 81 and 82, Nearby 80
+    /** Granted from the note: the refresh starts once the page is back in front (the looks are held then). */
+    private boolean refreshOnResume;
+
+    /**
+     * Every look for TVs again at once (Luch's announcements, the sweep, Cast, AirPlay and DLNA, Wi-Fi Direct for
+     * Miracast screens); the list stays meanwhile. The spinner stops when they are done or after 10 s; then what was
+     * listed and not heard again by a look that finished whole leaves.
+     */
+    private void startRefresh() {
+        if (refresh != null) return;
+        if (tvMode || isFinishing()) {
+            swipe.setRefreshing(false);
+            return;
+        }
+        Luch.recheckBegin();
+        OtherTvs.recheckBegin();
+        swipe.setRefreshing(true);
+        Refresh[] self = new Refresh[1];
+        self[0] = new Refresh(Refresh.phone(ReceiverBrowse.scan(this), LanSweep.scan(this), OtherDiscovery.scan(),
+                WfdScout.scan(this)), (ms, r) -> {
+            main.postDelayed(r, ms);
+            return () -> main.removeCallbacks(r);
+        }, result -> main.post(() -> refreshed(self[0], result)));
+        refresh = self[0];
+        refresh.start();
+    }
+
+    private void refreshed(Refresh which, Refresh.Result result) {
+        if (which != refresh) return;   // one the page stopped
+        refresh = null;
+        Luch.recheckEnd(result.finished);
+        if (result.finished.contains("others")) OtherTvs.recheckEnd(java.util.Arrays.asList("mdns", "ssdp"));
+        refreshHints = result.hints;
+        Log.i(LuchService.TAG, "refresh: finished " + result.finished + ", hints " + result.hints
+                + (result.wfdSearched ? ", Wi-Fi Direct peers " + WfdScout.peers().size() : ""));
+        if (swipe != null) swipe.setRefreshing(false);
+        render();
+    }
+
+    /** The page went: the looks stop, nothing leaves the list. */
+    private void stopRefresh() {
+        if (refresh == null) return;
+        Refresh r = refresh;
+        refresh = null;
+        r.cancel();
+        Luch.recheckEnd(Collections.emptyList());
+        OtherTvs.recheckEnd(Collections.emptyList());
+        if (swipe != null) swipe.setRefreshing(false);
+    }
+
+    /**
+     * Under the list: the Miracast screens the last refresh found over Wi-Fi Direct that no other way lists (Luch
+     * cannot show on one: Android keeps Miracast to the system, so the phone's own Cast is offered where it has one),
+     * or why Wi-Fi Direct was not searched. Null when there is nothing to say.
+     */
+    private View miracastNote(List<Luch.Receiver> listed) {
+        List<String> names = new ArrayList<>();
+        for (Luch.Receiver r : listed) names.add(r.name);
+        List<String> screens = Wfd.unlisted(WfdScout.peers(), names);
+        String text = null;
+        View.OnClickListener tap = null;
+        if (!screens.isEmpty()) {
+            text = getString(R.string.refresh_miracast_found, android.text.TextUtils.join(", ", screens)) + "\n"
+                    + getString(R.string.refresh_miracast_why);
+        } else if (refreshHints.contains(Refresh.Start.NO_PERMISSION)) {
+            text = getString(R.string.refresh_wfd_permission);
+            String[] p = WfdScout.permissions();
+            if (p.length > 0 && Build.VERSION.SDK_INT >= 23) tap = v -> requestPermissions(p, REQUEST_WFD);
+        } else if (refreshHints.contains(Refresh.Start.WIFI_OFF)) {
+            text = getString(R.string.refresh_wfd_wifi_off);
+        } else if (refreshHints.contains(Refresh.Start.LOCATION_OFF)) {
+            text = getString(R.string.refresh_wfd_location_off);
+        }
+        if (text == null) return null;
+        LinearLayout note = new LinearLayout(this);
+        note.setOrientation(LinearLayout.VERTICAL);
+        note.setBackground(Ui.round(this, Ui.CARD, 20, 0));
+        note.setPadding(dp(18), dp(14), dp(18), dp(14));
+        TextView t = Ui.text(this, text, 14, Ui.MUTED, false);
+        note.addView(t);
+        if (tap != null) {
+            note.setOnClickListener(tap);
+            note.addView(Ui.button(this, getString(R.string.refresh_allow), false, tap), pill(10));
+        }
+        if (!screens.isEmpty()) {
+            Intent cast = new Intent("android.settings.CAST_SETTINGS");
+            if (cast.resolveActivity(getPackageManager()) != null) {
+                note.addView(Ui.button(this, getString(R.string.refresh_open_cast), false, R.drawable.ic_way_miracast,
+                        v -> {
+                            try {
+                                startActivity(cast);
+                            } catch (RuntimeException e) {
+                                Log.w(LuchService.TAG, "refresh: no Cast settings (" + e + ")");
+                            }
+                        }), pill(10));
+            }
+        }
+        return note;
     }
 
     /** The TVs page's line of each TV's volume and battery, by receiver id; filled anew with the page. */

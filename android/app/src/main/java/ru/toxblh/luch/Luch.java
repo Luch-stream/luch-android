@@ -287,6 +287,7 @@ final class Luch {
 
     /** Keyed by the mDNS service name. A receiver the sweep listed before is now listed by its announcement only. */
     static synchronized void receiver(String serviceName, Receiver r) {
+        RECHECK.seen(serviceName);
         boolean was = !serviceName.startsWith(SWEPT) && RECEIVERS.remove(SWEPT + r.id) != null;
         if (!r.equals(RECEIVERS.put(serviceName, r)) || was) notifyListeners();
     }
@@ -294,9 +295,32 @@ final class Luch {
     /** A receiver the sweep found: listed under its id, unless an announcement lists it already. */
     static synchronized void receiverSwept(Receiver r) {
         for (Map.Entry<String, Receiver> e : RECEIVERS.entrySet()) {
-            if (!e.getKey().startsWith(SWEPT) && e.getValue().id.equals(r.id)) return;
+            if (!e.getKey().startsWith(SWEPT) && e.getValue().id.equals(r.id)) {
+                RECHECK.seen(e.getKey());   // it answered: still there, whatever its announcement does
+                return;
+            }
         }
         receiver(SWEPT + r.id, r);
+    }
+
+    // ---- a refresh of the list (the pull on the TVs page, luch-parity spec/refresh.json) ----
+
+    /** By source: "sweep" for the sweep's keys, "luch" for the announced ones (Refresh's sources of the same names). */
+    private static final Recheck RECHECK = new Recheck(k -> k.startsWith(SWEPT) ? "sweep" : "luch");
+
+    /** A refresh begins: each receiver listed now leaves at its end unless heard from again. */
+    static synchronized void recheckBegin() {
+        RECHECK.begin(RECEIVERS.keySet());
+    }
+
+    /** An announcement heard again (its mDNS service found once more), before it is resolved. */
+    static void seenReceiver(String serviceName) {
+        RECHECK.seen(serviceName);
+    }
+
+    /** The refresh is over: what its sources that finished whole ("luch", "sweep") did not hear leaves. */
+    static synchronized void recheckEnd(java.util.Collection<String> finished) {
+        for (String k : RECHECK.end(finished)) receiverGone(k);
     }
 
     /** The ids of the receivers only the sweep found. */

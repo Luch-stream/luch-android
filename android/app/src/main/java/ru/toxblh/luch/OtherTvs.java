@@ -150,6 +150,7 @@ final class OtherTvs {
 
     static void found(String key, OtherTv t) {
         boolean differs, fresh;
+        RECHECK.seen(key);
         synchronized (FOUND) {
             differs = !t.equals(FOUND.put(key, t));
             fresh = !SINCE.containsKey(key);
@@ -179,6 +180,40 @@ final class OtherTvs {
             SINCE.remove(key);
         }
         if (differs) tell();
+    }
+
+    // ---- a refresh (the pull on the TVs page, luch-parity spec/refresh.json) ----
+
+    /** By source: "mdns" (Cast, AirPlay) and "ssdp" (DLNA), the part of the key before its colon. */
+    private static final Recheck RECHECK = new Recheck(Recheck::prefix);
+
+    /** A refresh begins: what is listed now leaves at its end unless heard from again ({@link #seen}, a find). */
+    static void recheckBegin() {
+        RECHECK.begin(keys());
+    }
+
+    /** Heard from again without anything new (an SSDP answer, an mDNS service found again). */
+    static void seen(String key) {
+        RECHECK.seen(key);
+    }
+
+    /** The refresh is over: what its sources that finished whole ({@code finished}: "mdns", "ssdp") did not hear leaves. */
+    static void recheckEnd(java.util.Collection<String> finished) {
+        boolean differs = false;
+        synchronized (FOUND) {   // a find coming meanwhile is not dropped after it was heard
+            for (String k : RECHECK.end(finished)) {
+                differs |= FOUND.remove(k) != null;
+                SINCE.remove(k);
+            }
+        }
+        if (differs) tell();
+    }
+
+    /** The keys found, in order. */
+    static List<String> keys() {
+        synchronized (FOUND) {
+            return new ArrayList<>(FOUND.keySet());
+        }
     }
 
     /** Everything found under keys starting with {@code prefix} leaves the list (a look that stopped forgets its own). */
