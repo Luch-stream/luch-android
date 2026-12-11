@@ -103,12 +103,23 @@ sides together.
     `ReportActivity`: "what went wrong?" and a big "Say it" first in the remote's focus (the system's speech-to-text
     activity, else its recognition service; where neither works, a ≤60 s AAC recording, the microphone asked for on the
     press). The recording goes to the developers only, inside the event: never into the zip that Share and Save hand
-    out; it is deleted once sent, when the form closes and at the app's start. `VoiceReport.judge` tells a silent one
+    out; it is deleted once sent, when the form closes and at the app's start, except inside a report kept to go
+    by itself (`ReportQueue`, at most two weeks, deleted once delivered or given up). `VoiceReport.judge` tells a silent one
     apart: an Android TV feeds the remote's microphone only to its assistant. The report's id is made when the form
     opens. `ReportUpload`: "Send to the developers", the report as one GlitchTip (Sentry) event with its files (any
-    type, `ReportUpload.Attachment`) as base64 in `extra`, a new event id per attempt and the report's id as a tag:
-    GlitchTip drops Sentry `attachment` items and a repeated event id, both with a 200. `tools/report_files.py LUCH-…`
-    takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
+    type, `ReportUpload.Attachment`) as base64 in `extra`, the report's id as its event id and its "report" tag (its
+    number, `LUCH-` and 8 hex digits, finds it either way): GlitchTip drops Sentry `attachment` items and a repeated
+    event id, both with a 200, so a try whose answer was lost and a try again are one event. The form shows the number with what is true of it (not
+    sent yet, sending, not delivered yet, delivered, could not be delivered; never "attached" before it went). The
+    event's id is the report's own at first, a new one after a send that may have arrived and was not delivered
+    (cancelled, not kept, or sent again after delivery), so what is added is not dropped as a repeat. A send that fails other
+    than by a refusal is kept: `ReportQueue` (plain Java, JVM test; luch-parity `spec/report_delivery.json`) in the
+    app's files, the same event id on every try, pauses from 30 s growing to an hour, at once when a network comes up
+    (`ReportDelivery`: its clock, the network callback, the app's start, a notification when it is delivered, delivered
+    without some files, or given up), a 429's or 503's Retry-After kept, a 413 made smaller step by step (logs' ends,
+    then the files inside it to luch-files, then no logs; a step with nothing to take goes on), a 4xx other than 408,
+    425 refused, given up after two weeks; once the event is in, files that did not go are tried again on their own
+    while luch-files takes them (2 h). At most 10 wait, each with 200 MB left on the disk. `tools/report_files.py LUCH-…` takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
     (`BuildConfig.REPORT_DSN`; empty, as in F-Droid's build: no button, no recording). The plain-Java ones have JVM
     tests. Never log keys, tokens or passphrases: the log is handed to senders.
   - The phone as a sender: `Link` (its control connection: TLS with its own key `luch-sender`, paired once with the
@@ -134,10 +145,16 @@ sides together.
     session as to a receiver: `TvLink` is the connection, `Link` for Luch, `OtherLink` for the others, which takes
     Luch's `media`, `photo`, `media_cmd`, `photo_index` and `stop` and answers with `media_state`, `volume` and
     `stop` as a receiver would. Its ways: `CastV2` (CASTV2 over TLS, the Default Media Receiver; no Play Services),
-    `Dlna` (SOAP AVTransport, polled), `AirPlayPlay` (AirPlay 1's `/play`, no pairing or FairPlay: videos and sound
-    only; `BPlist` writes its body). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
+    `Dlna` (SOAP AVTransport, polled; a Play answered 701 while the TV takes the link is asked again for 5 s), `AirPlayPlay` (AirPlay 2's play queue over the sealed connection after a
+    pairing, else AirPlay 1's `/play`; no FairPlay: videos and sound only; `BPlist` writes and reads its bodies). An
+    AirPlay TV that asks for a code (an LG, a Samsung) is paired as an iPhone pairs: `Hap` (pair-setup M1-M6 with `Srp`,
+    transient where allowed, pair-verify, the sealed channel), `Tlv8`, `AirPlayConn` (one RTSP connection, sealed or
+    not, and the events one); crypto from BouncyCastle's lightweight API (minSdk 21 has no X25519, Ed25519 or
+    ChaCha20-Poly1305). `AirPlayPairings` keeps the phone's one identity and each TV's pairing, so the code is asked
+    once; `PairCode` asks it (`AirPlayCodes`: 4 to 8 digits, never sent by itself); Settings forgets one. Photos to DLNA and AirPlay TVs are all JPEGs made here (`PhotoFit`, JVM test; `CastService.jpeg` with `fit`, `PhotoFitDeviceTest`): within 3840x2160 either way round, upright, sRGB, no Ultra HDR gain map, baseline, made before the SetAVTransportURI so the first request has a length, named `JPEG_LRG` alike in the DIDL-Lite and in `contentFeatures.dlna.org`, which a picture always says, with `transferMode.dlna.org: Interactive` (an LG webOS renderer showed black for a Pixel's original and asked for neither). `ShareServer.fetched` counts what the TV took of a link; `OtherLink.Diag` logs each picture's way, state and fetch, and 10 s after its Play keeps an error report (`photo_not_fetched`, `photo_cut_short`, `photo_not_shown`, `photo_error`; the TV's way and model, no names or links); none of fetching for AirPlay, whose `PUT /photo` carries the bytes from `ShareServer.readOwn`). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
     RECEIVER_STATUS, DLNA's GetVolume and GetMute). The phone mirrors nothing to them. All plain Java with JVM tests
-    against fake TVs (`FakeTvs`: a TLS Chromecast with the test key `fake-cast.p12`, a renderer, an AirPlay TV);
+    against fake TVs (`FakeTvs`: a TLS Chromecast with the test key `fake-cast.p12`, a renderer, an AirPlay TV, an
+    AirPlay 2 TV that wants its code: `HapDevice` is its side of the pairing);
     luch-parity runs its scenarios through them too (`drivers/android`).
   - The phone's gallery: `GalleryPane` (day headings, albums, picking several, the TV chip, `SwipePager` full
     screen with what is on the TV: turns, play, seek, speed, sound, subtitles, slideshow), hosted by the phone's
@@ -244,3 +261,10 @@ One APK from Android 5.0: calls newer than that go through `Compat` or a `Build.
 Android 8.0+ takes the same paths as before. What is worse on older versions is announced in the welcome
 (`Caps.limits`). Before adding a call, check its API level (`./gradlew lintGithubRelease`); test on the 5.0, 6.0, 7.0
 and 14 emulators: [docs/older-android.md](docs/older-android.md).
+
+## Parked work that needs hardware
+
+Some Luch work is parked until someone with the device does it and verifies it live: game consoles as a source on a
+receiver (Xbox, PlayStation, Switch), and features built but never checked on real TVs, GPUs and phones. See
+https://luch-stream.github.io/integrate/needs-hardware/. Don't start it unless the person you work for has the
+device; never claim it works without the live checks listed there.

@@ -45,17 +45,20 @@ final class SharePlan {
 
         /** A photo the receiver cannot read, sent as a JPEG made from it on this phone. */
         final boolean converted;
+        /** Made to fit a TV without Luch (PhotoFit): within 3840x2160, upright, sRGB, baseline. */
+        final boolean fitted;
 
         Thing(int index, String url, String mime, String name) {
-            this(index, url, mime, name, false);
+            this(index, url, mime, name, false, false);
         }
 
-        private Thing(int index, String url, String mime, String name, boolean converted) {
+        private Thing(int index, String url, String mime, String name, boolean converted, boolean fitted) {
             this.index = index;
             this.url = url;
             this.mime = mime;
             this.name = name;
             this.converted = converted;
+            this.fitted = fitted;
         }
 
         boolean isLink() {
@@ -217,17 +220,21 @@ final class SharePlan {
     /**
      * The same plan for a receiver that said {@code image_types} in its welcome: a photo it does not read (a HEIC on a
      * TV without HEIF) goes as a JPEG made from it, when this phone reads it ({@code phoneReads}); else as it is, as
-     * to a receiver that says no list. The rest go as the originals.
+     * to a receiver that says no list. The rest go as the originals. A DLNA or AirPlay TV (OtherLink's welcome says
+     * its {@code way}) gets every photo this phone reads as a JPEG made to fit (PhotoFit): its own viewer shows black for
+     * what it cannot take (an LG and a phone's 50 MP or Ultra HDR original), and says nothing.
      */
     SharePlan forReceiver(JSONObject welcome, List<String> phoneReads) {
         JSONArray tv = welcome == null ? null : welcome.optJSONArray("image_types");
         if (kind != Kind.PHOTOS || tv == null) return this;
+        // a DLNA TV's viewer, and an AirPlay TV's PUT /photo, which carries the bytes read whole
+        boolean fit = OtherTv.DLNA.equals(welcome.optString("way")) || OtherTv.AIRPLAY.equals(welcome.optString("way"));
         List<Thing> out = new ArrayList<>();
         boolean changed = false;
         for (Thing t : things) {
             String m = ImageTypes.normal(t.mime);
-            if (!t.isLink() && !ImageTypes.asIs(tv, m) && phoneReads.contains(m)) {
-                out.add(new Thing(t.index, t.url, "image/jpeg", ImageTypes.jpegName(t.name), true));
+            if (!t.isLink() && (fit || !ImageTypes.asIs(tv, m)) && phoneReads.contains(m)) {
+                out.add(new Thing(t.index, t.url, "image/jpeg", ImageTypes.jpegName(t.name), true, fit));
                 changed = true;
             } else {
                 out.add(t);
@@ -266,7 +273,9 @@ final class SharePlan {
                 JSONArray items = new JSONArray();
                 for (int i = 0; i < things.size(); i++) {
                     Thing t = things.get(i);
-                    items.put(new JSONObject().put("url", links.get(i)).put("mime", t.mime).put("name", t.name));
+                    JSONObject item = new JSONObject().put("url", links.get(i)).put("mime", t.mime).put("name", t.name);
+                    if (t.fitted) item.put("fitted", true);   // OtherLink's, for DLNA's profile: never to a Luch receiver
+                    items.put(item);
                 }
                 return new JSONObject().put("t", "photo").put("index", index).put("items", items);
             }

@@ -1584,6 +1584,15 @@ public class StatusActivity extends Activity {
         content.addView(send);
         content.addView(codecChips(), Ui.below(this, 0));
         content.addView(senderOptions(), Ui.below(this, 10));
+        // The AirPlay TVs this phone paired with (their code typed once): each can be forgotten, to pair again.
+        List<AirPlayPairings.Paired> airplay = AirPlayPlay.pairings.paired();
+        if (!airplay.isEmpty()) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+            card.addView(airPlayPairedRow(airplay));
+            content.addView(card, Ui.below(this, 10));
+        }
 
         // The phone as a receiver: what a TV is first of all, on a phone one group among the settings.
         TextView recv = Ui.label(this, getString(R.string.group_receive));
@@ -1653,6 +1662,34 @@ public class StatusActivity extends Activity {
         row.setFocusable(true);
         row.setClickable(true);
         row.setOnClickListener(v -> QuitReceiver.quit(this));
+        return row;
+    }
+
+    /** "AirPlay TVs paired (N)": the list, one picked is forgotten after a question ("Cancel" in focus). */
+    private View airPlayPairedRow(List<AirPlayPairings.Paired> paired) {
+        View row = Ui.text(this, getString(R.string.setting_airplay_paired, paired.size()), 17, Ui.TEXT, false);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(v -> {
+            String[] names = new String[paired.size()];
+            for (int i = 0; i < names.length; i++) {
+                names[i] = paired.get(i).name.isEmpty() ? paired.get(i).tvId : paired.get(i).name;
+            }
+            new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                    .setTitle(R.string.airplay_forget_title)
+                    .setItems(names, (d, which) -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                            .setMessage(getString(R.string.airplay_forget_one, names[which]))
+                            .setPositiveButton(R.string.forget_yes, (d2, w) -> {
+                                AirPlayPlay.pairings.forget(paired.get(which).tvId);
+                                render();
+                            })
+                            .setNegativeButton(R.string.rename_cancel, null)
+                            .show()
+                            .getButton(android.content.DialogInterface.BUTTON_NEGATIVE).requestFocus())
+                    .setNegativeButton(R.string.rename_cancel, null)
+                    .show();
+        });
         return row;
     }
 

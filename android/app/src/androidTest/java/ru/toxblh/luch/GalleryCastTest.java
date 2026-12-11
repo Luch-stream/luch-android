@@ -304,7 +304,7 @@ public class GalleryCastTest {
 
         // for a TV that does not read it: a JPEG of the same picture
         java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
-        try (InputStream in = CastService.jpeg(context, Uri.fromFile(heic)).open(0)) {
+        try (InputStream in = CastService.jpeg(context, Uri.fromFile(heic), false).open(0)) {
             byte[] buf = new byte[64 * 1024];
             for (int n; (n = in.read(buf)) > 0; ) jpeg.write(buf, 0, n);
         }

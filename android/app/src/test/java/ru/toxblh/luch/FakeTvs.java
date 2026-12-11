@@ -394,6 +394,15 @@ final class FakeTvs {
         volatile long transitioningMs;
         /** Play refused (a fault) after the link was set: the renderer has it and does not play it. */
         volatile boolean failPlay;
+        /** Play answered 701 for this long after a SetAVTransportURI, as a TV still taking the link (LG). */
+        volatile long play701Ms;
+        private volatile long setAt;
+        /** The DIDL-Lite of the last SetAVTransportURI. */
+        volatile String lastMeta = "";
+        /** Whether it fetches the link it is given (false: a TV that cannot reach the phone, or never asks). */
+        volatile boolean fetches = true;
+        /** The state a picture stays in after Play (null: PLAYING), as an LG that shows black stays TRANSITIONING. */
+        volatile String photoState;
 
         Renderer() throws IOException {
             super(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()));
@@ -435,8 +444,10 @@ final class FakeTvs {
                         String meta = TvXml.text(body, "CurrentURIMetaData");
                         Matcher m = Pattern.compile("<upnp:class>([^<]*)<").matcher(meta == null ? "" : meta);
                         lastClass = m.find() ? m.group(1) : "";
+                        lastMeta = meta == null ? "" : meta;
                         state = "STOPPED";
-                        fetch(uri);
+                        setAt = System.currentTimeMillis();
+                        if (fetches) fetch(uri);
                         break;
                     case "Play": {
                         if (failPlay) {
@@ -446,7 +457,18 @@ final class FakeTvs {
                                     + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
                             continue;
                         }
+                        if (System.currentTimeMillis() - setAt < play701Ms) {
+                            log.add("Play refused 701");
+                            answer(out, 500, "text/xml", ("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                                    + "<s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode><errorDescription>Transition not available"
+                                    + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
+                            continue;
+                        }
                         state = "TRANSITIONING";
+                        if (photoState != null && "object.item.imageItem.photo".equals(lastClass)) {
+                            state = photoState;
+                            break;
+                        }
                         if (slowPlayMs > 0) Thread.sleep(slowPlayMs);
                         long t = transitioningMs;
                         if (t <= 0) {
@@ -559,6 +581,305 @@ final class FakeTvs {
                     rate = r.path.contains("value=0") ? 0 : 1;
                 }
                 answer(out, code, "/playback-info".equals(path) ? "text/x-apple-plist+xml" : null, body);
+            }
+        }
+    }
+
+    // ---- AirPlay 2 ----
+
+    /**
+     * An AirPlay 2 TV as LG's, Samsung's or an Apple TV's: /info, HomeKit pairing (a code shown after /pair-pin-start,
+     * or transient where it lets anyone play; pair-verify for a phone it knows), then everything sealed both ways; the
+     * session's SETUP with an events port, RECORD, the remote-control stream (type 130) and its /command, /feedback,
+     * TEARDOWN; its state told on the events connection. As luch-linux's airplay/fake.rs. Its log: "POST /pair-setup",
+     * "SETUP", "command insertPlayQueueItem", ...; what it knows lasts across connections, as a TV's does.
+     */
+    static final class AirPlay2 extends Fake {
+        final byte[] id = HapDevice.ascii("A2:8C:C9:00:40:60"), seed = Hap.random(32);
+        /** The code it shows on /pair-pin-start (a new one each time, as an Apple TV does). */
+        volatile String code = "1234";
+        final List<String> shown = Collections.synchronizedList(new ArrayList<>());
+        /** statusFlags in /info: 0x8 a code is needed (LG's default); 0 lets anyone play (transient). */
+        volatile long flags = 0x8;
+        volatile long features = 1L | 1L << 9 | 1L << 38 | 1L << 46 | 1L << 48 | 1L << 49 | 1L << 51;
+        /** Wrong codes it takes before it locks new tries out (its M2 answers backoff then). */
+        volatile int triesBeforeLockout = 5;
+        volatile int wrong;
+        final List<HapDevice.Controller> known = Collections.synchronizedList(new ArrayList<>());
+        volatile String contentLocation, mediaType, streamIdHeader, insertedUuid, seekUuid;
+        volatile double rate;
+        volatile byte[] secretSeen;
+        /** Answers pair-verify's M3 with 453 (busy) while set. */
+        volatile boolean busyAtVerify;
+        /** What came with each PUT /photo (its bytes, content type, X-Apple-AssetKey), and how it answers one. */
+        final List<byte[]> photos = Collections.synchronizedList(new ArrayList<>());
+        volatile String photoType, assetKey, photoTransition;
+        volatile boolean photoSealed;
+        volatile int photoAnswer = 200;
+        private volatile ServerSocket eventsServer;
+        private volatile EventOut eventsOut;
+
+        AirPlay2() throws IOException {
+            super(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()));
+        }
+
+        OtherTv tv() {
+            java.util.Map<String, String> txt = new java.util.HashMap<>();
+            txt.put("deviceid", "A2:8C:C9:00:40:60");
+            long f = features;
+            txt.put("features", String.format("0x%X,0x%X", f & 0xFFFFFFFFL, f >>> 32));
+            txt.put("flags", String.format("0x%X", flags));
+            txt.put("model", "OLED55C1");
+            txt.put("manufacturer", "LG Electronics");
+            return OtherTv.airplay(txt, "Living room TV", "127.0.0.1", port());
+        }
+
+        /** Reads plain bytes until the channel is set, opened ones after. */
+        private static final class OpenedIn extends InputStream {
+            final InputStream raw;
+            volatile Hap.Channel ch;
+            private byte[] buf = new byte[0];
+            private int at;
+
+            OpenedIn(InputStream raw) {
+                this.raw = raw;
+            }
+
+            @Override
+            public int read() throws IOException {
+                while (at >= buf.length) {
+                    byte[] chunk = new byte[4096];
+                    int n = ch == null ? raw.read(chunk, 0, 1) : raw.read(chunk);
+                    if (n < 0) return -1;
+                    buf = ch == null ? java.util.Arrays.copyOf(chunk, n) : ch.open(chunk, 0, n);
+                    at = 0;
+                }
+                return buf[at++] & 0xFF;
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                if (len == 0) return 0;
+                int c = read();
+                if (c < 0) return -1;
+                b[off] = (byte) c;
+                return 1;
+            }
+        }
+
+        /** The events connection's writer: sealed POST /command requests, their 200s read back. */
+        private static final class EventOut {
+            final Socket s;
+            final Hap.Channel ch;
+            final OpenedIn in;
+            int cseq;
+
+            EventOut(Socket s, byte[] secret) throws IOException {
+                this.s = s;
+                ch = Hap.Channel.events(secret, true);
+                in = new OpenedIn(s.getInputStream());
+                in.ch = ch;
+            }
+
+            synchronized void send(java.util.Map<String, Object> event) throws IOException {
+                byte[] body = BPlist.encodeAny(java.util.Collections.singletonMap("params",
+                        java.util.Collections.singletonMap("data", BPlist.encodeAny(event))));
+                String h = "POST /command RTSP/1.0\r\nCSeq: " + (++cseq) + "\r\nContent-Type: " + BPlist.MIME
+                        + "\r\nContent-Length: " + body.length + "\r\n\r\n";
+                byte[] wire = ch.seal(Hap.concat(h.getBytes(StandardCharsets.ISO_8859_1), body));
+                s.getOutputStream().write(wire);
+                s.getOutputStream().flush();
+                read(in);   // RTSP/1.0 200 OK
+            }
+        }
+
+        /** Tells the phone {@code state} ("playing", "paused", "stopped") with a position and duration, as LG's do. */
+        void tell(String state, double pos, double dur) {
+            EventOut e = eventsOut;
+            if (e == null) return;
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("type", "playbackState");
+            java.util.Map<String, Object> params = new java.util.LinkedHashMap<>();
+            params.put("playbackState", state);
+            params.put("position", AirPlayPlay.cmtime(pos));
+            params.put("duration", AirPlayPlay.cmtime(dur));
+            params.put("rate", "playing".equals(state) ? 1.0 : 0.0);
+            m.put("params", params);
+            try {
+                e.send(m);
+            } catch (IOException gone) {
+                // the phone went
+            }
+        }
+
+        void notifyEnd() {
+            EventOut e = eventsOut;
+            if (e == null) return;
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("type", "notification");
+            m.put("name", "itemPlayedToEnd");
+            try {
+                e.send(m);
+            } catch (IOException gone) {
+                // the phone went
+            }
+        }
+
+        @Override
+        public void close() {
+            ServerSocket es = eventsServer;
+            try {
+                if (es != null) es.close();
+            } catch (IOException ignored) {
+                // closed
+            }
+            super.close();
+        }
+
+        @Override
+        void serve(Socket s) throws Exception {
+            OpenedIn in = new OpenedIn(s.getInputStream());
+            OutputStream raw = s.getOutputStream();
+            HapDevice.SetupServer setup = null;
+            HapDevice.VerifyServer verify = null;
+            Hap.Channel ch = null;
+            byte[] secret = null;
+            Request r;
+            while ((r = read(in)) != null) {
+                String path = r.path.split("\\?")[0];
+                String what = r.method + ("SETUP".equals(r.method) || "RECORD".equals(r.method)
+                        || "TEARDOWN".equals(r.method) || "SET_PARAMETER".equals(r.method) ? "" : " " + path);
+                byte[] body = new byte[0];
+                int code = 200;
+                boolean sealNow = false;
+                if ("/info".equals(path)) {
+                    java.util.Map<String, Object> d = new java.util.LinkedHashMap<>();
+                    d.put("deviceID", "A2:8C:C9:00:40:60");
+                    d.put("statusFlags", flags);
+                    d.put("features", features);
+                    body = BPlist.encodeAny(d);
+                } else if ("/pair-pin-start".equals(path)) {
+                    shown.add(code());
+                } else if ("/pair-setup".equals(path)) {
+                    java.util.List<Tlv8.Item> items = Tlv8.read(r.body);
+                    byte[] st = Tlv8.get(items, Tlv8.STATE);
+                    if (st != null && st[0] == 1) {
+                        byte[] f = Tlv8.get(items, Tlv8.FLAGS);
+                        boolean tr = f != null && f[0] == Tlv8.TRANSIENT;
+                        if (tr && (flags & 0x8) != 0) {
+                            code = 470;   // a code first
+                        } else {
+                            setup = new HapDevice.SetupServer(HapDevice.ascii(shownLast()), id, seed);
+                            if (wrong >= triesBeforeLockout) setup.refuseWith = Tlv8.ERR_BACKOFF;
+                        }
+                    }
+                    if (code == 200) {
+                        body = setup.step(r.body);
+                        java.util.List<Tlv8.Item> out = Tlv8.read(body);
+                        byte[] ost = Tlv8.get(out, Tlv8.STATE);
+                        if (Tlv8.get(out, Tlv8.ERROR) != null && ost != null && ost[0] == 4) wrong++;
+                        if (setup.transientOnly && setup.key != null && ost != null && ost[0] == 4
+                                && Tlv8.get(out, Tlv8.ERROR) == null) {
+                            secret = setup.key;
+                            sealNow = true;
+                        }
+                        if (setup.paired != null && ost != null && ost[0] == 6) {
+                            known.add(setup.paired);
+                            wrong = 0;
+                        }
+                    }
+                } else if ("/pair-verify".equals(path)) {
+                    byte[] st = Tlv8.get(Tlv8.read(r.body), Tlv8.STATE);
+                    if (st != null && st[0] == 1) verify = new HapDevice.VerifyServer(id, seed);
+                    if (busyAtVerify && st != null && st[0] == 3) {
+                        code = 453;
+                        body = new byte[0];
+                    } else {
+                        body = verify.step(r.body, new ArrayList<>(known));
+                    }
+                    if (verify.secret != null) {
+                        secret = verify.secret;
+                        sealNow = true;
+                    }
+                } else if ("SETUP".equals(r.method)) {
+                    java.util.Map<?, ?> p = (java.util.Map<?, ?>) BPlist.decodeAny(r.body);
+                    java.util.Map<String, Object> d = new java.util.LinkedHashMap<>();
+                    if (p.containsKey("streams")) {
+                        what = "SETUP stream";
+                        java.util.Map<String, Object> st = new java.util.LinkedHashMap<>();
+                        st.put("streamID", new java.math.BigInteger("12345678901234567890"));
+                        st.put("type", 130L);
+                        d.put("streams", java.util.Collections.singletonList(st));
+                    } else {
+                        what = "SETUP session";
+                        ServerSocket es = new ServerSocket(0, 2, InetAddress.getLoopbackAddress());
+                        eventsServer = es;
+                        byte[] sec = secret;
+                        Thread t = new Thread(() -> {
+                            try {
+                                Socket e = es.accept();
+                                eventsOut = new EventOut(e, sec);
+                            } catch (IOException ignored) {
+                                // closed
+                            }
+                        });
+                        t.setDaemon(true);
+                        t.start();
+                        d.put("eventPort", (long) es.getLocalPort());
+                        d.put("timingPort", 0L);
+                    }
+                    body = BPlist.encodeAny(d);
+                } else if ("/command".equals(path)) {
+                    streamIdHeader = r.headers.get("x-apple-streamid");
+                    java.util.Map<String, Object> c = AirPlayPlay.eventBody(r.body);
+                    String type = String.valueOf(c.get("type"));
+                    what = "command " + type;
+                    if ("insertPlayQueueItem".equals(type)) {
+                        java.util.Map<?, ?> item = (java.util.Map<?, ?>) c.get("item");
+                        contentLocation = (String) item.get("Content-Location");
+                        insertedUuid = (String) item.get("uuid");
+                        mediaType = (String) item.get("mediaType");
+                        fetch(contentLocation);
+                    } else if ("seek".equals(type)) {
+                        seekUuid = (String) ((java.util.Map<?, ?>) c.get("item")).get("uuid");
+                    } else if ("setRate".equals(type)) {
+                        rate = ((Number) c.get("rate")).doubleValue();
+                        double r0 = rate;
+                        new Thread(() -> tell(r0 > 0 ? "playing" : "paused", 1.0, 10.0)).start();
+                    }
+                } else if ("/play".equals(path)) {
+                    contentLocation = (String) BPlist.decode(r.body).get("Content-Location");
+                    fetch(contentLocation);
+                } else if ("/photo".equals(path)) {
+                    photoType = r.headers.get("content-type");
+                    assetKey = r.headers.get("x-apple-assetkey");
+                    photoTransition = r.headers.get("x-apple-transition");
+                    photoSealed = ch != null;
+                    photos.add(r.body);
+                    code = photoAnswer;
+                }
+                log.add(what);
+                byte[] ans = ("RTSP/1.0 " + code + (code == 200 ? " OK" : " Error") + "\r\nCSeq: "
+                        + r.headers.getOrDefault("cseq", "0") + "\r\nContent-Length: " + body.length + "\r\n\r\n")
+                        .getBytes(StandardCharsets.ISO_8859_1);
+                byte[] wire = Hap.concat(ans, body);
+                raw.write(ch != null ? ch.seal(wire) : wire);
+                raw.flush();
+                if (sealNow) {
+                    secretSeen = secret;
+                    ch = Hap.Channel.control(secret, true);
+                    in.ch = ch;
+                }
+            }
+        }
+
+        private String code() {
+            return code;
+        }
+
+        private String shownLast() {
+            synchronized (shown) {
+                return shown.isEmpty() ? "3939" : shown.get(shown.size() - 1);
             }
         }
     }

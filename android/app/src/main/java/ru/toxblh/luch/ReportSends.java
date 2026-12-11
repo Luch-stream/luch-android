@@ -27,6 +27,8 @@ final class ReportSends {
         final File zip;
         final String what;
         final boolean withFiles;
+        /** Not delivered yet, kept on this device to go by itself (ReportQueue): {@code failure} says why not now. */
+        boolean queued;
 
         private Outcome(ReportUpload.Sent sent, ReportUpload.Failure failure, String error, boolean cancelled, File zip,
                 String what, boolean withFiles) {
@@ -45,6 +47,12 @@ final class ReportSends {
 
         static Outcome notSent(ReportUpload.Failure f, File zip, String what, boolean withFiles) {
             return new Outcome(null, f, null, false, zip, what, withFiles);
+        }
+
+        static Outcome queued(ReportUpload.Failure f, File zip, String what, boolean withFiles) {
+            Outcome o = new Outcome(null, f, null, false, zip, what, withFiles);
+            o.queued = true;
+            return o;
         }
 
         static Outcome failed(String error) {

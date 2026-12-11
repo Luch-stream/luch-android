@@ -23,7 +23,7 @@ android {
         // The code follows the name (0.6 → 600, 1.2.3 → 10203), the same on every CI, so an APK from either
         // release feed can update over the other's. ALS's 0.5 was 51 (its run number): every later code is above it.
         // -PluchVersionCode / -PluchVersionName: only for trying an update on an emulator (docs/updates.md).
-        def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.7.0')
+        def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.7.1')
         def luchParts = (luchName.tokenize('.') + ['0', '0', '0']).take(3).collect { Integer.parseInt(it) }
         versionCode = Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?:
                 luchParts[0] * 10000 + luchParts[1] * 100 + luchParts[2]))
@@ -90,6 +90,13 @@ android {
                 keyAlias = System.getenv('LUCH_KEY_ALIAS')
                 keyPassword = System.getenv('LUCH_KEY_PASSWORD')
             }
+        }
+    }
+
+    // The parity specs the JVM tests read, for the same checks on a device (AirPlayOnDeviceTest reads airplay_pairing.json).
+    sourceSets {
+        androidTest {
+            assets.srcDir 'src/test/resources/parity'
         }
     }
 
@@ -201,6 +208,10 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:$camerax"
     implementation "androidx.camera:camera-view:$camerax"
     implementation 'com.google.zxing:core:3.5.3'
+    // AirPlay 2's pairing with a TV (Hap, Srp): X25519, Ed25519, ChaCha20-Poly1305 and HKDF-SHA512 from Bouncy Castle's
+    // lightweight API (MIT licence). Android has X25519 and Ed25519 only from 13 and ChaCha20-Poly1305 from 9, the app
+    // runs from 5.0. R8 keeps only the classes used: the release APK grows by 76 KB (December 2026).
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
 
     // Only for the on-device tests (./gradlew connectedAndroidTest on an emulator); nothing of it goes into the APK.
     androidTestImplementation 'androidx.test:runner:1.6.2'

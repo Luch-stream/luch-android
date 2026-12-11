@@ -58,4 +58,92 @@ public class BPlistTest {
         assertEquals("a&b", d.get("uuid"));
         assertTrue(BPlist.decode(new byte[]{1, 2, 3}).isEmpty());
     }
+
+    /** A list from anyone on the network (an /info answer): claimed sizes and fan-out cannot exhaust the memory. */
+    @Test
+    public void hostileListsAreRefusedNotAllocated() {
+        // a data object claiming 1 GB
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        o.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
+        o.write(0x4F);
+        o.write(0x13);
+        byte[] n = {0, 0, 0, 0, 0x40, 0, 0, 0};
+        o.write(n, 0, 8);
+        int table = o.size();
+        o.write(8);
+        byte[] trailer = new byte[32];
+        trailer[6] = 1;
+        trailer[7] = 1;
+        trailer[15] = 1;
+        trailer[31] = (byte) table;
+        o.write(trailer, 0, 32);
+        org.junit.Assert.assertNull(BPlist.decodeAny(o.toByteArray()));
+
+        // arrays of 14 references to the next, 7 deep: 14^7 objects if each were followed
+        java.io.ByteArrayOutputStream f = new java.io.ByteArrayOutputStream();
+        f.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
+        int levels = 8;
+        int[] offs = new int[levels];
+        for (int k = 0; k < levels; k++) {
+            offs[k] = f.size();
+            if (k == levels - 1) {
+                f.write(0x09);
+            } else {
+                f.write(0xAE);
+                for (int j = 0; j < 14; j++) f.write(k + 1);
+            }
+        }
+        int t = f.size();
+        for (int k = 0; k < levels; k++) f.write(offs[k]);
+        byte[] tr = new byte[32];
+        tr[6] = 1;
+        tr[7] = 1;
+        tr[15] = (byte) levels;
+        tr[31] = (byte) t;
+        f.write(tr, 0, 32);
+        // each list decoded once and shared: 8 objects, not 14^7 (never printed: shared, it reads as billions)
+        Object got = BPlist.decodeAny(f.toByteArray());
+        org.junit.Assert.assertTrue(got instanceof java.util.List && ((java.util.List<?>) got).size() == 14);
+    }
+
+    /** One big data object referenced 9000 times: decoded once, not copied 9000 times (8 GB). */
+    @Test
+    public void oneBigObjectReferencedOftenIsNotCopiedEachTime() {
+        java.io.ByteArrayOutputStream f = new java.io.ByteArrayOutputStream();
+        f.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
+        int arr = f.size();
+        f.write(0xAF);
+        f.write(0x11);
+        f.write(9000 >> 8);
+        f.write(9000 & 0xFF);
+        for (int j = 0; j < 9000; j++) f.write(1);
+        int data = f.size();
+        f.write(0x4F);
+        f.write(0x12);
+        int big = 800000;
+        f.write(0);
+        f.write(big >> 16);
+        f.write((big >> 8) & 0xFF);
+        f.write(big & 0xFF);
+        f.write(new byte[big], 0, big);
+        int t = f.size();
+        for (int off : new int[]{arr, data}) {
+            f.write(0);
+            f.write((off >> 16) & 0xFF);
+            f.write((off >> 8) & 0xFF);
+            f.write(off & 0xFF);
+        }
+        byte[] tr = new byte[32];
+        tr[6] = 4;
+        tr[7] = 1;
+        tr[15] = 2;
+        tr[28] = (byte) (t >> 24);
+        tr[29] = (byte) (t >> 16);
+        tr[30] = (byte) (t >> 8);
+        tr[31] = (byte) t;
+        f.write(tr, 0, 32);
+        Object got = BPlist.decodeAny(f.toByteArray());
+        org.junit.Assert.assertTrue(got instanceof java.util.List);
+        org.junit.Assert.assertEquals(9000, ((java.util.List<?>) got).size());
+    }
 }

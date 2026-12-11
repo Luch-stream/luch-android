@@ -59,6 +59,12 @@ final class ProblemReport {
      */
     static final class Form {
         final String id;
+        /**
+         * The event's id: the report's own at first, so a try whose answer was lost and the queue's tries are one
+         * event; a new one after a send that may have reached the server and did not end delivered (cancelled, not
+         * kept, delivered already), as GlitchTip keeps the first event of an id and drops what a repeat adds.
+         */
+        volatile String eventId;
         String what = "", input = "typed";
         boolean hide = true;
         final java.util.List<ReportUpload.Attachment> files = new java.util.ArrayList<>();
@@ -66,6 +72,7 @@ final class ProblemReport {
 
         Form(String id) {
             this.id = id;
+            this.eventId = id;
         }
     }
 
@@ -76,6 +83,16 @@ final class ProblemReport {
      */
     static boolean send(Context app, ReportUpload.Dsn dsn, Form form) {
         if (!ReportSends.begin(form.id)) return false;
+        ReportQueue q = ReportDelivery.queue(app);
+        if (q != null && q.state(form.id) != null && q.state(form.id) != ReportQueue.State.WAITING) {
+            form.eventId = ReportUpload.newEventId();   // in already (or given up): what is sent now is new
+        }
+        if (q != null && q.state(form.id) == ReportQueue.State.WAITING) {
+            // kept to go by itself already: not sent a second time, tried now
+            ReportDelivery.kick(app);
+            ReportSends.end(form.id, ReportSends.Outcome.queued(null, null, form.what, !form.files.isEmpty()));
+            return true;
+        }
         new Thread(() -> sendNow(app, dsn, form), "luch-report").start();
         return true;
     }
@@ -96,7 +113,7 @@ final class ProblemReport {
         ReportUpload up = new ReportUpload(dsn);
         ReportSends.cancelWith(form.id, () -> new Thread(up::cancel, "luch-report-cancel").start());
         try {
-            ReportUpload.Sent sent = up.send(made.report, ReportUpload.newEventId(), new Date(),
+            ReportUpload.Sent sent = up.send(made.report, form.eventId, new Date(),
                     (done, total) -> ReportSends.progress(form.id, done, total));
             Log.i(LuchService.TAG, "report sent as " + sent.number + " with " + made.report.attachments.size()
                     + " file(s)");
@@ -109,8 +126,40 @@ final class ProblemReport {
                     app.getString(R.string.report_failed, String.valueOf(e.getMessage()))));
         } catch (ReportUpload.Failure f) {
             Log.w(LuchService.TAG, "report not sent: " + f.getMessage());
-            ReportSends.end(form.id, up.cancelled() ? ReportSends.Outcome.cancelled()
-                    : ReportSends.Outcome.notSent(f, made.zip, form.what, !form.files.isEmpty()));
+            if (up.cancelled()) {
+                form.eventId = ReportUpload.newEventId();   // it may have arrived: what is sent next is new
+                ReportSends.end(form.id, ReportSends.Outcome.cancelled());
+            } else if (f.why != ReportUpload.Why.REFUSED && keep(app, form.id, form.eventId, made.report, f)) {
+                // not delivered yet, not refused: kept to go by itself (ReportQueue), said honestly
+                ReportSends.end(form.id, ReportSends.Outcome.queued(f, made.zip, form.what, !form.files.isEmpty()));
+                ReportDelivery.kick(app);
+            } else {
+                form.eventId = ReportUpload.newEventId();
+                ReportSends.end(form.id, ReportSends.Outcome.notSent(f, made.zip, form.what, !form.files.isEmpty()));
+            }
+        }
+    }
+
+    /** Puts the report in this device's queue: its event as made, its files for luch-files. False when it cannot. */
+    private static boolean keep(Context app, String id, String eventId, ReportUpload.Report r,
+                                ReportUpload.Failure first) {
+        ReportQueue q = ReportDelivery.queue(app);
+        if (q == null) return false;
+        try {
+            java.util.List<ReportFiles.Placed> placed = ReportFiles.plan(r.attachments);
+            java.util.List<ReportUpload.Attachment> uploads = new java.util.ArrayList<>();
+            for (ReportFiles.Placed p : placed) {
+                if (p.where == ReportFiles.Where.UPLOAD) {
+                    uploads.add(p.file.bytes != null ? new ReportUpload.Attachment(p.name, p.file.mime, p.file.bytes, p.file.title)
+                            : new ReportUpload.Attachment(p.name, p.file.mime, p.file.file, p.file.title));
+                }
+            }
+            q.add(id, ReportUpload.event(r, eventId, new Date(), placed), uploads, System.currentTimeMillis(), first);
+            Log.i(LuchService.TAG, "report " + ReportUpload.number(id) + " kept to go by itself");
+            return true;
+        } catch (IOException | JSONException | RuntimeException e) {
+            Log.w(LuchService.TAG, "report not kept: " + e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -119,6 +168,8 @@ final class ProblemReport {
         if (gone(activity)) return;
         if (o.sent != null) {
             sent(activity, o.sent);
+        } else if (o.queued) {
+            queued(activity, o);
         } else if (o.error != null) {
             tell(activity, o.error);
         } else if (o.failure != null) {
@@ -194,8 +245,51 @@ final class ProblemReport {
                 .show();
     }
 
+    /**
+     * Not delivered yet and kept to go by itself: why not now, its number, and that it is not in yet; the file's other
+     * ways out still offered. The form is done: the queue has the report.
+     */
+    private static void queued(Activity activity, ReportSends.Outcome o) {
+        String number = ReportUpload.number(((ReportActivity) activity).reportId());
+        String why = o.failure == null ? activity.getString(R.string.report_why_waiting) : why(activity, o.failure);
+        AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
+                .setTitle(R.string.report_problem)
+                .setMessage(activity.getString(R.string.report_queued, why, number))
+                .setPositiveButton(android.R.string.ok, null)
+                .setOnDismissListener(d -> activity.finish());
+        if (o.zip != null) {
+            b.setNeutralButton(R.string.report_save, (d, w) ->
+                    new Thread(() -> saveAndTell(activity, o.zip), "luch-report").start());
+            Intent chooser = chooser(activity.getApplicationContext(), o.zip, o.what);
+            if (chooser != null) {
+                b.setNegativeButton(R.string.report_share, (d, w) -> {
+                    if (!gone(activity)) activity.startActivity(chooser);
+                });
+            }
+        }
+        b.show();
+    }
+
     /** Why it did not go, and the file's other ways out: the share sheet (when there is one) and Download/. */
     private static void notSent(Activity activity, ReportUpload.Failure f, File zip, String what, boolean files) {
+        String why = why(activity, f);
+        AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
+                .setTitle(R.string.report_problem)
+                .setMessage(activity.getString(R.string.report_not_sent, why)
+                        + (files ? "\n\n" + activity.getString(R.string.report_voice_not_in_file) : ""))
+                .setPositiveButton(R.string.report_save, (d, w) ->
+                        new Thread(() -> saveAndTell(activity, zip), "luch-report").start())
+                .setNegativeButton(android.R.string.cancel, null);
+        Intent chooser = chooser(activity.getApplicationContext(), zip, what);
+        if (chooser != null) {
+            b.setNeutralButton(R.string.report_share, (d, w) -> {
+                if (!gone(activity)) activity.startActivity(chooser);
+            });
+        }
+        b.show();
+    }
+
+    private static String why(Activity activity, ReportUpload.Failure f) {
         String why;
         switch (f.why) {
             case TOO_BIG:
@@ -214,20 +308,7 @@ final class ProblemReport {
                 why = activity.getString(R.string.report_why_network, f.detail);
                 break;
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
-                .setTitle(R.string.report_problem)
-                .setMessage(activity.getString(R.string.report_not_sent, why)
-                        + (files ? "\n\n" + activity.getString(R.string.report_voice_not_in_file) : ""))
-                .setPositiveButton(R.string.report_save, (d, w) ->
-                        new Thread(() -> saveAndTell(activity, zip), "luch-report").start())
-                .setNegativeButton(android.R.string.cancel, null);
-        Intent chooser = chooser(activity.getApplicationContext(), zip, what);
-        if (chooser != null) {
-            b.setNeutralButton(R.string.report_share, (d, w) -> {
-                if (!gone(activity)) activity.startActivity(chooser);
-            });
-        }
-        b.show();
+        return why;
     }
 
     private static String status(ReportUpload.Failure f) {

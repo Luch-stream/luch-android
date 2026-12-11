@@ -206,7 +206,7 @@
     <string name="report_question">What went wrong?</string>
     <string name="report_blank">Nothing written yet: say or type a few words about what went wrong. Press “Send to the developers” again to send the log alone.</string>
     <string name="report_hint">Say it or type it: a few words are enough</string>
-    <string name="report_attached">Goes with it by itself: Luch\'s log, this device, Android and Luch versions, the last sessions and crash reports. Report %s.</string>
+    <string name="report_attached">Goes with it by itself: Luch\'s log, this device, Android and Luch versions, the last sessions and crash reports.</string>
     <string name="report_say">Say it</string>
     <string name="report_listening">Listening… press to stop</string>
     <string name="report_heard">Added to the text: fix it there if needed, or press again to say more.</string>
@@ -319,6 +319,20 @@
     <string name="pair_code_title">Pair with “%s”</string>
     <string name="pair_code_text">Type the six digits shown on the TV. Next time it lets this phone in without asking.</string>
     <string name="pair_code_ok">Pair</string>
+    <string name="airplay_code_text">Type the code the TV shows. Next time it lets this phone in without asking.</string>
+    <string name="airplay_code_hint_digits">%d digits</string>
+    <string name="airplay_code_hint_tv">Code from the TV</string>
+    <string name="airplay_code_wrong">That code was wrong. The TV shows a new one now.</string>
+    <string name="airplay_password_wrong">That password was wrong.</string>
+    <string name="airplay_code_forgotten">The TV no longer knows this phone (it was reset, or the pairing was removed there): pair again.</string>
+    <string name="airplay_password_text">This TV asks for its AirPlay password, set in its own settings.</string>
+    <string name="airplay_password_hint">AirPlay password</string>
+    <string name="cast_airplay_password">Type the AirPlay password of “%s”</string>
+    <string name="cast_airplay_locked">“%s” refuses new codes for a while after wrong ones. Wait a few minutes, then try again.</string>
+    <string name="cast_airplay_wrong_code">The code for “%s” was wrong three times. Try again with the code the TV shows.</string>
+    <string name="setting_airplay_paired">AirPlay TVs paired (%d)</string>
+    <string name="airplay_forget_title">Forget an AirPlay TV</string>
+    <string name="airplay_forget_one">Forget “%s”? Next time the TV asks for its code again.</string>
     <plurals name="cast_skipped">
         <item quantity="one">%d file left out: the TV shows one kind at a time</item>
         <item quantity="other">%d files left out: the TV shows one kind at a time</item>
@@ -442,4 +456,17 @@
     <string name="refresh_allow">Allow</string>
     <string name="refresh_wfd_wifi_off">Wi-Fi is off: Miracast TVs were not looked for.</string>
     <string name="refresh_wfd_location_off">Location is off: Android looks for Miracast TVs only with it on.</string>
+    <string name="report_number_state">Report %1$s: %2$s</string>
+    <string name="report_state_new">not sent yet</string>
+    <string name="report_state_sending">sending…</string>
+    <string name="report_state_waiting">not delivered yet, Luch sends it by itself</string>
+    <string name="report_state_delivered">delivered</string>
+    <string name="report_state_off">this build sends no reports; share the file instead</string>
+    <string name="report_why_waiting">it is already waiting to go</string>
+    <string name="report_queued">Not delivered yet: %1$s.\n\nReport %2$s is kept on this device and goes by itself as soon as the server can be reached; you will be told when it is delivered. You can also share or save the file.</string>
+    <string name="report_channel">Problem reports</string>
+    <string name="report_delivered_later">Report %s delivered</string>
+    <string name="report_state_given_up">could not be delivered</string>
+    <string name="report_given_up">Report %s could not be delivered</string>
+    <string name="report_delivered_partly">Report %1$s delivered; %2$d file(s) did not go</string>
 </resources>

@@ -86,7 +86,9 @@
  "masters_about": [
   "A converted film's master playlist (PROTOCOL.md 4b): with several sound tracks, the picture alone as the one variant",
   "and every track an audio rendition (EXT-X-MEDIA, GROUP-ID \"a\"), named by its title, else its language, else \"Sound N\";",
-  "with none, the one variant of master_playlist. luch-proto's master_playlist_alts and alt_name, the Mac's Convert.masterPlaylistAlts."
+  "each text subtitle track (`subs`) a subtitle rendition (GROUP-ID \"s\"), named the same way, else \"Subtitles N\", FORCED=YES",
+  "for a forced one; with none of either, the one variant of master_playlist. luch-proto's master_playlist_subs, alt_name",
+  "and sub_name, the Mac's Convert.masterPlaylistSubs."
  ],
  "masters": [
   {
@@ -206,6 +208,99 @@
     }
    ],
    "want": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"rus\",LANGUAGE=\"rus\",DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"a0/index.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"rus (2)\",LANGUAGE=\"rus\",DEFAULT=NO,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"a1/index.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"Commentary\",DEFAULT=NO,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"a2/index.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,CODECS=\"avc1.64001F,mp4a.40.2\",RESOLUTION=1280x720,AUDIO=\"a\"\nv/index.m3u8\n"
+  },
+  {
+   "id": "master-subtitles",
+   "why": "one sound track and three text subtitle tracks: an untitled English one named by its language, a forced one shown first with a double quote in its title, one with neither title nor language \"Subtitles 3\"; the media playlist is the variant and names the group",
+   "video": "index.m3u8",
+   "codecs": [
+    "avc1.64001F",
+    "mp4a.40.2"
+   ],
+   "bandwidth": 5000000,
+   "size": [
+    1280,
+    720
+   ],
+   "alts": [],
+   "subs": [
+    {
+     "title": "",
+     "lang": "eng",
+     "n": 1,
+     "uri": "s0/index.m3u8",
+     "default": false,
+     "forced": false
+    },
+    {
+     "title": "Signs \"only\"",
+     "lang": "eng",
+     "n": 2,
+     "uri": "s1/index.m3u8",
+     "default": true,
+     "forced": true
+    },
+    {
+     "title": "",
+     "lang": "",
+     "n": 3,
+     "uri": "s2/index.m3u8",
+     "default": false,
+     "forced": false
+    }
+   ],
+   "want": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"eng\",LANGUAGE=\"eng\",DEFAULT=NO,AUTOSELECT=YES,URI=\"s0/index.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"Signs 'only'\",LANGUAGE=\"eng\",DEFAULT=YES,AUTOSELECT=YES,FORCED=YES,URI=\"s1/index.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"Subtitles 3\",DEFAULT=NO,AUTOSELECT=YES,URI=\"s2/index.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,CODECS=\"avc1.64001F,mp4a.40.2\",RESOLUTION=1280x720,SUBTITLES=\"s\"\nindex.m3u8\n"
+  },
+  {
+   "id": "master-sounds-and-subtitles",
+   "why": "two sound tracks and two untitled Russian subtitle tracks: the picture alone with both groups, the second subtitle named with its place",
+   "video": "v/index.m3u8",
+   "codecs": [
+    "avc1.64001F",
+    "mp4a.40.2"
+   ],
+   "bandwidth": 9000000,
+   "size": [
+    1920,
+    1080
+   ],
+   "alts": [
+    {
+     "title": "",
+     "lang": "rus",
+     "n": 1,
+     "channels": 2,
+     "uri": "a0/index.m3u8",
+     "default": true
+    },
+    {
+     "title": "English",
+     "lang": "eng",
+     "n": 2,
+     "channels": 6,
+     "uri": "a1/index.m3u8",
+     "default": false
+    }
+   ],
+   "subs": [
+    {
+     "title": "",
+     "lang": "rus",
+     "n": 1,
+     "uri": "s0/index.m3u8",
+     "default": false,
+     "forced": false
+    },
+    {
+     "title": "",
+     "lang": "rus",
+     "n": 2,
+     "uri": "s1/index.m3u8",
+     "default": false,
+     "forced": false
+    }
+   ],
+   "want": "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"rus\",LANGUAGE=\"rus\",DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"a0/index.m3u8\"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"English\",LANGUAGE=\"eng\",DEFAULT=NO,AUTOSELECT=YES,CHANNELS=\"6\",URI=\"a1/index.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"rus\",LANGUAGE=\"rus\",DEFAULT=NO,AUTOSELECT=YES,URI=\"s0/index.m3u8\"\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"rus (2)\",LANGUAGE=\"rus\",DEFAULT=NO,AUTOSELECT=YES,URI=\"s1/index.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,CODECS=\"avc1.64001F,mp4a.40.2\",RESOLUTION=1920x1080,AUDIO=\"a\",SUBTITLES=\"s\"\nv/index.m3u8\n"
   }
  ]
 }

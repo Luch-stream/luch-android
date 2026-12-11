@@ -66,6 +66,22 @@ public class ConvertTest {
                 if (!ok) why.add(part + "." + k + " " + gv + ", expected " + wv);
             }
         }
+        // A film's subtitles (PROTOCOL.md 4b), where the row says: the text tracks offered, the picture track burnt in,
+        // those sent beside, and what the plan says of it.
+        for (String k : new String[]{"subs", "pics"}) {
+            if (!want.has(k)) continue;
+            JSONArray g = got.optJSONArray(k);
+            if (!String.valueOf(g == null ? new JSONArray() : g).equals(String.valueOf(want.getJSONArray(k)))) {
+                why.add(k + " " + g + ", expected " + want.get(k));
+            }
+        }
+        if (want.has("burn") && !String.valueOf(got.opt("burn")).equals(String.valueOf(want.get("burn")))) {
+            why.add("burn " + got.opt("burn") + ", expected " + want.get("burn"));
+        }
+        JSONArray says = want.optJSONArray("why_has");
+        for (int i = 0; says != null && i < says.length(); i++) {
+            if (!p.why.contains(says.getString(i))) why.add("why " + p.why + ", expected it to say " + says.get(i));
+        }
         return why;
     }
 
@@ -118,9 +134,16 @@ public class ConvertTest {
                 alts.add(new Convert.AudioAlt(Convert.altName(x.optString("title"), x.optString("lang"), x.optInt("n", 1)),
                         x.optString("lang"), x.optInt("channels", 2), x.optString("uri"), x.optBoolean("default")));
             }
+            List<Convert.SubAlt> subs = new ArrayList<>();
+            JSONArray s = r.optJSONArray("subs");
+            for (int k = 0; s != null && k < s.length(); k++) {
+                JSONObject x = s.getJSONObject(k);
+                subs.add(new Convert.SubAlt(Convert.subName(x.optString("title"), x.optString("lang"), x.optInt("n", 1)),
+                        x.optString("lang"), x.optString("uri"), x.optBoolean("default"), x.optBoolean("forced")));
+            }
             JSONArray size = r.optJSONArray("size");
-            String text = Convert.masterPlaylistAlts(r.getString("video"), strings(r.getJSONArray("codecs")),
-                    r.getLong("bandwidth"), size == null ? null : new int[]{size.getInt(0), size.getInt(1)}, alts);
+            String text = Convert.masterPlaylistSubs(r.getString("video"), strings(r.getJSONArray("codecs")),
+                    r.getLong("bandwidth"), size == null ? null : new int[]{size.getInt(0), size.getInt(1)}, alts, subs);
             assertEquals(r.getString("id"), r.getString("want"), text);
         }
     }
@@ -177,5 +200,108 @@ public class ConvertTest {
         assertEquals("Director's 'cut'", Convert.altName("Director's \"cut\"\n", "", 1));
         assertEquals("fre", Convert.altName("  ", "fre", 1));
         assertEquals("Sound 3", Convert.altName("", "", 3));
+    }
+
+    @Test
+    public void aSubtitleRenditionIsNamedAsASoundOne() {
+        assertEquals("Signs 'only'", Convert.subName("Signs \"only\"", "eng", 2));
+        assertEquals("eng", Convert.subName("", "eng", 1));
+        assertEquals("Subtitles 3", Convert.subName(" ", "", 3));
+    }
+
+    @Test
+    public void aSubtitleRenditionIsOneWebVttPieceOfTheWholeFilm() {
+        assertEquals("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:61\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:60.500,\n"
+                + "0.vtt\n#EXT-X-ENDLIST\n", Convert.subsPlaylist(60.5));
+        String vtt = Convert.webvtt(Arrays.asList(
+                new Convert.TextCue(5_500_000, -1, "Two lines,\n\nthe second \n"),
+                new Convert.TextCue(1_000_000, 3_000_000, "Hello <i>world</i> " + Convert.vttEscape("& <friends>")),
+                new Convert.TextCue(7_000_000, -1, "  "),
+                new Convert.TextCue(6_000_000, -1, "the last: 5 s"),
+                new Convert.TextCue(-2_000_000, -1_000_000, "before the film")));
+        assertEquals("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n"
+                + "00:00:01.000 --> 00:00:03.000\nHello <i>world</i> &amp; &lt;friends&gt;\n\n"
+                + "00:00:05.500 --> 00:00:06.000\nTwo lines,\nthe second\n\n"
+                + "00:00:06.000 --> 00:00:07.000\nthe last: 5 s\n\n", vtt);
+    }
+
+    // ---- a picture track's Matroska file ----
+
+    /** EBML elements of {@code d} from {@code from} to {@code to}: id, start of data, length of data, start. */
+    private static List<long[]> ebml(byte[] d, int from, int to) {
+        List<long[]> out = new ArrayList<>();
+        int i = from;
+        while (i < to) {
+            int begin = i;
+            int first = d[i] & 0xff, n = Integer.numberOfLeadingZeros(first) - 23;
+            long id = 0;
+            for (int k = 0; k < n; k++) id = id << 8 | (d[i + k] & 0xff);
+            i += n;
+            int s = d[i] & 0xff, m = Integer.numberOfLeadingZeros(s) - 23;
+            long len = s & (0xff >> m);
+            for (int k = 1; k < m; k++) len = len << 8 | (d[i + k] & 0xff);
+            i += m;
+            out.add(new long[]{id, i, len, begin});
+            i += (int) len;
+        }
+        assertEquals("elements end where their parent does", to, i);
+        return out;
+    }
+
+    private static long[] child(byte[] d, long[] parent, long id) {
+        for (long[] e : ebml(d, (int) parent[1], (int) (parent[1] + parent[2]))) if (e[0] == id) return e;
+        return null;
+    }
+
+    private static long uint(byte[] d, long[] e) {
+        long v = 0;
+        for (int k = 0; k < e[2]; k++) v = v << 8 | (d[(int) e[1] + k] & 0xff);
+        return v;
+    }
+
+    @Test
+    public void aPictureTrackGoesBesideAsAMatroskaFileOfItAlone() {
+        Mks m = new Mks("application/pgs", null, "eng", "Signs", true, true);
+        assertTrue(m.add(1_000_000, new byte[]{1, 2, 3}));
+        assertTrue(m.add(3_000_000, new byte[]{4}));
+        assertTrue("going back: left out", !m.add(2_000_000, new byte[]{5}));
+        assertTrue(m.add(40_000_000, new byte[]{6, 7}));
+        byte[] d = m.bytes(60_000_000);
+        List<long[]> top = ebml(d, 0, d.length);
+        assertEquals(2, top.size());
+        assertEquals(0x1A45DFA3L, top.get(0)[0]);
+        long[] seg = top.get(1);
+        assertEquals(0x18538067L, seg[0]);
+        List<long[]> in = ebml(d, (int) seg[1], (int) (seg[1] + seg[2]));
+        // Info, Tracks, Cues, then a cluster for 1..31 s and one from 40 s
+        assertEquals(Arrays.asList(0x1549A966L, 0x1654AE6BL, 0x1C53BB6BL, 0x1F43B675L, 0x1F43B675L),
+                Arrays.asList(in.get(0)[0], in.get(1)[0], in.get(2)[0], in.get(3)[0], in.get(4)[0]));
+        long[] entry = child(d, in.get(1), 0xAE);
+        assertEquals("S_HDMV/PGS", new String(d, (int) child(d, entry, 0x86)[1], (int) child(d, entry, 0x86)[2],
+                StandardCharsets.US_ASCII));
+        assertEquals(0x11, uint(d, child(d, entry, 0x83)));
+        assertEquals(1, uint(d, child(d, entry, 0x88)));
+        assertEquals(1, uint(d, child(d, entry, 0x55AA)));
+        assertEquals("eng", new String(d, (int) child(d, entry, 0x22B59C)[1], 3, StandardCharsets.US_ASCII));
+        // each cue point names its cluster's time and place from the segment's data
+        List<long[]> points = ebml(d, (int) in.get(2)[1], (int) (in.get(2)[1] + in.get(2)[2]));
+        assertEquals(2, points.size());
+        for (int k = 0; k < 2; k++) {
+            long[] cluster = in.get(3 + k);
+            long[] pos = child(d, child(d, points.get(k), 0xB7), 0xF1);
+            assertEquals(cluster[3] - seg[1], uint(d, pos));
+            assertEquals(k == 0 ? 1000 : 40000, uint(d, child(d, points.get(k), 0xB3)));
+            assertEquals(k == 0 ? 1000 : 40000, uint(d, child(d, cluster, 0xE7)));
+        }
+        // the first cluster's second block: 2000 ms after its start, a key frame, its packet as it was
+        List<long[]> blocks = new ArrayList<>();
+        for (long[] e : ebml(d, (int) in.get(3)[1], (int) (in.get(3)[1] + in.get(3)[2]))) if (e[0] == 0xA3) blocks.add(e);
+        assertEquals(2, blocks.size());
+        int b = (int) blocks.get(1)[1];
+        assertEquals(0x81, d[b] & 0xff);
+        assertEquals(2000, ((d[b + 1] & 0xff) << 8) | (d[b + 2] & 0xff));
+        assertEquals(0x80, d[b + 3] & 0xff);
+        assertEquals(4, d[b + 4]);
+        assertEquals(0, new Mks("application/vobsub", new byte[]{1}, "", "", false, false).size());
     }
 }

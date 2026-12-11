@@ -31,7 +31,7 @@ import java.util.Map;
 public class OtherLinkTest {
     private static final InetAddress LOOPBACK = InetAddress.getLoopbackAddress();
 
-    private static ShareServer.Source bytes(String s) {
+    static ShareServer.Source bytes(String s) {
         byte[] d = s.getBytes(StandardCharsets.UTF_8);
         return new ShareServer.Source() {
             @Override
@@ -522,17 +522,17 @@ public class OtherLinkTest {
     }
 
     @Test
-    public void anAirPlayTvThatWantsPairingSaysSo() throws Exception {
+    public void anOldWayAirPlayTvThatRefusesSaysSo() throws Exception {
         try (FakeTvs.AirPlay tv = new FakeTvs.AirPlay()) {
             tv.playAnswer = 403;
-            OtherLink l = OtherLink.open(tv.tv("0x4A7FCFD5,0x38174FDE"));
+            OtherLink l = OtherLink.open(tv.tv("0x527FFFF7,0x1E"));
             l.hello(new JSONObject(), "x", null, null);
             try {
                 l.request(media("http://127.0.0.1:1/film.mp4", "video/mp4"), "media_ready", null);
                 fail("refused");
             } catch (Link.Failure f) {
                 assertEquals("not_allowed", f.code);
-                assertTrue(f.getMessage(), f.getMessage().contains("paired"));
+                assertTrue(f.getMessage(), f.getMessage().contains("allowance"));
             }
             l.close();
         }
@@ -695,6 +695,139 @@ public class OtherLinkTest {
             refused(l, media("http://127.0.0.1:1/film", "video/mp4"));
             Thread.sleep(300);
             assertFalse("a LOAD refused outright is not stopped: " + tv.log, tv.log.contains("STOP"));
+            l.close();
+        }
+    }
+    /** Photos as the phone sends them to DLNA: made to fit, so the DIDL names their JPEG profile. */
+    private static JSONObject fittedPhotos(List<String> urls) throws Exception {
+        JSONObject m = photos(urls, 0);
+        for (int i = 0; i < urls.size(); i++) m.getJSONArray("items").getJSONObject(i).put("fitted", true);
+        return m;
+    }
+
+    /** What the link noticed about a picture: its log lines and the problems it would report. */
+    private static final class Notes implements OtherLink.Diag {
+        final ShareServer srv;
+        final List<String> lines = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<String> problems = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        Notes(ShareServer srv) {
+            this.srv = srv;
+        }
+
+        @Override
+        public ShareServer.Fetched fetched(String url) {
+            return srv.fetched(url);
+        }
+
+        @Override
+        public void restart(String url) {
+            srv.restart(url);
+        }
+
+        @Override
+        public void say(String line) {
+            lines.add(line);
+        }
+
+        @Override
+        public void problem(String what, String detail) {
+            problems.add(what + ": " + detail);
+        }
+
+        boolean problem(String what, long ms) throws InterruptedException {
+            long end = System.currentTimeMillis() + ms;
+            while (System.currentTimeMillis() < end) {
+                synchronized (problems) {
+                    for (String p : problems) if (p.startsWith(what + ":")) return true;
+                }
+                Thread.sleep(50);
+            }
+            return false;
+        }
+    }
+
+    /** LG's renderer: a JPEG made to fit is named JPEG_LRG in the DIDL, as the HTTP answer names it. */
+    @Test
+    public void aFittedPhotoNamesItsJpegProfile() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("jpeg"), "image/jpeg", "p.jpg", "127.0.0.1", PhotoFit.features("JPEG_LRG"));
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(fittedPhotos(Arrays.asList(url)), "photo_ready", null);
+            assertTrue(tv.lastMeta, tv.lastMeta.contains("http-get:*:image/jpeg:" + PhotoFit.features("JPEG_LRG")));
+            assertTrue(tv.lastMeta, tv.lastMeta.contains("object.item.imageItem.photo"));
+            l.close();
+        }
+    }
+
+    /** A TV still taking the link answers Play with 701: asked again, not a failed show. */
+    @Test
+    public void playRefusedWhileTheTvTakesTheLinkIsAskedAgain() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("jpeg"), "image/jpeg", "p.jpg", "127.0.0.1");
+            tv.play701Ms = 800;
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(url), 0), "photo_ready", null);
+            assertTrue(tv.saw("Play refused 701", 100));
+            assertTrue(tv.saw("Play", 100));
+            l.close();
+        }
+    }
+
+    /** A black picture: the TV took the link and never fetched it. Said in the log and reported, no names. */
+    @Test
+    public void aPhotoTheTvNeverFetchedIsReported() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("jpeg"), "image/jpeg", "Secret_name.jpg", "127.0.0.1");
+            tv.fetches = false;
+            tv.photoState = "TRANSITIONING";
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            Notes n = new Notes(srv);
+            l.diag(n, 1500);
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(url), 0), "photo_ready", null);
+            assertTrue(n.problems.toString(), n.problem("photo_not_fetched", 5000));
+            for (String s : n.problems) assertFalse(s, s.contains("Secret") || s.contains("127.0.0.1"));
+            for (String s : n.lines) assertFalse(s, s.contains("Secret") || s.contains("127.0.0.1"));
+            l.close();
+        }
+    }
+
+    /** Fetched whole, but the TV stays TRANSITIONING: it could not show what it got. */
+    @Test
+    public void aPhotoTheTvFetchedButNeverShowedIsReported() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("jpeg"), "image/jpeg", "p.jpg", "127.0.0.1");
+            tv.photoState = "TRANSITIONING";
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            Notes n = new Notes(srv);
+            l.diag(n, 1500);
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(url), 0), "photo_ready", null);
+            assertTrue(n.problems.toString(), n.problem("photo_not_shown", 5000));
+            l.close();
+        }
+    }
+
+    /** A picture that went well: one line saying so, nothing reported. */
+    @Test
+    public void aShownPhotoIsLoggedAndNotReported() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = srv.share(bytes("jpeg"), "image/jpeg", "p.jpg", "127.0.0.1");
+            OtherLink l = OtherLink.open(Dlna.describe(tv.location(), 3000));
+            Notes n = new Notes(srv);
+            l.diag(n, 1500);
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(url), 0), "photo_ready", null);
+            Thread.sleep(3000);
+            assertTrue(n.problems.toString(), n.problems.isEmpty());
+            boolean shown = false;
+            synchronized (n.lines) {
+                for (String s : n.lines) shown |= s.startsWith("photo 1/1 on dlna (") && s.contains("): fetched");
+            }
+            assertTrue(n.lines.toString(), shown);
             l.close();
         }
     }

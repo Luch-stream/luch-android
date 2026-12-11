@@ -39,6 +39,18 @@ final class Convert {
     static final List<String> MP4_VIDEO = Arrays.asList(AVC, HEVC, AV1, VP9);
     /** The order a re-encoded picture's codec is chosen in: less data for the same picture first. */
     private static final String[] ENCODE_ORDER = {AV1, HEVC, AVC};
+    /**
+     * Subtitle tracks of text, as Media3 names them (SubRip, ASS/SSA, MP4's timed text, WebVTT): offered beside a
+     * converted film as HLS subtitle renditions of WebVTT.
+     */
+    static final List<String> TEXT_SUBS = Arrays.asList("application/x-subrip", "text/x-ssa",
+            "application/x-quicktime-tx3g", "text/vtt");
+    /**
+     * Subtitle tracks of pictures (PGS, DVD's VobSub, DVB): no HLS player reads them, so they go beside the film to a
+     * receiver that shows them (its welcome's {@code sub_types}), else the one shown first is burnt into the picture
+     * when the file marks it forced.
+     */
+    static final List<String> IMAGE_SUBS = Arrays.asList("application/pgs", "application/vobsub", "application/dvbsubs");
     /** The ways a sound plays that the protocol knows (hw.play.audio's {@code by}). */
     private static final List<String> PLAY_SOUND_BY = Arrays.asList("decoder", "ext", "passthrough");
 
@@ -52,6 +64,8 @@ final class Convert {
         VideoTrack v;
         /** The sound tracks; the first is played unless the person chose another. */
         final List<SoundTrack> a = new ArrayList<>();
+        /** The subtitle tracks, in the file's order. */
+        final List<SubTrack> s = new ArrayList<>();
 
         static Probe of(JSONObject j) {
             Probe p = new Probe();
@@ -74,6 +88,13 @@ final class Convert {
                 JSONObject s = a.optJSONObject(i);
                 if (s == null) continue;
                 p.a.add(new SoundTrack(s.optString("codec", ""), s.optInt("ch", 0)));
+            }
+            JSONArray subs = j.optJSONArray("s");
+            for (int i = 0; subs != null && i < subs.length(); i++) {
+                JSONObject s = subs.optJSONObject(i);
+                if (s == null) continue;
+                p.s.add(new SubTrack(s.optString("codec", ""), s.optString("lang", ""), s.optString("title", ""),
+                        s.optBoolean("default"), s.optBoolean("forced")));
             }
             return p;
         }
@@ -100,6 +121,24 @@ final class Convert {
         SoundTrack(String codec, int ch) {
             this.codec = codec == null ? "" : codec;
             this.ch = ch;
+        }
+    }
+
+    /** A subtitle track, as the demuxer reads it. */
+    static final class SubTrack {
+        /** Its format's MIME type as Media3 names it: one of TEXT_SUBS or IMAGE_SUBS, or any other (left out). */
+        final String codec;
+        /** Its language as the file tags it and its title; "" when none. */
+        final String lang, title;
+        /** The file marks it to be shown unless the person chose otherwise; forced: shown whatever was chosen. */
+        final boolean isDefault, forced;
+
+        SubTrack(String codec, String lang, String title, boolean isDefault, boolean forced) {
+            this.codec = codec == null ? "" : codec;
+            this.lang = lang == null ? "" : lang;
+            this.title = title == null ? "" : title;
+            this.isDefault = isDefault;
+            this.forced = forced;
         }
     }
 
@@ -186,22 +225,52 @@ final class Convert {
         final SoundOut sound;
         /** Why it is not direct, in words for the log: "container video/x-msvideo", "sound audio/vnd.dts"... */
         final List<String> why;
+        /**
+         * The text subtitle tracks offered beside a conversion as HLS subtitle renditions (places in {@link Probe#s});
+         * none for a file sent as it is, which keeps its own.
+         */
+        final List<Integer> subs;
+        /**
+         * The picture subtitle track burnt into the re-encoded picture (its place in {@link Probe#s}), -1 for none:
+         * the one shown first, when it is of pictures, the file marks it forced and the receiver does not show its
+         * format beside the film.
+         */
+        final int burn;
+        /**
+         * The picture subtitle tracks served beside a conversion, each a Matroska file of that track alone (places in
+         * {@link Probe#s}): those of a format the receiver's welcome lists in {@code sub_types}.
+         */
+        final List<Integer> pics;
 
         Plan(Way way, VideoOut video, SoundOut sound, List<String> why) {
+            this(way, video, sound, why, Collections.<Integer>emptyList(), -1, Collections.<Integer>emptyList());
+        }
+
+        Plan(Way way, VideoOut video, SoundOut sound, List<String> why, List<Integer> subs, int burn, List<Integer> pics) {
             this.way = way;
             this.video = video;
             this.sound = sound;
             this.why = Collections.unmodifiableList(new ArrayList<>(why));
+            this.subs = Collections.unmodifiableList(new ArrayList<>(subs));
+            this.burn = burn;
+            this.pics = Collections.unmodifiableList(new ArrayList<>(pics));
         }
 
         /** The same plan with {@code sound} for its sound (a rendition's, or what this phone can make). */
         Plan withSound(SoundOut s) {
-            return new Plan(way, video, s, why);
+            return new Plan(way, video, s, why, subs, burn, pics);
+        }
+
+        /** The same plan with nothing burnt in (the picture made as it would be otherwise). */
+        Plan withoutBurn() {
+            return new Plan(way, video, sound, why, subs, -1, pics);
         }
 
         JSONObject json() throws JSONException {
             return new JSONObject().put("way", way.wire()).put("video", video == null ? JSONObject.NULL : video.json())
-                    .put("sound", sound == null ? JSONObject.NULL : sound.json()).put("why", new JSONArray(why));
+                    .put("sound", sound == null ? JSONObject.NULL : sound.json()).put("why", new JSONArray(why))
+                    .put("subs", new JSONArray(subs)).put("burn", burn < 0 ? JSONObject.NULL : burn)
+                    .put("pics", new JSONArray(pics));
         }
     }
 
@@ -487,6 +556,14 @@ final class Convert {
      * another codec than the one that failed where one fits. {@code failed} null: {@link #plan}.
      */
     static Plan plan(JSONObject welcome, Probe probe, int track, Encoders enc, String failed) {
+        return plan(welcome, probe, track, enc, failed, true);
+    }
+
+    /**
+     * {@link #plan}; {@code burning} false: nothing burnt in (a phone that cannot re-encode the picture to burn a
+     * track in still sends the film, without it).
+     */
+    static Plan plan(JSONObject welcome, Probe probe, int track, Encoders enc, String failed, boolean burning) {
         List<String> why = new ArrayList<>();
         boolean containerOk = containerPlays(welcome, probe.container);
         if (!containerOk) why.add("container " + probe.container);
@@ -514,9 +591,40 @@ final class Convert {
         videoOk = videoOk && (probe.v == null || MP4_VIDEO.contains(probe.v.codec));
         soundOk = soundOk && (a == null || MP4_SOUND.contains(a.codec));
         SoundOut sound = !soundOk && a != null ? soundOut(welcome, a) : null;
-        VideoOut video = probe.v != null && !videoOk ? videoOut(welcome, probe.v, enc, failed) : null;
+        // Picture subtitle tracks of a format the receiver shows (its welcome's sub_types) go beside the film as they
+        // are, nothing burnt in.
+        JSONArray shows = welcome.optJSONArray("sub_types");
+        List<Integer> pics = new ArrayList<>();
+        for (int k = 0; k < probe.s.size(); k++) if (beside(probe, shows, k)) pics.add(k);
+        // Else the subtitle track shown first, when it is of pictures and the file marks it forced, is burnt into the
+        // picture: re-encoded even where it could have been copied. One marked default alone is left out.
+        int burn = burning ? shownSub(probe) : -1;
+        if (burn >= 0 && !(probe.v != null && probe.s.get(burn).forced && IMAGE_SUBS.contains(probe.s.get(burn).codec)
+                && !beside(probe, shows, burn))) {
+            burn = -1;
+        }
+        if (burn >= 0) why.add("subtitles " + probe.s.get(burn).codec + " burnt in (the picture re-encoded)");
+        VideoOut video = probe.v != null && (!videoOk || burn >= 0) ? videoOut(welcome, probe.v, enc, failed) : null;
+        List<Integer> subs = new ArrayList<>();
+        for (int k = 0; k < probe.s.size(); k++) if (TEXT_SUBS.contains(probe.s.get(k).codec)) subs.add(k);
         Way way = video != null ? Way.VIDEO : sound != null ? Way.SOUND : Way.REMUX;
-        return new Plan(way, video, sound, why);
+        return new Plan(way, video, sound, why, subs, burn, pics);
+    }
+
+    /** Picture subtitle track {@code k} goes beside the film: a picture to show it with, and a receiver that does. */
+    private static boolean beside(Probe probe, JSONArray shows, int k) {
+        String c = probe.s.get(k).codec;
+        return probe.v != null && IMAGE_SUBS.contains(c) && lists(shows, c);
+    }
+
+    /**
+     * The subtitle track shown first (its place in {@code probe.s}): the first the file marks forced, else the first it
+     * marks default, else -1.
+     */
+    static int shownSub(Probe probe) {
+        for (int k = 0; k < probe.s.size(); k++) if (probe.s.get(k).forced) return k;
+        for (int k = 0; k < probe.s.size(); k++) if (probe.s.get(k).isDefault) return k;
+        return -1;
     }
 
     /**
@@ -850,6 +958,15 @@ final class Convert {
 
     /** The name a rendition is listed under: its title, else its language, else "Sound n"; no quote nor line break. */
     static String altName(String title, String lang, int n) {
+        return renditionName(title, lang, "Sound " + n);
+    }
+
+    /** The name a subtitle rendition is listed under: its title, else its language, else "Subtitles n"; as altName. */
+    static String subName(String title, String lang, int n) {
+        return renditionName(title, lang, "Subtitles " + n);
+    }
+
+    private static String renditionName(String title, String lang, String none) {
         String name = null;
         for (String s : new String[]{title, lang}) {
             String x = trim(s == null ? "" : s);
@@ -858,7 +975,7 @@ final class Convert {
                 break;
             }
         }
-        if (name == null) name = "Sound " + n;
+        if (name == null) name = none;
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
@@ -907,28 +1024,155 @@ final class Convert {
      * its own media playlist (EXT-X-MEDIA, GROUP-ID "a"). With no alts, {@link #masterPlaylist}.
      */
     static String masterPlaylistAlts(String video, List<String> codecs, long bandwidth, int[] size, List<AudioAlt> alts) {
-        if (alts.isEmpty()) return masterPlaylist(video, codecs, bandwidth, size);
+        return masterPlaylistSubs(video, codecs, bandwidth, size, alts, Collections.<SubAlt>emptyList());
+    }
+
+    /** A text subtitle track offered as an HLS subtitle rendition (EXT-X-MEDIA, TYPE=SUBTITLES): one WebVTT piece. */
+    static final class SubAlt {
+        final String name, lang, uri;
+        /** The one shown first ({@link #shownSub}); the file marks it forced. */
+        final boolean isDefault, forced;
+
+        SubAlt(String name, String lang, String uri, boolean isDefault, boolean forced) {
+            this.name = name;
+            this.lang = lang == null ? "" : lang;
+            this.uri = uri;
+            this.isDefault = isDefault;
+            this.forced = forced;
+        }
+    }
+
+    /** {@code LANGUAGE="..."}, for a tag of letters, digits and hyphens; any other is left out. */
+    private static String langAttr(String lang) {
+        boolean tag = !lang.isEmpty();
+        for (int i = 0; i < lang.length(); i++) {
+            char c = lang.charAt(i);
+            if (!(c < 128 && (Character.isLetterOrDigit(c) || c == '-'))) tag = false;
+        }
+        return tag ? "LANGUAGE=\"" + lang + "\"," : "";
+    }
+
+    /** Every name in a group its own (RFC 8216 4.3.4.1.1): a repeated one gets its place, "eng (2)". */
+    private static List<String> uniqueNames(List<String> names) {
+        List<String> out = new ArrayList<>();
+        for (int k = 0; k < names.size(); k++) {
+            String n = names.get(k);
+            out.add(out.contains(n) ? n + " (" + (k + 1) + ")" : n);
+        }
+        return out;
+    }
+
+    /**
+     * masterPlaylistAlts with the text subtitle tracks too, each a rendition of group "s" (EXT-X-MEDIA,
+     * TYPE=SUBTITLES) the variant names. With no {@code alts}, the variant is {@code video} with its sound; with
+     * neither, {@link #masterPlaylist}.
+     */
+    static String masterPlaylistSubs(String video, List<String> codecs, long bandwidth, int[] size, List<AudioAlt> alts,
+                                     List<SubAlt> subs) {
+        if (alts.isEmpty() && subs.isEmpty()) return masterPlaylist(video, codecs, bandwidth, size);
         StringBuilder out = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n");
         List<String> names = new ArrayList<>();
+        for (AudioAlt a : alts) names.add(a.name);
+        names = uniqueNames(names);
         for (int k = 0; k < alts.size(); k++) {
             AudioAlt a = alts.get(k);
-            // every name in the group its own (RFC 8216 4.3.4.1.1): a repeated one gets its place
-            String name = a.name;
-            if (names.contains(name)) name = a.name + " (" + (k + 1) + ")";
-            names.add(name);
-            out.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"").append(name).append("\",");
-            boolean tag = !a.lang.isEmpty();
-            for (int i = 0; i < a.lang.length(); i++) {
-                char c = a.lang.charAt(i);
-                if (!(c < 128 && (Character.isLetterOrDigit(c) || c == '-'))) tag = false;
-            }
-            if (tag) out.append("LANGUAGE=\"").append(a.lang).append("\",");
-            out.append("DEFAULT=").append(a.isDefault ? "YES" : "NO").append(",AUTOSELECT=YES,CHANNELS=\"")
-                    .append(a.channels).append("\",URI=\"").append(a.uri).append("\"\n");
+            out.append("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"").append(names.get(k)).append("\",")
+                    .append(langAttr(a.lang)).append("DEFAULT=").append(a.isDefault ? "YES" : "NO")
+                    .append(",AUTOSELECT=YES,CHANNELS=\"").append(a.channels).append("\",URI=\"").append(a.uri)
+                    .append("\"\n");
         }
-        out.append("#EXT-X-STREAM-INF:").append(inf(codecs, bandwidth, size)).append(",AUDIO=\"a\"\n").append(video)
-                .append('\n');
+        names = new ArrayList<>();
+        for (SubAlt s : subs) names.add(s.name);
+        names = uniqueNames(names);
+        for (int k = 0; k < subs.size(); k++) {
+            SubAlt s = subs.get(k);
+            // FORCED only where it is YES (RFC 8216 4.3.4.1: absent is NO)
+            out.append("#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"").append(names.get(k)).append("\",")
+                    .append(langAttr(s.lang)).append("DEFAULT=").append(s.isDefault ? "YES" : "NO")
+                    .append(",AUTOSELECT=YES,").append(s.forced ? "FORCED=YES," : "").append("URI=\"").append(s.uri)
+                    .append("\"\n");
+        }
+        out.append("#EXT-X-STREAM-INF:").append(inf(codecs, bandwidth, size));
+        if (!alts.isEmpty()) out.append(",AUDIO=\"a\"");
+        if (!subs.isEmpty()) out.append(",SUBTITLES=\"s\"");
+        return out.append('\n').append(video).append('\n').toString();
+    }
+
+    /** A subtitle rendition's media playlist: one WebVTT piece, {@code 0.vtt}, of the whole film ({@code dur} s). */
+    static String subsPlaylist(double dur) {
+        double d = Math.max(dur, 0.1);
+        return "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:" + (long) Math.ceil(d)
+                + "\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:" + String.format(Locale.ROOT, "%.3f", d)
+                + ",\n0.vtt\n#EXT-X-ENDLIST\n";
+    }
+
+    /** A cue of a text subtitle track: from {@code startUs} to {@code endUs} (-1: until the next, at most 5 s on). */
+    static final class TextCue {
+        final long startUs, endUs;
+        /** Its text in WebVTT's markup: {@code <i>}, {@code <b>}, {@code <u>}, the rest escaped ({@link #vttEscape}). */
+        final String text;
+
+        TextCue(long startUs, long endUs, String text) {
+            this.startUs = startUs;
+            this.endUs = endUs;
+            this.text = text == null ? "" : text;
+        }
+    }
+
+    /** {@code s} as WebVTT text: its {@code &}, {@code <} and {@code >} as character references. */
+    static String vttEscape(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /**
+     * A text subtitle track's cues as one WebVTT file (PROTOCOL.md 4b, "Subtitles of a converted film"): in order of
+     * their start, each with no blank line in it (one would end it), its {@code X-TIMESTAMP-MAP} mapping its times (from
+     * the film's start) onto the pieces', which are the film's own times here; a cue with no end lasts until the next
+     * one, at most 5 s; one that ends before the film starts, or has no text, is left out.
+     */
+    static String webvtt(List<TextCue> cues) {
+        List<TextCue> in = new ArrayList<>(cues);
+        Collections.sort(in, (x, y) -> Long.compare(x.startUs, y.startUs));
+        StringBuilder out = new StringBuilder("WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n");
+        for (int i = 0; i < in.size(); i++) {
+            TextCue c = in.get(i);
+            String text = tidy(c.text);
+            if (text.isEmpty()) continue;
+            long end = c.endUs;
+            if (end <= c.startUs) {
+                end = c.startUs + 5_000_000L;
+                for (int j = i + 1; j < in.size(); j++) {
+                    if (in.get(j).startUs > c.startUs) {
+                        end = Math.min(end, in.get(j).startUs);
+                        break;
+                    }
+                }
+            }
+            if (end <= 0) continue;
+            out.append(vttTime(Math.max(0, c.startUs))).append(" --> ").append(vttTime(end)).append('\n')
+                    .append(text).append("\n\n");
+        }
         return out.toString();
+    }
+
+    /** A cue's text with no blank line in it and none around it, no space at its end. */
+    private static String tidy(String t) {
+        StringBuilder w = new StringBuilder();
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            if (c == '\r') continue;
+            if (c == '\n' && (w.length() == 0 || w.charAt(w.length() - 1) == '\n')) continue;
+            w.append(c);
+        }
+        int n = w.length();
+        while (n > 0 && (w.charAt(n - 1) == '\n' || w.charAt(n - 1) == ' ')) n--;
+        return w.substring(0, n);
+    }
+
+    private static String vttTime(long us) {
+        long ms = Math.round(us / 1000.0);
+        if (ms < 0) ms = 0;
+        return String.format(Locale.ROOT, "%02d:%02d:%02d.%03d", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
     }
 
     /** A master playlist of one variant, {@code media}, with its CODECS, BANDWIDTH and RESOLUTION. */

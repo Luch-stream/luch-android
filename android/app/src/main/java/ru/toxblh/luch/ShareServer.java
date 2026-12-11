@@ -49,11 +49,51 @@ final class ShareServer implements Closeable {
         final Source source;
         final String mime;
         final Tree tree;
+        /** Its DLNA features when not the type's own (a JPEG made to fit names its profile); null: by the type. */
+        final String features;
+        /**
+         * What the receiver fetched of it since the show began ({@link #restart}): HEAD and GET requests, the bytes
+         * sent, how far from the start they cover without a gap, the last status of a GET that went to its end; the
+         * length when known. Under the entry's lock.
+         */
+        int heads, gets, status;
+        long bytes, covered;
+        volatile long length = -1;
 
-        Entry(Source source, String mime, Tree tree) {
+        synchronized void sent(long from, long n) {
+            bytes += n;
+            if (from <= covered) covered = Math.max(covered, from + n);
+        }
+
+        Entry(Source source, String mime, Tree tree, String features) {
             this.source = source;
             this.mime = mime;
             this.tree = tree;
+            this.features = features;
+        }
+    }
+
+    /**
+     * What the receiver fetched of one link so far (a DLNA TV's black picture is told apart by it: never fetched, cut
+     * short, all of it): HEAD and GET requests, the bytes sent, the last status, the file's length (-1: unknown).
+     */
+    static final class Fetched {
+        final int requests, heads, gets, status;
+        final long bytes, covered, length;
+
+        Fetched(int heads, int gets, long bytes, long covered, long length, int status) {
+            this.heads = heads;
+            this.gets = gets;
+            this.requests = heads + gets;
+            this.bytes = bytes;
+            this.covered = covered;
+            this.length = length;
+            this.status = status;
+        }
+
+        /** All of it went, from its start without a gap (a file of unknown length: something went). */
+        boolean whole() {
+            return gets > 0 && (length >= 0 ? covered >= length : covered > 0);
         }
     }
 
@@ -63,6 +103,11 @@ final class ShareServer implements Closeable {
     private final ServerSocket server;
     private int connections;
 
+    /** The servers open now, by token: a link of this phone's own is read from them (readOwn). */
+    // ConcurrentHashMap, not Map: Map.remove(key, value) is from Android 7, ConcurrentHashMap's from the start
+    private static final java.util.concurrent.ConcurrentHashMap<String, ShareServer> OPEN =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Listens on {@code bind} (the address this phone has towards {@code client}), on a port of its own. */
     ShareServer(InetAddress bind, InetAddress client) throws IOException {
         this.client = client;
@@ -70,6 +115,7 @@ final class ShareServer implements Closeable {
         new SecureRandom().nextBytes(t);
         token = Pairing.hex(t);
         server = new ServerSocket(0, 8, bind);
+        OPEN.put(token, this);
         Thread accept = new Thread(this::acceptLoop, "luch-share-http");
         accept.setDaemon(true);
         accept.start();
@@ -89,12 +135,43 @@ final class ShareServer implements Closeable {
 
     /** Offers {@code s}; the link the receiver fetches it at, on this phone's {@code host}. */
     String share(Source s, String mime, String name, String host) {
-        return base(new Entry(s, mime, null), host) + pathName(name);
+        return share(s, mime, name, host, null);
+    }
+
+    /** As {@link #share(Source, String, String, String)}, saying {@code features} as its DLNA contentFeatures. */
+    String share(Source s, String mime, String name, String host, String features) {
+        return base(new Entry(s, mime, null, features), host) + pathName(name);
+    }
+
+    /** What the receiver fetched of {@code url} (one this server gave); null for any other link. */
+    Fetched fetched(String url) {
+        if (url == null) return null;
+        int slash = url.indexOf('/', url.indexOf("://") + 3);
+        Entry e = slash < 0 ? null : find(url.substring(slash));
+        if (e == null || e.tree != null) return null;
+        synchronized (e) {
+            return new Fetched(e.heads, e.gets, e.bytes, e.covered, e.length, e.status);
+        }
+    }
+
+    /** Counts {@code url}'s fetches from now on: a photo shown again reuses its link. */
+    void restart(String url) {
+        if (url == null) return;
+        int slash = url.indexOf('/', url.indexOf("://") + 3);
+        Entry e = slash < 0 ? null : find(url.substring(slash));
+        if (e == null || e.tree != null) return;
+        synchronized (e) {
+            e.heads = 0;
+            e.gets = 0;
+            e.bytes = 0;
+            e.covered = 0;
+            e.status = 0;
+        }
     }
 
     /** Offers the files of {@code t}; the link of their folder (ending in /), on this phone's {@code host}. */
     String share(Tree t, String host) {
-        return base(new Entry(null, null, t), host);
+        return base(new Entry(null, null, t, null), host);
     }
 
     private synchronized String base(Entry e, String host) {
@@ -115,8 +192,55 @@ final class ShareServer implements Closeable {
         return s.isEmpty() ? "file" : s;
     }
 
+    /**
+     * The bytes behind {@code url}, a link one of this phone's open servers gave out (what AirPlay's {@code PUT /photo}
+     * carries itself), read here and not over HTTP, where only the receiver's address is let in. At most {@code max}
+     * bytes: {@link TooBig} beyond. IOException for a link that is not one of them (gone, another phone's).
+     */
+    static byte[] readOwn(String url, int max) throws IOException {
+        String path;
+        try {
+            path = new java.net.URI(url).getRawPath();
+        } catch (java.net.URISyntaxException | NullPointerException e) {
+            throw new IOException("not a link: " + e.getMessage());
+        }
+        String[] p = path == null ? new String[0] : path.split("/");
+        ShareServer srv = p.length > 1 ? OPEN.get(p[1]) : null;
+        Entry e = srv == null ? null : srv.find(path);
+        if (e == null || e.source == null) throw new IOException("not a link of this phone's");
+        long n = e.source.length();
+        if (n > max) throw new TooBig(n);
+        try (InputStream in = e.source.open(0)) {
+            if (n >= 0) {
+                byte[] b = new byte[(int) n];
+                int at = 0;
+                for (int k; at < b.length && (k = in.read(b, at, b.length - at)) > 0; ) at += k;
+                if (at < b.length) throw new IOException("short: " + at + " of " + n + " bytes");
+                return b;
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(1 << 16);
+            byte[] buf = new byte[1 << 16];
+            for (int k; (k = in.read(buf)) > 0; ) {
+                if (out.size() + k > max) throw new TooBig(-1);
+                out.write(buf, 0, k);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    /** More than was asked for at most; its length when known, else -1. */
+    static final class TooBig extends IOException {
+        final long length;
+
+        TooBig(long length) {
+            super("too big" + (length >= 0 ? " (" + length / (1 << 20) + " MB)" : ""));
+            this.length = length;
+        }
+    }
+
     @Override
     public void close() {
+        OPEN.remove(token, this);
         try {
             server.close();
         } catch (IOException ignored) {
@@ -188,13 +312,28 @@ final class ShareServer implements Closeable {
             }
             boolean head = parts.length > 0 && parts[0].equals("HEAD");
             Entry e = parts.length > 1 && (head || parts[0].equals("GET")) ? find(parts[1]) : null;
-            if (e != null && e.tree != null) e = made(e.tree, parts[1]);
+            if (e != null && e.tree != null) {
+                try {
+                    e = made(e.tree, parts[1]);
+                } catch (NotYet later) {
+                    // not made yet (a film's subtitles still being read): the receiver asks again
+                    out.write(status(503, "Service Unavailable").append("Retry-After: 5\r\nContent-Length: 0\r\n\r\n")
+                            .toString().getBytes(StandardCharsets.US_ASCII));
+                    return;
+                }
+            }
+
             if (e == null) {
                 out.write(status(404, "Not Found").append("Content-Length: 0\r\n\r\n").toString()
                         .getBytes(StandardCharsets.US_ASCII));
                 return;
             }
             long size = e.source.length();
+            synchronized (e) {
+                if (head) e.heads++;
+                else e.gets++;
+            }
+            if (size >= 0) e.length = size;
             long start = 0, end = size - 1;
             StringBuilder h = status(200, "OK");
             if (range != null && size >= 0) {
@@ -211,13 +350,17 @@ final class ShareServer implements Closeable {
             }
             h.append("Content-Type: ").append(e.mime).append("\r\n");
             if (size >= 0) h.append("Accept-Ranges: bytes\r\nContent-Length: ").append(end - start + 1).append("\r\n");
-            // DLNA TVs that ask (as luchd answers them): many will not play, or not seek, a link that does not say
-            if (dlnaFeatures) {
-                h.append("contentFeatures.dlna.org: ").append(e.mime.startsWith("image/") ? DLNA_PHOTO
+            // DLNA TVs that ask (as luchd answers them): many will not play, or not seek, a link that does not say. A
+            // picture says it whether asked or not: LG's renderers ask nothing and show black for what they cannot place.
+            boolean picture = e.mime.startsWith("image/");
+            if (dlnaFeatures || picture) {
+                h.append("contentFeatures.dlna.org: ").append(e.features != null ? e.features : picture ? DLNA_PHOTO
                                 : e.mime.toLowerCase(Locale.ROOT).contains("mpegurl") ? Dlna.DLNA_PLAYLIST : DLNA_STREAM)
                         .append("\r\n");
             }
-            if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
+            if (picture) {
+                h.append("transferMode.dlna.org: Interactive\r\n");   // a picture is always that, whatever is asked
+            } else if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
                 h.append("transferMode.dlna.org: ").append(transferMode).append("\r\n");
             }
             if (origin) {
@@ -227,28 +370,46 @@ final class ShareServer implements Closeable {
             out.write(h.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
             if (head) return;
             long left = size >= 0 ? end - start + 1 : Long.MAX_VALUE;
+            long pos = start;
             try (InputStream src = e.source.open(start)) {
                 byte[] buf = new byte[64 * 1024];
                 while (left > 0) {
                     int n = src.read(buf, 0, (int) Math.min(buf.length, left));
                     if (n < 0) break;
                     out.write(buf, 0, n);
+                    e.sent(pos, n);
+                    pos += n;
                     left -= n;
                 }
             }
             out.flush();
+            synchronized (e) {
+                e.status = range != null && size >= 0 ? 206 : 200;   // all of what was asked went
+            }
         } catch (IOException e) {
             // the receiver let go (a seek ends the request before): nothing to do
         }
     }
 
-    /** The file of {@code tree} a request's path names, as an entry of its bytes; null when there is none. */
-    private static Entry made(Tree tree, String path) {
+    /** A file of a {@link Tree} not made yet: answered 503, to be asked for again. */
+    static final class NotYet extends IOException {
+        NotYet(String why) {
+            super(why);
+        }
+    }
+
+    /**
+     * The file of {@code tree} a request's path names, as an entry of its bytes; null when there is none; NotYet when
+     * it is not made yet.
+     */
+    private static Entry made(Tree tree, String path) throws NotYet {
         String[] p = path.split("\\?", 2)[0].split("/", 4);
         if (p.length < 4 || p[3].isEmpty() || p[3].contains("..")) return null;
         byte[] b;
         try {
             b = tree.get(p[3]);
+        } catch (NotYet ex) {
+            throw ex;
         } catch (IOException ex) {
             return null;
         }
@@ -266,7 +427,7 @@ final class ShareServer implements Closeable {
                 return in;
             }
         };
-        return new Entry(s, tree.type(p[3]), null);
+        return new Entry(s, tree.type(p[3]), null, null);
     }
 
     /** The entry at {@code /<token>/<n>[/name]}, null for anything else. */
