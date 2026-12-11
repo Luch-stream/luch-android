@@ -24,6 +24,8 @@ import java.util.UUID;
  */
 final class AirPlayConn {
     static final int ANSWER_MS = 8000;
+    /** A control or event message's body at most: plists of a few KB, never media. */
+    static final int MAX_BODY = 1 << 20;
     /** "rtsp://<our address>/<session id>": the target of the session's methods. */
     final String uri;
     final InetAddress local, peer;
@@ -34,6 +36,8 @@ final class AirPlayConn {
     private Hap.Channel channel;
     private final ByteArrayOutputStream plain = new ByteArrayOutputStream();
     private int cseq;
+    /** Bytes the message being read needs in all, once its head is read: nothing is parsed again before they are in. */
+    private int need;
 
     /** One message read off the wire: a status line or a request line, headers (lower-case names) and the body. */
     static final class Message {
@@ -130,6 +134,12 @@ final class AirPlayConn {
      */
     synchronized Message request(String method, String target, Map<String, String> extra, String type, byte[] body)
             throws IOException {
+        return request(method, target, extra, type, body, ANSWER_MS);
+    }
+
+    /** As {@link #request}, its answer waited for {@code answerMs}. */
+    synchronized Message request(String method, String target, Map<String, String> extra, String type, byte[] body,
+                                 int answerMs) throws IOException {
         String t = target == null ? uri : target;
         boolean http = httpPath(t);
         StringBuilder h = new StringBuilder();
@@ -151,7 +161,12 @@ final class AirPlayConn {
         try {
             out.write(channel != null ? channel.seal(wire) : wire);
             out.flush();
-            return readMessage();
+            if (answerMs != ANSWER_MS) socket.setSoTimeout(answerMs);
+            try {
+                return readMessage();
+            } finally {
+                if (answerMs != ANSWER_MS && !socket.isClosed()) socket.setSoTimeout(ANSWER_MS);
+            }
         } catch (IOException e) {
             close();
             throw e;
@@ -162,7 +177,7 @@ final class AirPlayConn {
     synchronized Message readMessage() throws IOException {
         byte[] chunk = new byte[16 * 1024];
         while (true) {
-            Message m = parse();
+            Message m = plain.size() >= need ? parse() : null;
             if (m != null) return m;
             int n = in.read(chunk);
             if (n < 0) throw new IOException("the TV closed the connection");
@@ -207,16 +222,20 @@ final class AirPlayConn {
         } catch (NumberFormatException e) {
             throw new IOException("a broken Content-Length");
         }
-        if (len < 0 || len > 16 << 20) throw new IOException("a message body of " + len + " bytes");
+        if (len < 0 || len > MAX_BODY) throw new IOException("a message body of " + len + " bytes");
         int total = end + 4 + len;
-        if (buf.length < total) return null;
+        if (buf.length < total) {
+            need = total;
+            return null;
+        }
+        need = 0;
         plain.reset();
         plain.write(buf, total, buf.length - total);
         return new Message(lines[0], headers, Arrays.copyOfRange(buf, end + 4, total));
     }
 
     /** Connects to the TV's events port, sealed with the events keys of {@code secret} (plain when null). */
-    static AirPlayConn events(InetAddress peer, String address, int port, byte[] secret) throws IOException {
+    static AirPlayConn events(String address, int port, byte[] secret) throws IOException {
         IOException last = null;
         for (int i = 0; i < 3; i++) {
             try {

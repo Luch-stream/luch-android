@@ -321,6 +321,7 @@
     <string name="airplay_code_hint_digits">%d цифри</string>
     <string name="airplay_code_hint_tv">Код з телевізора</string>
     <string name="airplay_code_wrong">Код неправильний. Телевізор показав новий.</string>
+    <string name="airplay_password_wrong">Пароль неправильний.</string>
     <string name="airplay_code_forgotten">Телевізор більше не знає цей телефон (його скинули або видалили сполучення на ньому): сполучіть знову.</string>
     <string name="airplay_password_text">Телевізор просить свій пароль AirPlay з його налаштувань.</string>
     <string name="airplay_password_hint">Пароль AirPlay</string>

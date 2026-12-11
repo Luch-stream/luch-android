@@ -122,6 +122,7 @@ public class AirPlayPairingTest {
             until(l, "media_state", "paused", 4000);
             l.send(new JSONObject().put("t", "media_cmd").put("do", "seek").put("pos", 5));
             assertTrue(tv.saw("command seek", 2000));
+            assertEquals("seek names the item given", tv.insertedUuid, tv.seekUuid);
             assertTrue(tv.saw("command playbackInfo", 3000));
             assertTrue(tv.saw("POST /feedback", 4000));
             tv.notifyEnd();
@@ -225,6 +226,27 @@ public class AirPlayPairingTest {
             assertEquals(Collections.singletonList("Living room TV|code|4|forgotten"), person.asked);
             assertEquals(1, tv.known.size());
             again.close();
+        }
+    }
+
+    @Test
+    public void aBusyTvAtVerifyKeepsThePairing() throws Exception {
+        try (FakeTvs.AirPlay2 tv = new FakeTvs.AirPlay2()) {
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, new Person("1234"));
+            l.close();
+            tv.busyAtVerify = true;
+            Person nobody = new Person();
+            OtherLink busy = OtherLink.open(tv.tv());
+            try {
+                busy.hello(new JSONObject(), "x", null, nobody);
+                fail("busy");
+            } catch (Link.Failure f) {
+                assertEquals("busy", f.code);
+            }
+            busy.close();
+            assertTrue("no code asked of a busy TV", nobody.asked.isEmpty());
+            assertNotNull("the pairing is kept", AirPlayPlay.pairings.get(tv.tv().id));
         }
     }
 

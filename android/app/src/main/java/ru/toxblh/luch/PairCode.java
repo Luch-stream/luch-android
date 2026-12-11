@@ -35,12 +35,36 @@ public class PairCode extends Activity {
     private static final String CHANNEL = "pair";
     private static final int NOTIFICATION = 7;
     private static final long WAIT_S = 150;   // the TV keeps its code for 2 minutes
-    private static volatile LinkedBlockingQueue<String> waiting;
-    private static volatile String tv;
-    /** An AirPlay TV's code (4 to 8 digits, AirPlayCodes) or password rather than a Luch receiver's six digits. */
-    private static volatile boolean airPlay, password;
-    private static volatile Integer hint;
-    private static volatile String why;
+    /**
+     * One ask: its own answer queue and words. The window holds the ask it was opened for and answers only that one:
+     * a code typed into a window left from an ask that ended goes nowhere, never to another TV as a wrong try.
+     */
+    private static final class Ask {
+        final LinkedBlockingQueue<String> answer = new LinkedBlockingQueue<>();
+        final String tv;
+        /** An AirPlay TV's code (4 to 8 digits, AirPlayCodes) or password rather than a Luch receiver's six digits. */
+        final boolean airPlay, password;
+        final Integer hint;
+        final String why;
+        volatile boolean over;
+        volatile PairCode shown;
+
+        Ask(String tv, boolean airPlay, boolean password, Integer hint, String why) {
+            this.tv = tv;
+            this.airPlay = airPlay;
+            this.password = password;
+            this.hint = hint;
+            this.why = why;
+        }
+
+        /** What would go to the TV for {@code typed}: the cleaned code, the password as typed, or null (not yet). */
+        String taken(String typed) {
+            if (password) return typed.isEmpty() ? null : typed;
+            return airPlay ? AirPlayCodes.clean(typed) : Pairing.cleanCode(typed);
+        }
+    }
+
+    private static volatile Ask current;
 
     /** The code as typed for {@code tvName}, null when the person gave up or let it be. */
     static String ask(Context context, String tvName) throws InterruptedException {
@@ -60,35 +84,29 @@ public class PairCode extends Activity {
 
     private static String ask(Context context, String tvName, boolean ap, boolean pw, Integer digits, String reason)
             throws InterruptedException {
-        LinkedBlockingQueue<String> q = new LinkedBlockingQueue<>();
-        airPlay = ap;
-        password = pw;
-        hint = digits;
-        why = reason;
-        waiting = q;
-        tv = tvName;
+        Ask a = new Ask(tvName, ap, pw, digits, reason);
+        current = a;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        notify(context, tvName, open);
+        notify(context, a, open);
         try {
             context.startActivity(open);
         } catch (RuntimeException blocked) {
             // the notification is the way then
         }
         try {
-            String code = q.poll(WAIT_S, TimeUnit.SECONDS);
+            String code = a.answer.poll(WAIT_S, TimeUnit.SECONDS);
             return code == null || code.isEmpty() ? null : code;
         } finally {
-            if (waiting == q) waiting = null;
+            a.over = true;
+            if (current == a) current = null;
             ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
+            PairCode w = a.shown;   // its window goes with it: nothing typed later goes anywhere
+            if (w != null) w.runOnUiThread(w::finish);
         }
     }
 
-    private static void answer(String code) {
-        LinkedBlockingQueue<String> q = waiting;
-        if (q != null) q.offer(code == null ? "" : code);
-    }
-
-    private static void notify(Context context, String tvName, Intent open) {
+    private static void notify(Context context, Ask a, Intent open) {
+        String tvName = a.tv;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
@@ -102,23 +120,28 @@ public class PairCode extends Activity {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(NOTIFICATION, b.setSmallIcon(R.drawable.ic_tray_attention)
                 .setContentTitle(context.getString(R.string.pair_code_title, tvName))
-                .setContentText(context.getString(!airPlay ? R.string.pair_code_text
-                        : password ? R.string.airplay_password_text : R.string.airplay_code_text))
+                .setContentText(context.getString(!a.airPlay ? R.string.pair_code_text
+                        : a.password ? R.string.airplay_password_text : R.string.airplay_code_text))
                 .setContentIntent(tap).setAutoCancel(true)
                 .build());
     }
 
     private boolean answered;
+    private Ask ask;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (waiting == null) {
+        Ask a = current;
+        if (a == null || a.over) {
             finish();
             return;
         }
+        ask = a;
+        a.shown = this;
         Ui.theme(this, false);   // the dialog in the phone's dark or light; the field drawn in the dialog's theme
-        boolean ap = airPlay, pw = password;
+        boolean ap = a.airPlay, pw = a.password;
+        String why = a.why;
         EditText digits = new EditText(new android.view.ContextThemeWrapper(this, Compat.alertTheme()));
         if (pw) {
             digits.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -127,7 +150,7 @@ public class PairCode extends Activity {
             // the phone pad: digits, and the spaces or dashes some type between them (dropped by AirPlayCodes.clean)
             digits.setInputType(InputType.TYPE_CLASS_PHONE);
             digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
-            Integer n = hint;
+            Integer n = a.hint;
             digits.setHint(n != null ? getString(R.string.airplay_code_hint_digits, n) : getString(R.string.airplay_code_hint_tv));
         } else {
             digits.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -146,10 +169,12 @@ public class PairCode extends Activity {
         String text = !ap ? getString(R.string.pair_code_text)
                 : pw ? getString(R.string.airplay_password_text)
                 : getString(R.string.airplay_code_text);
-        if (AirPlayPlay.WRONG_CODE.equals(why)) text = getString(R.string.airplay_code_wrong) + "\n\n" + text;
+        if (AirPlayPlay.WRONG_CODE.equals(why)) {
+            text = getString(pw ? R.string.airplay_password_wrong : R.string.airplay_code_wrong) + "\n\n" + text;
+        }
         else if (AirPlayPlay.FORGOTTEN.equals(why)) text = getString(R.string.airplay_code_forgotten) + "\n\n" + text;
         AlertDialog d = new AlertDialog.Builder(this, Compat.alertTheme())
-                .setTitle(getString(R.string.pair_code_title, tv))
+                .setTitle(getString(R.string.pair_code_title, a.tv))
                 .setMessage(text)
                 .setView(box)
                 .setPositiveButton(R.string.pair_code_ok, (x, w) -> done(digits.getText().toString()))
@@ -173,13 +198,13 @@ public class PairCode extends Activity {
             @Override
             public void afterTextChanged(android.text.Editable s) {
                 if (d.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
-                    d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(taken(s.toString()) != null);
+                    d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(a.taken(s.toString()) != null);
                 }
             }
         });
         // Enter sends what is typed when it can be the code; nothing is ever sent by itself
         digits.setOnEditorActionListener((v, action, event) -> {
-            if (taken(digits.getText().toString()) == null) return true;
+            if (a.taken(digits.getText().toString()) == null) return true;
             done(digits.getText().toString());
             d.dismiss();
             return true;
@@ -187,23 +212,23 @@ public class PairCode extends Activity {
         d.show();
     }
 
-    /** What would go to the TV for {@code typed}: the cleaned code, the password as typed, or null (not yet). */
-    private static String taken(String typed) {
-        if (password) return typed.isEmpty() ? null : typed;
-        return airPlay ? AirPlayCodes.clean(typed) : Pairing.cleanCode(typed);
-    }
-
     private void done(String code) {
         if (answered) return;
         answered = true;
-        answer(code == null ? null : taken(code));
+        Ask a = ask;
+        if (a != null && !a.over) {
+            String c = code == null ? null : a.taken(code);
+            a.answer.offer(c == null ? "" : c);
+        }
         finish();
     }
 
     @Override
     protected void onDestroy() {
         // a window closed some other way is a "no", not a wait of two minutes
-        if (!answered && isFinishing() && waiting != null) answer(null);
+        Ask a = ask;
+        if (!answered && isFinishing() && a != null && !a.over) a.answer.offer("");
+        if (a != null && a.shown == this) a.shown = null;
         super.onDestroy();
     }
 }

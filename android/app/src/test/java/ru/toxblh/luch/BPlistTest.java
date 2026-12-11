@@ -58,4 +58,49 @@ public class BPlistTest {
         assertEquals("a&b", d.get("uuid"));
         assertTrue(BPlist.decode(new byte[]{1, 2, 3}).isEmpty());
     }
+
+    /** A list from anyone on the network (an /info answer): claimed sizes and fan-out cannot exhaust the memory. */
+    @Test
+    public void hostileListsAreRefusedNotAllocated() {
+        // a data object claiming 1 GB
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        o.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
+        o.write(0x4F);
+        o.write(0x13);
+        byte[] n = {0, 0, 0, 0, 0x40, 0, 0, 0};
+        o.write(n, 0, 8);
+        int table = o.size();
+        o.write(8);
+        byte[] trailer = new byte[32];
+        trailer[6] = 1;
+        trailer[7] = 1;
+        trailer[15] = 1;
+        trailer[31] = (byte) table;
+        o.write(trailer, 0, 32);
+        org.junit.Assert.assertNull(BPlist.decodeAny(o.toByteArray()));
+
+        // arrays of 14 references to the next, 7 deep: 14^7 objects if followed
+        java.io.ByteArrayOutputStream f = new java.io.ByteArrayOutputStream();
+        f.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
+        int levels = 8;
+        int[] offs = new int[levels];
+        for (int k = 0; k < levels; k++) {
+            offs[k] = f.size();
+            if (k == levels - 1) {
+                f.write(0x09);
+            } else {
+                f.write(0xAE);
+                for (int j = 0; j < 14; j++) f.write(k + 1);
+            }
+        }
+        int t = f.size();
+        for (int k = 0; k < levels; k++) f.write(offs[k]);
+        byte[] tr = new byte[32];
+        tr[6] = 1;
+        tr[7] = 1;
+        tr[15] = (byte) levels;
+        tr[31] = (byte) t;
+        f.write(tr, 0, 32);
+        org.junit.Assert.assertNull(BPlist.decodeAny(f.toByteArray()));
+    }
 }

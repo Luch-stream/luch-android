@@ -54,13 +54,15 @@ final class AirPlayPlay implements OtherLink.Player {
     private volatile DatagramSocket timing;
     private volatile boolean closed;
     /** /info's dictionary (empty when the TV had none). */
-    private Map<String, Object> info = Collections.emptyMap();
+    private volatile Map<String, Object> info = Collections.emptyMap();
     /** "plain" (the old way), "transient" or "paired". */
     String how = "plain";
     /** The play queue's stream id, null on AirPlay 1's /play. */
-    private String streamId;
-    private final String item = upperUuid();
-    private long seekId = 1, messageId = 1, lastFeedback;
+    private volatile String streamId;
+    /** The uuid of the item last given to the TV: seek names it. */
+    private volatile String item = upperUuid();
+    private long seekId = 1, messageId = 1;
+    private volatile long lastFeedback;
     private final NtpClock clock = new NtpClock();
 
     // what the TV last said (under this)
@@ -81,7 +83,13 @@ final class AirPlayPlay implements OtherLink.Player {
 
     @Override
     public JSONObject connect(Link.Ui ui) throws IOException {
-        conn = tv.homekit() ? link(ui) : AirPlayConn.open(tv.address, tv.port);
+        AirPlayConn c = tv.homekit() ? link(ui) : AirPlayConn.open(tv.address, tv.port);
+        conn = c;
+        if (closed) {   // closed while the code was typed: nothing is left open
+            c.close();
+            conn = null;
+            throw new IOException("closed");
+        }
         return null;   // the TV tells no volume
     }
 
@@ -102,7 +110,7 @@ final class AirPlayPlay implements OtherLink.Player {
                 info = d;
                 long flags = d.get("statusFlags") instanceof Number ? ((Number) d.get("statusFlags")).longValue() : tv.statusFlags;
                 if ((flags & OtherTv.SF_BUSY) != 0) throw new Link.Failure("busy", "it is busy playing for another device");
-                Hap.Pairing kept = store.get(tv.id);
+                Hap.Pairing kept = why == null ? store.get(tv.id) : null;
                 if (kept != null) {
                     try {
                         secret = verify(c, kept);
@@ -110,8 +118,8 @@ final class AirPlayPlay implements OtherLink.Player {
                         how = "paired";
                         return c;
                     } catch (Hap.Unpaired gone) {
-                        // reset, or it forgot this phone: paired again with its code
-                        store.forget(tv.id);
+                        // reset, or it forgot this phone: paired again with its code (the kept pairing stays until
+                        // the new one replaces it, so a stranger at its address cannot make the phone drop it)
                         c.close();
                         why = FORGOTTEN;
                         continue;
@@ -138,9 +146,16 @@ final class AirPlayPlay implements OtherLink.Player {
                     how = "transient";
                     return c;
                 } catch (Link.Failure refused) {
-                    // a TV that wants to be paired once (an Apple TV, a TV set so) may show a code
+                    // a TV that wants to be paired once (an Apple TV, a TV set so) may show a code; a busy one is
+                    // told, never asked for a code
                     c.close();
-                    if ((flags & OtherTv.SF_ONE_TIME_PAIRING) == 0 && !"code_first".equals(refused.code)) throw refused;
+                    if ("password".equals(refused.code)) {
+                        pairWithCode(ui, true, null);
+                        continue;
+                    }
+                    boolean code = "code_first".equals(refused.code) || (flags & OtherTv.SF_ONE_TIME_PAIRING) != 0
+                            && "not_allowed".equals(refused.code);
+                    if (!code) throw refused;
                     pairWithCode(ui, false, null);
                 }
             } catch (IOException | RuntimeException e) {
@@ -157,6 +172,7 @@ final class AirPlayPlay implements OtherLink.Player {
         switch (r.code()) {
             case 200: return r.body;
             case 470: throw new Link.Failure("code_first", "it asks for a code first");
+            case 401: throw new Link.Failure("password", "it asks for its AirPlay password");
             case 453: throw new Link.Failure("busy", "it is busy playing for another device");
             case 403: throw new Link.Failure("not_allowed", "it refused this phone: allow AirPlay from everyone on the "
                     + "same network in its AirPlay settings");
@@ -171,6 +187,8 @@ final class AirPlayPlay implements OtherLink.Player {
         try {
             m4 = postTlv(c, "/pair-verify", m3[0], HKP3);
         } catch (Link.Failure refused) {
+            // busy stays busy; a TV that will not have this pairing any more wants a new one
+            if ("busy".equals(refused.code)) throw refused;
             throw new Hap.Unpaired(refused.getMessage());
         }
         Hap.Verify.m4(m4);
@@ -181,8 +199,8 @@ final class AirPlayPlay implements OtherLink.Player {
     private byte[] transientPairing(AirPlayConn c) throws IOException {
         Map<String, String> hkp = Collections.singletonMap("X-Apple-HKP",
                 OtherTv.thirdParty(tv.features) ? "3" : "4");
-        Hap.Setup s = new Hap.Setup(postTlv(c, "/pair-setup", Hap.setupM1(true), hkp), Hap.TRANSIENT_CODE);
         try {
+            Hap.Setup s = new Hap.Setup(postTlv(c, "/pair-setup", Hap.setupM1(true), hkp), Hap.TRANSIENT_CODE);
             return s.m4(postTlv(c, "/pair-setup", s.m3, hkp));
         } catch (Hap.Refusal r) {
             if (r.code == Tlv8.ERR_BUSY) throw new Link.Failure("busy", r.getMessage());
@@ -246,7 +264,7 @@ final class AirPlayPlay implements OtherLink.Player {
             Thread.currentThread().interrupt();
             throw new Link.Refused("cancelled", "interrupted", 0);
         }
-        if (typed == null) throw new Link.Refused("cancelled", "no code typed for " + tv.name, 0);
+        if (typed == null) throw new Link.Refused("cancelled", "no code typed", 0);
         if (password) return typed;
         String digits = AirPlayCodes.clean(typed);
         if (digits == null) throw new Link.Refused("cancelled", "not a code: " + typed.length() + " characters", 0);
@@ -261,19 +279,23 @@ final class AirPlayPlay implements OtherLink.Player {
         AirPlayConn c = conn;
         if (c == null) throw new IOException("not connected");
         boolean queue = c.sealed() && OtherTv.bit(features(), OtherTv.F_VIDEO_V2);
-        if (queue && streamId == null) {
-            queue(c, item);
-        } else if (queue) {
-            command(c, cmd("type", "insertPlayQueueItem", "item", queueItem(item)));
-            setRate(c, item.paused ? 0 : 1);
-        } else {
-            playV1(c, item);
-        }
+        // what the TV says from now on is about this item: forgotten before it is sent, not after
         synchronized (this) {
             played = false;
             state = null;
             pos = -1;
             dur = 0;
+        }
+        String uuid = upperUuid();
+        this.item = uuid;
+        if (queue && streamId == null) {
+            queue(c, item, uuid);
+        } else if (queue) {
+            int code = command(c, cmd("type", "insertPlayQueueItem", "item", queueItem(item, uuid)));
+            if (code != 200) throw refused(code, "the link");
+            setRate(c, item.paused ? 0 : 1);
+        } else {
+            playV1(c, item, uuid);
         }
     }
 
@@ -284,8 +306,8 @@ final class AirPlayPlay implements OtherLink.Player {
         return tv.features;
     }
 
-    private void playV1(AirPlayConn c, OtherLink.Item item) throws IOException {
-        AirPlayConn.Message a = c.request("POST", "/play", null, BPlist.MIME, playBody(item, upperUuid()));
+    private void playV1(AirPlayConn c, OtherLink.Item item, String uuid) throws IOException {
+        AirPlayConn.Message a = c.request("POST", "/play", null, BPlist.MIME, playBody(item, uuid));
         if (a.code() == 401 || a.code() == 403 || a.code() == 470) {
             throw new Link.Failure("not_allowed", tv.homekit() && !c.sealed()
                     ? "this AirPlay TV wants to be paired first"
@@ -305,7 +327,27 @@ final class AirPlayPlay implements OtherLink.Player {
     }
 
     /** The session (NTP timing on our port, the events connection, RECORD), the remote-control stream, the item. */
-    private void queue(AirPlayConn c, OtherLink.Item item) throws IOException {
+    private void queue(AirPlayConn c, OtherLink.Item item, String uuid) throws IOException {
+        try {
+            startQueue(c, item, uuid);
+        } catch (IOException | RuntimeException e) {
+            endSession();
+            throw e;
+        }
+    }
+
+    /** The timing socket and the events connection closed, and no stream: the next show sets them up again. */
+    private void endSession() {
+        streamId = null;
+        DatagramSocket t = timing;
+        timing = null;
+        if (t != null) t.close();
+        AirPlayConn ev = events;
+        events = null;
+        if (ev != null) ev.close();
+    }
+
+    private void startQueue(AirPlayConn c, OtherLink.Item item, String uuid) throws IOException {
         DatagramSocket t = new DatagramSocket(new InetSocketAddress(c.local, 0));
         timing = t;
         Thread answer = new Thread(() -> answerTiming(t), "luch-airplay-timing");
@@ -327,7 +369,7 @@ final class AirPlayPlay implements OtherLink.Player {
         Object port = p.get("eventPort");
         if (port instanceof Number && ((Number) port).intValue() > 0) {
             try {
-                AirPlayConn ev = AirPlayConn.events(c.peer, tv.address, ((Number) port).intValue(), secret);
+                AirPlayConn ev = AirPlayConn.events(tv.address, ((Number) port).intValue(), secret);
                 events = ev;
                 Thread listen = new Thread(() -> listen(ev), "luch-airplay-events");
                 listen.setDaemon(true);
@@ -354,7 +396,7 @@ final class AirPlayPlay implements OtherLink.Player {
                 ? ((Map<?, ?>) ((List<?>) list).get(0)).get("streamID") : null;
         if (!(id instanceof Number)) throw new IOException("the remote-control SETUP: no stream id");
         streamId = String.valueOf(id);
-        int code = command(c, cmd("type", "insertPlayQueueItem", "item", queueItem(item)));
+        int code = command(c, cmd("type", "insertPlayQueueItem", "item", queueItem(item, uuid)));
         if (code != 200) throw refused(code, "the link");
         // pause at the end rather than go on to nothing, as iOS and macOS do; then play (or stay paused)
         command(c, cmd("type", "setProperty", "property", "actionAtItemEnd", "value", 1L));
@@ -363,7 +405,7 @@ final class AirPlayPlay implements OtherLink.Player {
     }
 
     /** The pairing's secret (transient or verified): the events connection's keys come from it too. */
-    private byte[] secret;
+    private volatile byte[] secret;
 
     /** The device id as its channel name wants it: from its /info, else from its id here ("A2:8C:C9:00:40:60"). */
     private String deviceIdOf() {
@@ -390,9 +432,9 @@ final class AirPlayPlay implements OtherLink.Player {
     }
 
     /** The play queue's item: the link, file or streaming (HLS), where to start as a CMTime. */
-    static Map<String, Object> queueItem(OtherLink.Item item) {
+    static Map<String, Object> queueItem(OtherLink.Item item, String uuid) {
         Map<String, Object> d = new LinkedHashMap<>();
-        d.put("uuid", upperUuid());
+        d.put("uuid", uuid);
         d.put("Content-Location", item.url);
         d.put("playbackRestrictions", 0L);
         d.put("referenceRestrictions", 3L);
@@ -553,7 +595,12 @@ final class AirPlayPlay implements OtherLink.Player {
             c.request("POST", "/feedback", null, null, null);
             lastFeedback = now;
         }
-        askInfo(c);
+        String now0;
+        synchronized (this) {
+            now0 = state;
+        }
+        // asked while it plays or loads, as Apple's senders ask; a paused or ended item changes only when told
+        if (now0 == null || "playing".equals(now0)) askInfo(c);
         OtherLink.Seen s = new OtherLink.Seen();
         synchronized (this) {
             if (events == null && state == null) return s;   // no events connection: it says nothing
@@ -741,6 +788,9 @@ final class AirPlayPlay implements OtherLink.Player {
         }
     }
 
+    /** A TEARDOWN's answer is waited for this long: the session ends either way. */
+    static final int TEARDOWN_MS = 2000;
+
     @Override
     public void stop() throws IOException {
         AirPlayConn c = conn;
@@ -749,8 +799,12 @@ final class AirPlayPlay implements OtherLink.Player {
             try {
                 command(c, cmd("type", "stop"));
             } finally {
-                c.request("TEARDOWN", null, null, BPlist.MIME, BPlist.encodeAny(new LinkedHashMap<String, Object>()));
-                streamId = null;
+                try {
+                    c.request("TEARDOWN", null, null, BPlist.MIME, BPlist.encodeAny(new LinkedHashMap<String, Object>()),
+                            TEARDOWN_MS);
+                } finally {
+                    endSession();
+                }
             }
         } else {
             c.request("POST", "/stop", null, null, null);

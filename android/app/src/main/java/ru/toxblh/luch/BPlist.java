@@ -178,81 +178,130 @@ final class BPlist {
         return null;
     }
 
+    /** Objects one list may decode to, shared references counted each time: a few bytes cannot fan out into gigabytes. */
+    static final int MAX_NODES = 10000;
+
     private static Object binaryAny(byte[] b) {
+        if (b.length < 40) return null;
         int t = b.length - 32;
         int offSize = b[t + 6], refSize = b[t + 7];
-        long objects = get(b, t + 8, 8);
+        long objects = get(b, t + 8, 8), top = get(b, t + 16, 8), table = get(b, t + 24, 8);
         // each object takes a byte at least: a count past the data is a broken (or hostile) list, not an allocation
-        if (objects < 0 || objects > b.length || offSize < 1 || refSize < 1) return null;
-        int n = (int) objects, top = (int) get(b, t + 16, 8), table = (int) get(b, t + 24, 8);
+        if (objects < 1 || objects > t || offSize < 1 || offSize > 8 || refSize < 1 || refSize > 8) return null;
+        if (top < 0 || top >= objects || table < 8 || table + objects * offSize > t) return null;
+        int n = (int) objects;
         long[] offsets = new long[n];
-        for (int i = 0; i < n; i++) offsets[i] = get(b, table + i * offSize, offSize);
-        return object(b, offsets, refSize, top, 0);
+        for (int i = 0; i < n; i++) {
+            offsets[i] = get(b, (int) table + i * offSize, offSize);
+            if (offsets[i] < 8 || offsets[i] >= t) return null;
+        }
+        return new Reader(b, offsets, refSize, t).object((int) top, 0);
     }
 
-    private static Object object(byte[] b, long[] offsets, int refSize, int index, int depth) {
-        if (depth > 32) throw new IllegalArgumentException("nested too deep");
-        int at = (int) offsets[index];
-        int m = b[at] & 0xFF;
-        switch (m >> 4) {
-            case 0xD: {
-                int[] c = count(b, at);
-                Map<String, Object> out = new LinkedHashMap<>();
-                for (int k = 0; k < c[0]; k++) {
-                    Object key = object(b, offsets, refSize, (int) get(b, c[1] + k * refSize, refSize), depth + 1);
-                    Object val = object(b, offsets, refSize, (int) get(b, c[1] + (c[0] + k) * refSize, refSize), depth + 1);
-                    if (key instanceof String) out.put((String) key, val);
+    /** One list being read: every count and reference checked against the data before it is used. */
+    private static final class Reader {
+        final byte[] b;
+        final long[] offsets;
+        final int refSize, end;
+        int nodes;
+
+        Reader(byte[] b, long[] offsets, int refSize, int end) {
+            this.b = b;
+            this.offsets = offsets;
+            this.refSize = refSize;
+            this.end = end;
+        }
+
+        Object object(int index, int depth) {
+            if (depth > 32) throw new IllegalArgumentException("nested too deep");
+            if (++nodes > MAX_NODES) throw new IllegalArgumentException("too many objects");
+            if (index < 0 || index >= offsets.length) throw new IllegalArgumentException("a reference past the list");
+            int at = (int) offsets[index];
+            int m = b[at] & 0xFF;
+            switch (m >> 4) {
+                case 0xD: {
+                    int[] c = count(b, at, 2L * refSize, end);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    for (int k = 0; k < c[0]; k++) {
+                        Object key = object(ref(c[1] + k * refSize), depth + 1);
+                        Object val = object(ref(c[1] + (c[0] + k) * refSize), depth + 1);
+                        if (key instanceof String) out.put((String) key, val);
+                    }
+                    return out;
                 }
-                return out;
-            }
-            case 0xA: {
-                int[] c = count(b, at);
-                List<Object> out = new ArrayList<>();
-                for (int k = 0; k < c[0]; k++) {
-                    out.add(object(b, offsets, refSize, (int) get(b, c[1] + k * refSize, refSize), depth + 1));
+                case 0xA: {
+                    int[] c = count(b, at, refSize, end);
+                    List<Object> out = new ArrayList<>();
+                    for (int k = 0; k < c[0]; k++) out.add(object(ref(c[1] + k * refSize), depth + 1));
+                    return out;
                 }
-                return out;
-            }
-            case 0x4: {
-                int[] c = count(b, at);
-                return java.util.Arrays.copyOfRange(b, c[1], c[1] + c[0]);
-            }
-            case 0x1: {
-                int size = 1 << (m & 0xF);
-                if (size == 16) {
-                    java.math.BigInteger v = new java.math.BigInteger(java.util.Arrays.copyOfRange(b, at + 1, at + 17));
-                    return v.bitLength() < 64 ? (Object) v.longValue() : v;
+                case 0x4: {
+                    int[] c = count(b, at, 1, end);
+                    return java.util.Arrays.copyOfRange(b, c[1], c[1] + c[0]);
                 }
-                return get(b, at + 1, size);
+                case 0x1: {
+                    int size = 1 << (m & 0xF);
+                    if (size > 16 || at + 1 + size > end) throw new IllegalArgumentException("a broken integer");
+                    if (size == 16) {
+                        java.math.BigInteger v = new java.math.BigInteger(java.util.Arrays.copyOfRange(b, at + 1, at + 17));
+                        return v.bitLength() < 64 ? (Object) v.longValue() : v;
+                    }
+                    return get(b, at + 1, size);
+                }
+                default: return scalarAt(b, at, end);
             }
-            default: return scalarAt(b, at);
+        }
+
+        private int ref(int at) {
+            long r = get(b, at, refSize);
+            if (r < 0 || r >= offsets.length) throw new IllegalArgumentException("a reference past the list");
+            return (int) r;
         }
     }
 
-    /** {count, where its contents start} of the object at {@code at}. */
-    private static int[] count(byte[] b, int at) {
+    /**
+     * {count, where its contents start} of the object at {@code at}, its contents ({@code unit} bytes per item) wholly
+     * before {@code end}: a count claiming more than the data is refused before anything is allocated for it.
+     */
+    private static int[] count(byte[] b, int at, long unit, int end) {
         int low = b[at] & 0xF;
-        if (low != 0xF) return new int[]{low, at + 1};
-        int size = 1 << (b[at + 1] & 0xF);
-        return new int[]{(int) get(b, at + 2, size), at + 2 + size};
+        long n;
+        int from;
+        if (low != 0xF) {
+            n = low;
+            from = at + 1;
+        } else {
+            if (at + 1 >= end) throw new IllegalArgumentException("a broken count");
+            int size = 1 << (b[at + 1] & 0xF);
+            if (size > 8 || at + 2 + size > end) throw new IllegalArgumentException("a broken count");
+            n = get(b, at + 2, size);
+            from = at + 2 + size;
+        }
+        if (n < 0 || n > end || from + n * unit > end) throw new IllegalArgumentException("a count past the data");
+        return new int[]{(int) n, from};
     }
 
-    private static Object scalarAt(byte[] b, int at) {
+    private static Object scalarAt(byte[] b, int at, int end) {
         int m = b[at] & 0xFF;
         switch (m >> 4) {
             case 0x0: return m == 0x09 ? Boolean.TRUE : m == 0x08 ? Boolean.FALSE : null;
-            case 0x1: return get(b, at + 1, 1 << (m & 0xF));
+            case 0x1: {
+                int size = 1 << (m & 0xF);
+                if (size > 8 || at + 1 + size > end) throw new IllegalArgumentException("a broken integer");
+                return get(b, at + 1, size);
+            }
             case 0x2: {
                 int size = 1 << (m & 0xF);
+                if ((size != 4 && size != 8) || at + 1 + size > end) throw new IllegalArgumentException("a broken real");
                 long bits = get(b, at + 1, size);
                 return size == 4 ? (double) Float.intBitsToFloat((int) bits) : Double.longBitsToDouble(bits);
             }
             case 0x5: {
-                int[] c = count(b, at);
+                int[] c = count(b, at, 1, end);
                 return new String(b, c[1], c[0], StandardCharsets.US_ASCII);
             }
             case 0x6: {
-                int[] c = count(b, at);
+                int[] c = count(b, at, 2, end);
                 return new String(b, c[1], c[0] * 2, StandardCharsets.UTF_16BE);
             }
             default: return null;

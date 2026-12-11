@@ -322,6 +322,7 @@
     <string name="airplay_code_hint_digits">%d digits</string>
     <string name="airplay_code_hint_tv">Code from the TV</string>
     <string name="airplay_code_wrong">That code was wrong. The TV shows a new one now.</string>
+    <string name="airplay_password_wrong">That password was wrong.</string>
     <string name="airplay_code_forgotten">The TV no longer knows this phone (it was reset, or the pairing was removed there): pair again.</string>
     <string name="airplay_password_text">This TV asks for its AirPlay password, set in its own settings.</string>
     <string name="airplay_password_hint">AirPlay password</string>

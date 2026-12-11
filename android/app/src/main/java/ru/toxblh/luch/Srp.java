@@ -99,6 +99,7 @@ final class Srp {
         private final byte[] m2;
 
         Client(Group g, String user, byte[] password, byte[] salt, byte[] bPub, byte[] aPriv) throws IOException {
+            if (bPub.length > g.len() || salt.length > 64) throw new IOException("the device sent a key or salt too long");
             BigInteger b = new BigInteger(1, bPub);
             if (b.mod(g.n).signum() == 0) throw new IOException("the TV sent a bad key");
             BigInteger a = new BigInteger(1, aPriv);

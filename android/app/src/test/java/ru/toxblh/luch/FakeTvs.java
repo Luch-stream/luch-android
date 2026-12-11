@@ -584,9 +584,11 @@ final class FakeTvs {
         volatile int triesBeforeLockout = 5;
         volatile int wrong;
         final List<HapDevice.Controller> known = Collections.synchronizedList(new ArrayList<>());
-        volatile String contentLocation, mediaType, streamIdHeader;
+        volatile String contentLocation, mediaType, streamIdHeader, insertedUuid, seekUuid;
         volatile double rate;
         volatile byte[] secretSeen;
+        /** Answers pair-verify's M3 with 453 (busy) while set. */
+        volatile boolean busyAtVerify;
         private volatile ServerSocket eventsServer;
         private volatile EventOut eventsOut;
 
@@ -762,7 +764,12 @@ final class FakeTvs {
                 } else if ("/pair-verify".equals(path)) {
                     byte[] st = Tlv8.get(Tlv8.read(r.body), Tlv8.STATE);
                     if (st != null && st[0] == 1) verify = new HapDevice.VerifyServer(id, seed);
-                    body = verify.step(r.body, new ArrayList<>(known));
+                    if (busyAtVerify && st != null && st[0] == 3) {
+                        code = 453;
+                        body = new byte[0];
+                    } else {
+                        body = verify.step(r.body, new ArrayList<>(known));
+                    }
                     if (verify.secret != null) {
                         secret = verify.secret;
                         sealNow = true;
@@ -803,8 +810,11 @@ final class FakeTvs {
                     if ("insertPlayQueueItem".equals(type)) {
                         java.util.Map<?, ?> item = (java.util.Map<?, ?>) c.get("item");
                         contentLocation = (String) item.get("Content-Location");
+                        insertedUuid = (String) item.get("uuid");
                         mediaType = (String) item.get("mediaType");
                         fetch(contentLocation);
+                    } else if ("seek".equals(type)) {
+                        seekUuid = (String) ((java.util.Map<?, ?>) c.get("item")).get("uuid");
                     } else if ("setRate".equals(type)) {
                         rate = ((Number) c.get("rate")).doubleValue();
                         double r0 = rate;
