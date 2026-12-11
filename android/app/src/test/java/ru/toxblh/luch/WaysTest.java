@@ -74,7 +74,7 @@ public class WaysTest {
 
     @Test
     public void everyWayAndBadgeHasItsWordsInEveryLanguageAndItsIcons() throws Exception {
-        for (String dir : new String[] {"values", "values-ru", "values-it"}) {
+        for (String dir : new String[] {"values", "values-ru", "values-it", "values-uk"}) {
             String xml = new String(Files.readAllBytes(new File("src/main/res/" + dir + "/ways.xml").toPath()),
                     StandardCharsets.UTF_8);
             for (String w : Ways.ALL) {
