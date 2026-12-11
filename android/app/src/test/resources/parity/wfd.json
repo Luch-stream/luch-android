@@ -1,0 +1,707 @@
+{
+ "about": "Finding Miracast screens over Wi-Fi Direct (luchd docs/wifi-direct.md): what a sender reads from a peer's frames and when it searches. Every sender with a Wi-Fi Direct search keeps luch-proto's rules (luch_proto::wfd, luch_proto::scout), so the table holds each platform's search to the same answers. `ies`: a run of 802.11 IEs (hex) and what wfd::read makes of it (only the keys a row names are checked; a MAC as aa:bb:.., an SSID and a name as text, the WFD IE's role sink, source, secondary-sink or dual-role). `parse`: a WFD IE alone (subelements, the body as wpa_cli prints it, or vendor IEs) and wfd::parse's Info, or null. `listing`: a peer's WFD IE (hex, or null without one), WSC category, name and maker and how a picker lists it (wfd::listing: sink, possible, no). `mice`: an MS-MICE WSC vendor extension body and its host and addresses (wfd::mice), or null. `schedule`: a timeline (seconds) through scout::Scout: `open`, `touch`, `started` at a time, `close`, `next` at a time (with `enabled` and `busy`, default true and false) answering search [seconds, full|social], wait seconds, or off closed|disabled|busy|idle, and `run` [from, until] stepping a second at a time and starting each search at once, answering the bursts [t, seconds, full|social]. `beacons`: a frame's IEs and whether it is a Miracast sink's group owner beacon (Ies::go_sink). Vectors are the Rust tests' of luch-proto/src/wfd.rs and scout.rs. `not_supported`: platforms that cannot search for Miracast sinks at all, and why.",
+ "not_supported": {
+  "android": "CONFIGURE_WIFI_DISPLAY is a signature permission: an app cannot connect to a Miracast sink (it can search: WifiP2pManager, the WFD info of a peer from Android 11; the phone lists `listing` rows the same in luch-android WfdTest, not through a driver)",
+  "mac": "macOS has no Wi-Fi P2P API (no Wi-Fi Direct; AWDL is Apple-only)"
+ },
+ "ies": [
+  {
+   "id": "group-owner-beacon",
+   "about": "A Roku-like TV's group owner beacon: SSID, P2P IE (capability with the group owner bit, device id), its WFD IE in two fragments, a WSC IE with the display category and a name (wfd.rs a_group_owner_s_beacon_is_read)",
+   "ies": "00124449524543542d726f6b752d4c6976696e67030106dd12506f9a090202002b01030600020000000022dd09506f9a0a0000060111dd08506f9a0a1c440032dd230050f204104a0001101054000800070050f20400011011000a526f6b75204c6976696e",
+   "want": {
+    "ssid": "DIRECT-roku-Living",
+    "p2p": true,
+    "group_owner": true,
+    "device": "02:00:00:00:00:22",
+    "wfd": {
+     "role": "sink",
+     "available": true,
+     "rtsp_port": 7236,
+     "max_mbps": 50,
+     "hdcp": true
+    },
+    "category": 7,
+    "name": "Roku Livin",
+    "mice": null,
+    "go_sink": true
+   }
+  },
+  {
+   "id": "association-request",
+   "about": "An Android phone joining a TV's group: a P2P IE, the phone's WFD IE (a source) and two other vendor IEs; only the WFD one is the WFD IE",
+   "ies": "dd32506f9a0902020027000d26004c50dd218bc40188000a0050f204000500101100114361737065722773205468696e6b506164dd0d506f9a0a00000601101c440032dd0b0000f022000104000000eddd0b506f9a23000104010f010f",
+   "want": {
+    "ssid": null,
+    "p2p": true,
+    "wfd": {
+     "role": "source",
+     "available": true,
+     "rtsp_port": 7236,
+     "max_mbps": 50,
+     "hdcp": true
+    },
+    "go_sink": false
+   }
+  },
+  {
+   "id": "probe-response-mice",
+   "about": "A probe response without a WFD IE: the P2P Device Info's address, display category and name, an MS-MICE vendor extension in its WSC IE (wfd.rs a_probe_response_names_the_device_and_its_mice_address, the name changed)",
+   "ies": "dd2a506f9a090d2300020000000081018800070050f2040001001011000e4c6976696e6720726f6f6d205456dd320050f2041049002a000137200200084c4956494e4754562005000c3139322e3136382e312e363020050007666538303a3a31",
+   "want": {
+    "ssid": null,
+    "p2p": true,
+    "group_owner": false,
+    "device": "02:00:00:00:00:81",
+    "wfd": null,
+    "category": 7,
+    "name": "Living room TV",
+    "mice": {
+     "host": "LIVINGTV",
+     "ips": [
+      "192.168.1.60",
+      "fe80::1"
+     ]
+    },
+    "go_sink": false
+   }
+  },
+  {
+   "id": "access-point",
+   "about": "An access point with a sink's WFD IE but no P2P IE and no DIRECT- SSID",
+   "ies": "00044c756368dd0d506f9a0a00000601111c440032",
+   "want": {
+    "ssid": "Luch",
+    "p2p": false,
+    "group_owner": false,
+    "wfd": {
+     "role": "sink",
+     "available": true,
+     "rtsp_port": 7236,
+     "max_mbps": 50,
+     "hdcp": true
+    },
+    "go_sink": false
+   }
+  },
+  {
+   "id": "printer-group",
+   "about": "A printer's group: DIRECT- SSID and a P2P IE, no WFD IE",
+   "ies": "00124449524543542d48502d4c617365724a6574dd09506f9a090202002b01",
+   "want": {
+    "ssid": "DIRECT-HP-LaserJet",
+    "p2p": true,
+    "wfd": null,
+    "category": null,
+    "name": null,
+    "go_sink": false
+   }
+  },
+  {
+   "id": "broken-1",
+   "about": "Truncated or broken: read as far as it goes, never a panic",
+   "ies": "dd",
+   "want": {
+    "wfd": null,
+    "go_sink": false,
+    "mice": null
+   }
+  },
+  {
+   "id": "broken-2",
+   "about": "Truncated or broken: read as far as it goes, never a panic",
+   "ies": "00ff41",
+   "want": {
+    "wfd": null,
+    "go_sink": false,
+    "mice": null
+   }
+  },
+  {
+   "id": "broken-3",
+   "about": "Truncated or broken: read as far as it goes, never a panic",
+   "ies": "dd04506f9a09",
+   "want": {
+    "wfd": null,
+    "go_sink": false,
+    "mice": null,
+    "p2p": true
+   }
+  },
+  {
+   "id": "broken-4",
+   "about": "Truncated or broken: read as far as it goes, never a panic",
+   "ies": "dd0a506f9a0902ff00",
+   "want": {
+    "wfd": null,
+    "go_sink": false,
+    "mice": null,
+    "p2p": false
+   }
+  }
+ ],
+ "parse": [
+  {
+   "id": "samsung-available",
+   "about": "A Samsung TV (Tizen), available",
+   "wfd": "00000601111c440036",
+   "want": {
+    "role": "sink",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 54,
+    "hdcp": true
+   }
+  },
+  {
+   "id": "samsung-asking",
+   "about": "The same TV while its Allow? is on screen: still a sink, not available",
+   "wfd": "00000601011c440036",
+   "want": {
+    "role": "sink",
+    "available": false,
+    "rtsp_port": 7236,
+    "max_mbps": 54,
+    "hdcp": true
+   }
+  },
+  {
+   "id": "lg-body-alone",
+   "about": "An LG webOS TV as wpa_cli prints it: the body without its header",
+   "wfd": "01131c440032",
+   "want": {
+    "role": "dual-role",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 50,
+    "hdcp": true
+   }
+  },
+  {
+   "id": "android-phone",
+   "about": "An Android phone: a source with HDCP",
+   "wfd": "00000601101c440032",
+   "want": {
+    "role": "source",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 50,
+    "hdcp": true
+   }
+  },
+  {
+   "id": "gnome-network-displays",
+   "about": "gnome-network-displays' own IE: a source preferring TDLS, 200 Mbps",
+   "wfd": "00000600901c4400c8",
+   "want": {
+    "role": "source",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 200,
+    "hdcp": false,
+    "prefers_tdls": true
+   }
+  },
+  {
+   "id": "port-zero",
+   "about": "A port of 0 means the default 7236",
+   "wfd": "00000600110000000a",
+   "want": {
+    "role": "sink",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 10,
+    "hdcp": false
+   }
+  },
+  {
+   "id": "other-subelements",
+   "about": "Associated BSSID, a coupled sink, UIBC, a local IP, R2 and an unknown id",
+   "wfd": "00000600111c44006401000602000000000106000701020000000002070002000108000501c0a801150b0002000163000101",
+   "want": {
+    "role": "sink",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 100,
+    "hdcp": false,
+    "bssid": "02:00:00:00:00:01",
+    "coupled": {
+     "status": 1,
+     "mac": "02:00:00:00:00:02"
+    },
+    "uibc": true,
+    "local_ip": "192.168.1.21",
+    "r2": "sink"
+   }
+  },
+  {
+   "id": "in-vendor-ies",
+   "about": "The WFD IE inside 802.11 vendor IEs among others",
+   "wfd": "dd32506f9a0902020027000d26004c50dd218bc40188000a0050f204000500101100114361737065722773205468696e6b506164dd0d506f9a0a00000601101c440032dd0b0000f022000104000000eddd0b506f9a23000104010f010f",
+   "want": {
+    "role": "source",
+    "available": true,
+    "rtsp_port": 7236,
+    "max_mbps": 50,
+    "hdcp": true
+   }
+  },
+  {
+   "id": "broken-1",
+   "about": "Not a readable WFD IE: none, never a panic",
+   "wfd": "",
+   "want": null
+  },
+  {
+   "id": "broken-2",
+   "about": "Not a readable WFD IE: none, never a panic",
+   "wfd": "000006",
+   "want": null
+  },
+  {
+   "id": "broken-3",
+   "about": "Not a readable WFD IE: none, never a panic",
+   "wfd": "000006051c44",
+   "want": null
+  },
+  {
+   "id": "broken-4",
+   "about": "Not a readable WFD IE: none, never a panic",
+   "wfd": "00ffff0011",
+   "want": null
+  },
+  {
+   "id": "broken-5",
+   "about": "Not a readable WFD IE: none, never a panic",
+   "wfd": "dd05506f9a0a00",
+   "want": null
+  },
+  {
+   "id": "broken-6",
+   "about": "Not a readable WFD IE: none, never a panic",
+   "wfd": "dd",
+   "want": null
+  },
+  {
+   "id": "broken-7",
+   "about": "No WFD IE at all",
+   "wfd": "dd0b0000f022000104000000ed",
+   "want": null
+  }
+ ],
+ "listing": [
+  {
+   "id": "sink",
+   "wfd": "00000601111c440036",
+   "category": null,
+   "name": "[TV] Samsung",
+   "maker": "Samsung",
+   "want": "sink"
+  },
+  {
+   "id": "sink-computer-category",
+   "about": "A sink says so even with a category that says otherwise (a PC with Wireless Display)",
+   "wfd": "00000601111c440036",
+   "category": 1,
+   "name": "Desktop",
+   "maker": "",
+   "want": "sink"
+  },
+  {
+   "id": "phone-source",
+   "wfd": "00000601101c440032",
+   "category": 10,
+   "name": "Phone",
+   "maker": "",
+   "want": "no"
+  },
+  {
+   "id": "display-no-ie",
+   "about": "No WFD IE: the category decides when there is one",
+   "wfd": null,
+   "category": 7,
+   "name": "[TV] Samsung",
+   "maker": "",
+   "want": "possible"
+  },
+  {
+   "id": "multimedia-no-ie",
+   "wfd": null,
+   "category": 8,
+   "name": "Living room TV",
+   "maker": "",
+   "want": "possible"
+  },
+  {
+   "id": "printer-category",
+   "wfd": null,
+   "category": 3,
+   "name": "Office",
+   "maker": "",
+   "want": "no"
+  },
+  {
+   "id": "telephone-category",
+   "wfd": null,
+   "category": 10,
+   "name": "Pixel",
+   "maker": "Google",
+   "want": "no"
+  },
+  {
+   "id": "no-category-tv-name",
+   "about": "NetworkManager gives no category: the rest may be screens",
+   "wfd": null,
+   "category": null,
+   "name": "[TV] Samsung 7 Series",
+   "maker": "Samsung",
+   "want": "possible"
+  },
+  {
+   "id": "printer-by-name",
+   "wfd": null,
+   "category": null,
+   "name": "DIRECT-6B-HP OfficeJet 8010",
+   "maker": "",
+   "want": "no"
+  },
+  {
+   "id": "printer-by-maker",
+   "wfd": null,
+   "category": null,
+   "name": "Office",
+   "maker": "EPSON",
+   "want": "no"
+  },
+  {
+   "id": "printer-by-word",
+   "wfd": null,
+   "category": null,
+   "name": "Printer",
+   "maker": "Acme",
+   "want": "no"
+  },
+  {
+   "id": "maker-as-part-of-word",
+   "about": "A printer maker's name only counts as a word of its own (\"hp\" inside \"Chpt\" is not)",
+   "wfd": null,
+   "category": null,
+   "name": "Chpt Living room",
+   "maker": "",
+   "want": "possible"
+  }
+ ],
+ "mice": [
+  {
+   "id": "host-and-ips",
+   "about": "wpa_supplicant's peer VendorExtension: the extension body alone",
+   "ext": "000137200200084c4956494e4754562005000c3139322e3136382e312e363020050007666538303a3a31",
+   "want": {
+    "host": "LIVINGTV",
+    "ips": [
+     "192.168.1.60",
+     "fe80::1"
+    ]
+   }
+  },
+  {
+   "id": "host-only",
+   "ext": "000137200200084f46464943455456",
+   "want": {
+    "host": "OFFICETV",
+    "ips": []
+   }
+  },
+  {
+   "id": "other-vendor",
+   "ext": "00372a000120",
+   "want": null
+  },
+  {
+   "id": "no-host",
+   "about": "A MICE extension without the host name it must have",
+   "ext": "000137200500073139322e312e31",
+   "want": null
+  },
+  {
+   "id": "cut-short",
+   "ext": "0001372002ff",
+   "want": null
+  },
+  {
+   "id": "dotted-cut-short",
+   "ext": "0001372002000574762e6c61",
+   "want": null
+  },
+  {
+   "id": "dotted-host",
+   "about": "A host name with a dot must not be used (MS-MICE 2.2.8.2)",
+   "ext": "0001372002000674762e6c616e",
+   "want": null
+  }
+ ],
+ "schedule": [
+  {
+   "id": "fresh-picker",
+   "about": "A long full burst, short social ones, every 75 s after 2 minutes, none after 5 minutes without anything done (scout.rs a_picker_gets_a_long_full_burst...)",
+   "steps": [
+    {
+     "next": 0
+    },
+    {
+     "open": 0
+    },
+    {
+     "run": [
+      0,
+      400
+     ]
+    },
+    {
+     "next": 300
+    }
+   ],
+   "want": [
+    {
+     "off": "closed"
+    },
+    {
+     "bursts": [
+      [
+       0,
+       12,
+       "full"
+      ],
+      [
+       42,
+       8,
+       "social"
+      ],
+      [
+       84,
+       8,
+       "social"
+      ],
+      [
+       159,
+       8,
+       "social"
+      ],
+      [
+       234,
+       8,
+       "social"
+      ]
+     ]
+    },
+    {
+     "off": "idle"
+    }
+   ]
+  },
+  {
+   "id": "wait-between",
+   "steps": [
+    {
+     "open": 0
+    },
+    {
+     "started": 0
+    },
+    {
+     "next": 12
+    }
+   ],
+   "want": [
+    {
+     "wait": 30
+    }
+   ]
+  },
+  {
+   "id": "touch-keeps-searching",
+   "about": "Something done at 290 keeps it searching at the late pace; idle 5 minutes after; a search asked for is a burst",
+   "steps": [
+    {
+     "open": 0
+    },
+    {
+     "run": [
+      0,
+      290
+     ]
+    },
+    {
+     "touch": 290
+    },
+    {
+     "run": [
+      290,
+      520
+     ]
+    },
+    {
+     "next": 590
+    },
+    {
+     "touch": 600
+    },
+    {
+     "started": 600
+    },
+    {
+     "next": 601
+    }
+   ],
+   "want": [
+    {
+     "bursts": [
+      [
+       0,
+       12,
+       "full"
+      ],
+      [
+       42,
+       8,
+       "social"
+      ],
+      [
+       84,
+       8,
+       "social"
+      ],
+      [
+       159,
+       8,
+       "social"
+      ],
+      [
+       234,
+       8,
+       "social"
+      ]
+     ]
+    },
+    {
+     "bursts": [
+      [
+       309,
+       8,
+       "social"
+      ],
+      [
+       384,
+       8,
+       "social"
+      ],
+      [
+       459,
+       8,
+       "social"
+      ]
+     ]
+    },
+    {
+     "off": "idle"
+    },
+    {
+     "wait": 74
+    }
+   ]
+  },
+  {
+   "id": "off-busy-closed-reopened",
+   "about": "Switched off, busy, then due; closed; opened again: a fresh full burst; a second picker changes only the activity",
+   "steps": [
+    {
+     "open": 0
+    },
+    {
+     "started": 0
+    },
+    {
+     "next": 50,
+     "enabled": false
+    },
+    {
+     "next": 50,
+     "busy": true
+    },
+    {
+     "next": 50
+    },
+    {
+     "close": true
+    },
+    {
+     "next": 60
+    },
+    {
+     "open": 70
+    },
+    {
+     "next": 70
+    },
+    {
+     "started": 70
+    },
+    {
+     "open": 80
+    },
+    {
+     "next": 80
+    }
+   ],
+   "want": [
+    {
+     "off": "disabled"
+    },
+    {
+     "off": "busy"
+    },
+    {
+     "search": [
+      8,
+      "social"
+     ]
+    },
+    {
+     "off": "closed"
+    },
+    {
+     "search": [
+      12,
+      "full"
+     ]
+    },
+    {
+     "wait": 32
+    }
+   ]
+  }
+ ],
+ "beacons": [
+  {
+   "id": "tv-group-owner",
+   "ies": "00124449524543542d726f6b752d4c6976696e67030106dd12506f9a090202002b01030600020000000022dd09506f9a0a0000060111dd08506f9a0a1c440032dd230050f204104a0001101054000800070050f20400011011000a526f6b75204c6976696e",
+   "go_sink": true
+  },
+  {
+   "id": "access-point-not-direct",
+   "ies": "00044c756368dd0d506f9a0a00000601111c440032",
+   "go_sink": false
+  },
+  {
+   "id": "printer-group",
+   "ies": "00124449524543542d48502d4c617365724a6574dd09506f9a090202002b01",
+   "go_sink": false
+  },
+  {
+   "id": "phone-group-owner",
+   "about": "A phone's group: DIRECT-, P2P, but a source's WFD IE",
+   "ies": "000e4449524543542d50686f6e652d31dd09506f9a090202002b01dd0d506f9a0a00000601101c440032",
+   "go_sink": false
+  }
+ ]
+}

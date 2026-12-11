@@ -70,6 +70,12 @@ public class StatusActivity extends Activity {
     private GalleryPane gallery;
     private ImageButton scanFab;
     private boolean started, browsing, sweeping, othersHeld;
+    /** The phone's pull to refresh around the TVs page (luch-parity spec/refresh.json). */
+    private androidx.swiperefreshlayout.widget.SwipeRefreshLayout swipe;
+    /** The refresh under way, or null. */
+    private Refresh refresh;
+    /** What the last refresh could not do (Wi-Fi Direct not searched: why), said under the list until the next. */
+    private List<Refresh.Start> refreshHints = Collections.emptyList();
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
@@ -116,14 +122,23 @@ public class StatusActivity extends Activity {
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setFocusable(false); // otherwise the scroll view itself takes the first focus and the first D-pad press is lost
         FrameLayout outer = new FrameLayout(this);
-        content = new LinearLayout(this);
+        // a phone's column at most 640 dp wide, in the middle of what the bars and the cutout leave (fitShell)
+        content = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int width, int height) {
+                int max = dp(640);
+                if (!tvMode && MeasureSpec.getMode(width) != MeasureSpec.UNSPECIFIED && MeasureSpec.getSize(width) > max) {
+                    width = MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY);
+                }
+                super.onMeasure(width, height);
+            }
+        };
         content.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
         if (tvMode) content.setPadding(dp(48), dp(28), dp(48), dp(32));
         else content.setPadding(pad, dp(20), pad, dp(20));
         root = content;
-        outer.addView(content, new FrameLayout.LayoutParams(tvMode ? ViewGroup.LayoutParams.MATCH_PARENT
-                : Math.min(dp(640), getResources().getDisplayMetrics().widthPixels),
+        outer.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
         // A TV's screen is the size of the screen: the receiver's card always whole in the middle of the left half, the
         // panel on the right scrolling by itself as the remote's focus goes down it. A phone's pages scroll.
@@ -137,12 +152,11 @@ public class StatusActivity extends Activity {
             top = phoneShell(state);
         }
         setContentView(top);
-        // Android 15+ lays the window out under the status and navigation bars (and the cutout): the page keeps clear
-        // of them, its background showing through.
-        if (Build.VERSION.SDK_INT >= 35) {
-            View inset = tvMode ? outer : ((ViewGroup) top).getChildAt(0);
-            ((ViewGroup) inset).setClipToPadding(false);
-            inset.setOnApplyWindowInsetsListener((v, in) -> {
+        // Android 15+ lays a TV's window out under its bars (and the cutout) too: the page keeps clear of them, its
+        // background showing through. A phone's is laid out from edge to edge on every version (phoneShell).
+        if (tvMode && Build.VERSION.SDK_INT >= 35) {
+            outer.setClipToPadding(false);
+            outer.setOnApplyWindowInsetsListener((v, in) -> {
                 android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars()
                         | android.view.WindowInsets.Type.displayCutout());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
@@ -261,6 +275,10 @@ public class StatusActivity extends Activity {
         render();
         stir();
         if (SleepService.returnedTooSoon(this) || !askSleepOnce()) hintCecOnce();
+        if (refreshOnResume) {
+            refreshOnResume = false;
+            if (!tvMode && page == PAGE_TVS) startRefresh();
+        }
         if (!getIntent().getBooleanExtra("demo", false)) Updater.checkSoon(this);
         // Back from Android's page for "display over other apps" still without it: the adb way.
         ScreenOpener.afterAsking(this);
@@ -337,6 +355,7 @@ public class StatusActivity extends Activity {
     @Override
     protected void onPause() {
         inFront = false;
+        stopRefresh();   // before the looks are let go: its own finds go with theirs
         if (browsing) {
             ReceiverBrowse.release(true);
             browsing = false;
@@ -916,6 +935,10 @@ public class StatusActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == REQUEST_AUDIO && pending != null) askCapture(); // without it the picture goes alone
         if (request == REQUEST_NEARBY) Nearby.start(this);
+        if (request == REQUEST_WFD && WfdScout.granted(this)) {
+            refreshHints = Collections.emptyList();
+            refreshOnResume = true;
+        }
         if (gallery != null) gallery.onRequestPermissionsResult(request);
     }
 
@@ -2010,7 +2033,13 @@ public class StatusActivity extends Activity {
         });
         gallery.restore(state);
         pageArea = new FrameLayout(this);
-        pageArea.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Pulled down on the TVs page: every look for TVs again at once, Wi-Fi Direct's for Miracast screens too.
+        swipe = new androidx.swiperefreshlayout.widget.SwipeRefreshLayout(this);
+        swipe.setColorSchemeColors(Ui.AMBER);
+        swipe.setProgressBackgroundColorSchemeColor(Ui.CARD);
+        swipe.setOnRefreshListener(this::startRefresh);
+        swipe.addView(scroll, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        pageArea.addView(swipe, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pageArea.addView(gallery.view(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         boolean rail = Ui.kind(this) == 1;
@@ -2044,7 +2073,40 @@ public class StatusActivity extends Activity {
         FrameLayout.LayoutParams fp = new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END);
         fp.setMargins(0, 0, dp(20), dp(rail ? 24 : 80 + 20));
         shell.addView(scanFab, fp);
+        // From edge to edge (Ui.bars): the pages scroll under the status bar and the bar of pages goes under the
+        // navigation bar, each in its own colour; words and keys stay clear of the bars and the camera's cutout.
+        scroll.setClipToPadding(false);
+        // over the page that scrolls, under the gallery and the full screen view; with the rail the page reaches the
+        // bottom edge too, under the navigation bar's buttons
+        Ui.protect(pageArea, 1, Ui.BG, rail);
+        shell.setOnApplyWindowInsetsListener((v, in) -> {
+            fitShell(Ui.safe(in, false), rail);
+            return in;
+        });
         return shell;
+    }
+
+    /** The phone's home laid out around {@code safe}, the bars' and the cutout's part of each edge. */
+    private void fitShell(android.graphics.Rect safe, boolean rail) {
+        android.graphics.Rect page;
+        ViewGroup.LayoutParams np = navBar.getLayoutParams();
+        if (rail) {   // the rail down the left edge takes that edge, the page the other three
+            navBar.setPadding(safe.left, dp(20) + safe.top, 0, safe.bottom);
+            np.width = dp(88) + safe.left;
+            page = new android.graphics.Rect(0, safe.top, safe.right, safe.bottom);
+        } else {   // the bar of pages along the bottom takes that edge
+            navBar.setPadding(safe.left, 0, safe.right, safe.bottom);
+            np.height = dp(80) + safe.bottom;
+            page = new android.graphics.Rect(safe.left, safe.top, safe.right, 0);
+        }
+        navBar.setLayoutParams(np);
+        scroll.setPadding(page.left, page.top, page.right, page.bottom);
+        // the pull's spinner comes down from below the status bar, not from under it
+        if (swipe != null) swipe.setProgressViewOffset(false, page.top - dp(40), page.top + dp(64));
+        gallery.fit(page);
+        ViewGroup.MarginLayoutParams fp = (ViewGroup.MarginLayoutParams) scanFab.getLayoutParams();
+        fp.setMargins(0, 0, dp(20) + safe.right, dp(rail ? 24 : 80 + 20) + safe.bottom);
+        scanFab.setLayoutParams(fp);
     }
 
     /** The bar of pages: an icon in a pill that fills for the page open, and its name under it. */
@@ -2103,6 +2165,12 @@ public class StatusActivity extends Activity {
         if (scanFab != null) scanFab.setVisibility(page == PAGE_TVS && !sendingNow ? View.VISIBLE : View.GONE);
         boolean grid = page == PAGE_GALLERY;
         scroll.setVisibility(grid ? View.GONE : View.VISIBLE);
+        // only the TVs page refreshes; a refresh under way keeps its spinner where it may still be pulled
+        boolean pullable = page == PAGE_TVS && live == null && !sendingNow && !demo;
+        // a show starting stops it: no search off the channel, no second sweep, while the stream comes up
+        if (live != null || sendingNow) stopRefresh();
+        swipe.setEnabled(pullable || refresh != null);
+        swipe.setVisibility(grid ? View.GONE : View.VISIBLE);
         gallery.view().setVisibility(grid ? View.VISIBLE : View.GONE);
         if (grid) {
             if (started) gallery.start();
@@ -2191,7 +2259,112 @@ public class StatusActivity extends Activity {
             card.addView(tvRow(list.get(i), n));
         }
         content.addView(card, Ui.below(this, 0));
+        View miracast = demo ? null : miracastNote(list);
+        if (miracast != null) content.addView(miracast, Ui.below(this, 12));
         content.addView(galleryRow(), Ui.below(this, 16));
+    }
+
+    // ---- pull to refresh (luch-parity spec/refresh.json) ----
+
+    private static final int REQUEST_WFD = 84;   // GalleryPane takes 81 and 82, Nearby 80
+    /** Granted from the note: the refresh starts once the page is back in front (the looks are held then). */
+    private boolean refreshOnResume;
+
+    /**
+     * Every look for TVs again at once (Luch's announcements, the sweep, Cast, AirPlay and DLNA, Wi-Fi Direct for
+     * Miracast screens); the list stays meanwhile. The spinner stops when they are done or after 10 s; then what was
+     * listed and not heard again by a look that finished whole leaves.
+     */
+    private void startRefresh() {
+        if (refresh != null) return;
+        if (tvMode || isFinishing()) {
+            swipe.setRefreshing(false);
+            return;
+        }
+        Luch.recheckBegin();
+        OtherTvs.recheckBegin();
+        swipe.setRefreshing(true);
+        Refresh[] self = new Refresh[1];
+        self[0] = new Refresh(Refresh.phone(ReceiverBrowse.scan(this), LanSweep.scan(this), OtherDiscovery.scan(),
+                WfdScout.scan(this)), (ms, r) -> {
+            main.postDelayed(r, ms);
+            return () -> main.removeCallbacks(r);
+        }, result -> main.post(() -> refreshed(self[0], result)));
+        refresh = self[0];
+        refresh.start();
+    }
+
+    private void refreshed(Refresh which, Refresh.Result result) {
+        if (which != refresh) return;   // one the page stopped
+        refresh = null;
+        Luch.recheckEnd(result.finished);
+        if (result.finished.contains("others")) OtherTvs.recheckEnd(java.util.Arrays.asList("mdns", "ssdp"));
+        refreshHints = result.hints;
+        Log.i(LuchService.TAG, "refresh: finished " + result.finished + ", hints " + result.hints
+                + (result.wfdSearched ? ", Wi-Fi Direct peers " + WfdScout.peers().size() : ""));
+        if (swipe != null) swipe.setRefreshing(false);
+        render();
+    }
+
+    /** The page went: the looks stop, nothing leaves the list. */
+    private void stopRefresh() {
+        if (refresh == null) return;
+        Refresh r = refresh;
+        refresh = null;
+        r.cancel();
+        Luch.recheckEnd(Collections.emptyList());
+        OtherTvs.recheckEnd(Collections.emptyList());
+        if (swipe != null) swipe.setRefreshing(false);
+    }
+
+    /**
+     * Under the list: the Miracast screens the last refresh found over Wi-Fi Direct that no other way lists (Luch
+     * cannot show on one: Android keeps Miracast to the system, so the phone's own Cast is offered where it has one),
+     * or why Wi-Fi Direct was not searched. Null when there is nothing to say.
+     */
+    private View miracastNote(List<Luch.Receiver> listed) {
+        List<String> names = new ArrayList<>();
+        for (Luch.Receiver r : listed) names.add(r.name);
+        List<String> screens = Wfd.unlisted(WfdScout.peers(), names);
+        String text = null;
+        View.OnClickListener tap = null;
+        if (!screens.isEmpty()) {
+            text = getString(R.string.refresh_miracast_found, android.text.TextUtils.join(", ", screens)) + "\n"
+                    + getString(R.string.refresh_miracast_why);
+        } else if (refreshHints.contains(Refresh.Start.NO_PERMISSION)) {
+            text = getString(R.string.refresh_wfd_permission);
+            String[] p = WfdScout.permissions();
+            if (p.length > 0 && Build.VERSION.SDK_INT >= 23) tap = v -> requestPermissions(p, REQUEST_WFD);
+        } else if (refreshHints.contains(Refresh.Start.WIFI_OFF)) {
+            text = getString(R.string.refresh_wfd_wifi_off);
+        } else if (refreshHints.contains(Refresh.Start.LOCATION_OFF)) {
+            text = getString(R.string.refresh_wfd_location_off);
+        }
+        if (text == null) return null;
+        LinearLayout note = new LinearLayout(this);
+        note.setOrientation(LinearLayout.VERTICAL);
+        note.setBackground(Ui.round(this, Ui.CARD, 20, 0));
+        note.setPadding(dp(18), dp(14), dp(18), dp(14));
+        TextView t = Ui.text(this, text, 14, Ui.MUTED, false);
+        note.addView(t);
+        if (tap != null) {
+            note.setOnClickListener(tap);
+            note.addView(Ui.button(this, getString(R.string.refresh_allow), false, tap), pill(10));
+        }
+        if (!screens.isEmpty()) {
+            Intent cast = new Intent("android.settings.CAST_SETTINGS");
+            if (cast.resolveActivity(getPackageManager()) != null) {
+                note.addView(Ui.button(this, getString(R.string.refresh_open_cast), false, R.drawable.ic_way_miracast,
+                        v -> {
+                            try {
+                                startActivity(cast);
+                            } catch (RuntimeException e) {
+                                Log.w(LuchService.TAG, "refresh: no Cast settings (" + e + ")");
+                            }
+                        }), pill(10));
+            }
+        }
+        return note;
     }
 
     /** The TVs page's line of each TV's volume and battery, by receiver id; filled anew with the page. */

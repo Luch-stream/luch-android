@@ -432,4 +432,11 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="no_picture_not_arriving">Arriva l\'audio da %1$s, ma la sua immagine non raggiunge questa TV: la rete la perde. Prova un\'altra Wi-Fi o avvicina i due dispositivi.</string>
     <string name="no_picture_unknown">Arriva l\'audio da %1$s, ma ancora nessuna immagine. Se non arriva, ferma la trasmissione lì e riavviala.</string>
     <string name="cast_app_hidden">Su “%1$s” viene mostrata una sola app, che ora non è su questo schermo: la TV riceve solo l\'audio. Riapri quell\'app, o la prossima volta condividi tutto lo schermo.</string>
+    <string name="refresh_miracast_found">Solo Miracast: %1$s</string>
+    <string name="refresh_miracast_why">Da un telefono Luch non trasmette su Miracast: Android lo riserva alla sua trasmissione. Una TV che ha anche AirPlay o DLNA è nell\'elenco sopra.</string>
+    <string name="refresh_open_cast">Apri Trasmetti</string>
+    <string name="refresh_wfd_permission">Consenti Dispositivi nelle vicinanze perché l\'aggiornamento cerchi anche le TV Miracast.</string>
+    <string name="refresh_allow">Consenti</string>
+    <string name="refresh_wfd_wifi_off">Il Wi-Fi è spento: le TV Miracast non sono state cercate.</string>
+    <string name="refresh_wfd_location_off">La posizione è spenta: Android cerca le TV Miracast solo con la posizione attiva.</string>
 </resources>

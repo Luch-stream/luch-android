@@ -1,0 +1,156 @@
+{
+ "about": [
+  "Refresh of the list of TVs (a pull on the phone's TVs page, luchd's Refresh, a menu's Search again): every way of finding",
+  "TVs looks again at once, the list stays on the screen meanwhile, and what was listed and not seen again leaves it when",
+  "its way finished looking. A sender may look for Miracast sinks over Wi-Fi Direct in the same refresh (spec/wfd.json).",
+  "`merge`: the list before (`listed`, key: name, in order; a key's source is what comes before its first colon), what",
+  "the looks said meanwhile (`events`: [\"found\", key, name] for a new or changed TV, [\"seen\", key] for one heard again,",
+  "[\"gone\", key] for one that said it left), the sources that finished looking whole (`finished`), and the list after",
+  "(`want`, in order). A TV found or seen again stays; a changed one is changed where it is; a new one goes last; one",
+  "not heard from leaves only when its source finished whole (a look cut short says nothing of who is gone); found",
+  "after the refresh began counts as seen.",
+  "`run`: the looks a refresh starts (`scans`: a source, how it started: ok, no_permission, wifi_off,",
+  "location_off (Android 10 to 12 search Wi-Fi Direct only with location on) or unsupported, and when it finished in",
+  "seconds and whether whole, or never) and what must come of it (`want`: the refresh ends at",
+  "`ends_at` seconds, at most `timeout` (10 s), as soon as every look that started is done; `finished` the sources that",
+  "finished whole by then; `hints` the problems the person is told, once each, in the order of the scans).",
+  "`wfd` is a source only where a sender can search for Wi-Fi Direct peers (Android, luchd, luch-win)."
+ ],
+ "timeout": 10,
+ "merge": [
+  {
+   "id": "seen-again-stays",
+   "listed": {"luch:living": "Living room", "ssdp:uuid-1": "Bedroom TV"},
+   "events": [["seen", "luch:living"], ["found", "ssdp:uuid-1", "Bedroom TV"]],
+   "finished": ["luch", "ssdp"],
+   "want": [["luch:living", "Living room"], ["ssdp:uuid-1", "Bedroom TV"]]
+  },
+  {
+   "id": "gone-leaves",
+   "listed": {"luch:living": "Living room", "mdns:kitchen": "Kitchen", "ssdp:uuid-1": "Bedroom TV"},
+   "events": [["seen", "luch:living"]],
+   "finished": ["luch", "mdns", "ssdp"],
+   "want": [["luch:living", "Living room"]]
+  },
+  {
+   "id": "new-goes-last",
+   "listed": {"luch:living": "Living room"},
+   "events": [["found", "mdns:cast-1", "Kitchen speaker"], ["seen", "luch:living"]],
+   "finished": ["luch", "mdns"],
+   "want": [["luch:living", "Living room"], ["mdns:cast-1", "Kitchen speaker"]]
+  },
+  {
+   "id": "changed-in-place",
+   "listed": {"luch:living": "Living room", "sweep:abc": "Projector"},
+   "events": [["found", "luch:living", "Living room TV"], ["seen", "sweep:abc"]],
+   "finished": ["luch", "sweep"],
+   "want": [["luch:living", "Living room TV"], ["sweep:abc", "Projector"]]
+  },
+  {
+   "id": "unfinished-source-keeps-its-own",
+   "about": "The sweep was cut short (the timeout, a refused network): what it listed and did not see again stays",
+   "listed": {"luch:living": "Living room", "sweep:abc": "Projector", "ssdp:uuid-1": "Bedroom TV"},
+   "events": [["seen", "luch:living"]],
+   "finished": ["luch", "ssdp"],
+   "want": [["luch:living", "Living room"], ["sweep:abc", "Projector"]]
+  },
+  {
+   "id": "gone-during-refresh",
+   "listed": {"mdns:cast-1": "Kitchen speaker", "mdns:cast-2": "Office"},
+   "events": [["seen", "mdns:cast-1"], ["gone", "mdns:cast-1"], ["seen", "mdns:cast-2"]],
+   "finished": ["mdns"],
+   "want": [["mdns:cast-2", "Office"]]
+  },
+  {
+   "id": "nothing-finished-nothing-leaves",
+   "listed": {"luch:living": "Living room", "ssdp:uuid-1": "Bedroom TV"},
+   "events": [],
+   "finished": [],
+   "want": [["luch:living", "Living room"], ["ssdp:uuid-1", "Bedroom TV"]]
+  }
+ ],
+ "run": [
+  {
+   "id": "all-finish-early",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": [2, true]},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "ok", "done": [8, true]}
+   ],
+   "want": {"ends_at": 8, "finished": ["luch", "sweep", "others", "wfd"], "hints": [], "wfd_searched": true}
+  },
+  {
+   "id": "timeout",
+   "about": "A sweep of a big network still asking at 10 s: the refresh ends, the sweep's own TVs stay",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": null},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "ok", "done": [8, true]}
+   ],
+   "want": {"ends_at": 10, "finished": ["luch", "others", "wfd"], "hints": [], "wfd_searched": true}
+  },
+  {
+   "id": "cut-short",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": [3, false]},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "ok", "done": [6, true]}
+   ],
+   "want": {"ends_at": 6, "finished": ["luch", "others", "wfd"], "hints": [], "wfd_searched": true}
+  },
+  {
+   "id": "no-permission",
+   "about": "Android 13+ without Nearby Wi-Fi devices (location before 13): the rest looks, the person is told",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": [2, true]},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "no_permission"}
+   ],
+   "want": {"ends_at": 5, "finished": ["luch", "sweep", "others"], "hints": ["no_permission"], "wfd_searched": false}
+  },
+  {
+   "id": "wifi-off",
+   "about": "Wi-Fi off (a phone on its own hotspot or Ethernet still looks on the LAN it has)",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": [1, true]},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "wifi_off"}
+   ],
+   "want": {"ends_at": 5, "finished": ["luch", "sweep", "others"], "hints": ["wifi_off"], "wfd_searched": false}
+  },
+  {
+   "id": "location-off",
+   "about": "Android 10 to 12 with location off: Wi-Fi Direct is not searched, the person is told why",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": [2, true]},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "location_off"}
+   ],
+   "want": {"ends_at": 5, "finished": ["luch", "sweep", "others"], "hints": ["location_off"], "wfd_searched": false}
+  },
+  {
+   "id": "no-wifi-direct",
+   "about": "A device without Wi-Fi Direct is told nothing: there is nothing it could do",
+   "scans": [
+    {"source": "luch", "start": "ok", "done": [4, true]},
+    {"source": "sweep", "start": "ok", "done": [2, true]},
+    {"source": "others", "start": "ok", "done": [5, true]},
+    {"source": "wfd", "start": "unsupported"}
+   ],
+   "want": {"ends_at": 5, "finished": ["luch", "sweep", "others"], "hints": [], "wfd_searched": false}
+  },
+  {
+   "id": "nothing-starts",
+   "scans": [
+    {"source": "wfd", "start": "wifi_off"}
+   ],
+   "want": {"ends_at": 0, "finished": [], "hints": ["wifi_off"], "wfd_searched": false}
+  }
+ ]
+}

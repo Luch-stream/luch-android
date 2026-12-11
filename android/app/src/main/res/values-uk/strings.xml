@@ -433,4 +433,11 @@
     <string name="no_picture_not_arriving">Звук від %1$s іде, а зображення до цього ТБ не доходить: його губить мережа. Спробуйте іншу Wi-Fi або поставте їх ближче.</string>
     <string name="no_picture_unknown">Звук від %1$s іде, зображення поки немає. Якщо воно не з\'явиться, зупиніть показ там і почніть знову.</string>
     <string name="cast_app_hidden">На «%1$s» показується один застосунок, а зараз його немає на екрані: ТБ отримує лише звук. Відкрийте цей застосунок знову або наступного разу виберіть увесь екран.</string>
+    <string name="refresh_miracast_found">Лише Miracast: %1$s</string>
+    <string name="refresh_miracast_why">З телефона Luch не показує на Miracast: Android залишає його своїй трансляції. Телевізор, що має ще AirPlay чи DLNA, є у списку вище.</string>
+    <string name="refresh_open_cast">Відкрити трансляцію</string>
+    <string name="refresh_wfd_permission">Дозвольте «Пристрої поблизу», щоб оновлення шукало й Miracast-телевізори.</string>
+    <string name="refresh_allow">Дозволити</string>
+    <string name="refresh_wfd_wifi_off">Wi-Fi вимкнено: Miracast-телевізори не шукалися.</string>
+    <string name="refresh_wfd_location_off">Геолокацію вимкнено: без неї Android не шукає Miracast-телевізори.</string>
 </resources>

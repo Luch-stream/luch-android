@@ -25,6 +25,7 @@ final class ReceiverBrowse {
     private final List<String> found = new ArrayList<>();
     private final String ownId;
     private boolean resolving, stopped;
+    private volatile boolean failed;
     private final NsdManager.DiscoveryListener listener = new NsdManager.DiscoveryListener() {
         @Override
         public void onDiscoveryStarted(String type) {
@@ -32,6 +33,7 @@ final class ReceiverBrowse {
 
         @Override
         public void onServiceFound(NsdServiceInfo s) {
+            Luch.seenReceiver(s.getServiceName());
             main.post(() -> {
                 toResolve.add(s);
                 resolveNext();
@@ -49,6 +51,7 @@ final class ReceiverBrowse {
 
         @Override
         public void onStartDiscoveryFailed(String type, int error) {
+            failed = true;
             Log.w(LuchService.TAG, "share: browse failed " + error);
         }
 
@@ -99,6 +102,58 @@ final class ReceiverBrowse {
             // not started
         }
         if (forget) for (String name : found) Luch.receiverGone(name);
+    }
+
+    /** How long a refresh's own look lasts: mDNS answers a new browse from its cache at once, the rest within it. */
+    static final long LOOK_MS = 4000;
+
+    /**
+     * A refresh's look for Luch's receivers (source "luch"): a browse of its own for {@link #LOOK_MS}, whoever else is
+     * browsing (the service, the home's), so every announcement is heard again. What it lists stays after it, kept
+     * by the look the screen holds (forgotten with it).
+     */
+    static Refresh.Scan scan(Context context) {
+        Context app = context.getApplicationContext();
+        return new Refresh.Scan() {
+            private ReceiverBrowse b;
+            private Runnable later;
+
+            @Override
+            public String source() {
+                return "luch";
+            }
+
+            @Override
+            public Refresh.Start start(Refresh.Done done) {
+                try {
+                    b = ReceiverBrowse.start(app);
+                } catch (RuntimeException e) {
+                    Log.w(LuchService.TAG, "refresh: cannot browse (" + e + ")");
+                    return Refresh.Start.UNSUPPORTED;
+                }
+                later = () -> {
+                    end();
+                    done.done(!b.failed);
+                };
+                b.main.postDelayed(later, LOOK_MS);
+                return Refresh.Start.OK;
+            }
+
+            @Override
+            public void cancel() {
+                if (b == null) return;
+                b.main.removeCallbacks(later);
+                if (Looper.myLooper() == Looper.getMainLooper()) end();   // before the page lets its look go
+                else b.main.post(this::end);
+            }
+
+            private void end() {
+                b.stop(false);
+                synchronized (ReceiverBrowse.class) {
+                    if (shared != null) for (String n : b.found) if (!shared.found.contains(n)) shared.found.add(n);
+                }
+            }
+        };
     }
 
     @SuppressWarnings("deprecation")   // resolveService: its replacement needs API 34

@@ -1,138 +1,121 @@
-# Luch — приёмник экрана с низкой задержкой для Android TV и проекторов
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Luch-stream/luch-linux/main/assets/luch.png" width="128" height="128" alt="Луч">
+</p>
 
-[English version](README.md)
+<h1 align="center">Луч для Android</h1>
 
-Luch («луч») превращает Android TV, приставку Google TV или проектор в экран, на который компьютер может
-транслировать изображение, как в AirPlay и Chromecast, но открыто и с минимальной задержкой. Здесь — **приёмник**
-(Android). Отправитель для Linux — [luch-linux](https://github.com/Toxblh/luch-linux).
+<p align="center">
+  <b>Что угодно на любой экран.</b><br>
+  Android TV, приставка с Google TV или проектор становятся экраном, на который можно показывать, а телефон становится отправителем.
+</p>
 
-- **Как AirPlay и Cast.** Приёмник всегда включён и объявляет себя в локальной сети (`_luch._tcp`), отправитель
-  находит его и начинает сеанс.
-- **Задержка как у Moonlight.** UDP-фрагменты без джиттер-буфера: кадр уходит в аппаратный декодер, как только
-  собран, и выводится, как только декодирован; потери восстанавливаются запросом IDR; декодер настраивается всеми
-  известными ключами низкой задержки, у дисплея запрашивается игровой режим. На проекторе с чипом MediaTek (MStar)
-  от захвата до декодирования около 13 мс на HEVC.
-- **Знает своё железо.** После установки измеряет каждый аппаратный декодер (H.264, HEVC, VP9, AV1) и сообщает
-  отправителю, какой быстрее, а также размеры, частоты кадров, 10 бит, HDR и форматы звука. Зеркалирование
-  принимает H.264, HEVC и AV1; AV1 выбирается везде, где он аппаратный на обеих сторонах и его декодер не заметно
-  медленнее (телефон на Android с аппаратным кодером AV1, например Pixel 10, шлёт свой экран в AV1).
-- **Работает рядом с VPN.** Всё идёт через интерфейс, на котором найден ТВ, а не через маршрут по умолчанию.
-- **Лёгкий.** Около 6 МБ памяти в покое; без сервисов Google, без аналитики, ничего кроме локальной сети.
+<p align="center"><a href="README.md">English</a> · <b>Русский</b></p>
 
-## Установка
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=flat-square&label=release" alt="Latest release"></a>
+  <a href="https://github.com/Luch-stream/luch-android/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-android/total?style=flat-square&label=downloads" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
+  <a href="https://github.com/Luch-stream/luch-android/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Luch-stream/luch-android/build.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+</p>
 
-Скачайте APK из [Releases](https://github.com/Luch-stream/luch-android/releases) (или соберите, см. ниже) и поставьте
-через adb:
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-FF9F43?style=flat-square&logo=android&logoColor=white" alt="Android (this repository)">
+  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B&logoColor=white" alt="Windows"></a>
+  <a href="https://github.com/Luch-stream/luch-mac"><img src="https://img.shields.io/badge/macOS-555?style=flat-square&logo=apple&logoColor=white" alt="macOS"></a>
+  <a href="https://github.com/Luch-stream/luch-linux"><img src="https://img.shields.io/badge/Linux-555?style=flat-square&logo=linux&logoColor=white" alt="Linux"></a>
+  <a href="https://github.com/Luch-stream/luch-deck"><img src="https://img.shields.io/badge/Steam%20Deck-555?style=flat-square&logo=steamdeck&logoColor=white" alt="Steam Deck"></a>
+  <a href="https://github.com/Luch-stream/luch-obs"><img src="https://img.shields.io/badge/OBS-555?style=flat-square&logo=obsstudio&logoColor=white" alt="OBS"></a>
+  <a href="https://github.com/Luch-stream/luch-linux/tree/main/browser-extension"><img src="https://img.shields.io/badge/Browser%20extension-555?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser extension"></a>
+  <a href="https://luch-stream.github.io/"><img src="https://img.shields.io/badge/Docs-555?style=flat-square&logo=readthedocs&logoColor=white" alt="Docs"></a>
+</p>
 
-```sh
-adb install luch-release.apk
-# запустить сейчас (дальше он запускается сам при каждой загрузке):
-adb shell am start-foreground-service -n ru.toxblh.luch/.LuchService
-# разрешить самому открывать показ, когда отправитель его начинает (если в настройках ТВ для этого нет страницы):
-adb shell appops set ru.toxblh.luch SYSTEM_ALERT_WINDOW allow
-```
+## Скачать
 
-Android 10+ даёт приложению в фоне открыть свой экран только с разрешением «Поверх других приложений». В настройках
-Луча на ТВ строка «Открывать показ самому» говорит, есть ли оно, и открывает страницу Android для него, если на ТВ она
-есть, или показывает команду adb выше для этой самой сборки: dev-сборка — пакет `ru.toxblh.luch.dev`, ей нужна своя.
-Без разрешения показ с компьютера — только тост «… показывает видео: откройте Луч»; если открыть Луч, показ откроется,
-а отправитель получает `screen_not_shown`.
+<p align="center">
+  <a href="https://github.com/Luch-stream/luch-android/releases/latest/download/luch-release.apk"><img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Скачать APK"></a>
+  <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=for-the-badge&label=%D0%9F%D0%BE%D1%81%D0%BB%D0%B5%D0%B4%D0%BD%D0%B8%D0%B9%20%D1%80%D0%B5%D0%BB%D0%B8%D0%B7&color=555" alt="Последний релиз"></a>
+</p>
 
-**Luch** в списке приложений ТВ показывает имя и адрес ТВ, подключённых и найденных в сети отправителей.
+<p align="center">
+  <a href="https://chromewebstore.google.com/detail/luch-%E2%80%94-send-videos-to-a-t/ekjbcgaelnobmdedabnbedpflgphhdfk"><img src="https://img.shields.io/badge/%D0%94%D0%BE%D0%B1%D0%B0%D0%B2%D0%B8%D1%82%D1%8C%20%D0%B2-Chrome-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Добавить в Chrome"></a>
+  <a href="https://addons.mozilla.org/firefox/addon/luch-send-videos-to-a-tv/"><img src="https://img.shields.io/badge/%D0%94%D0%BE%D0%B1%D0%B0%D0%B2%D0%B8%D1%82%D1%8C%20%D0%B2-Firefox-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white" alt="Добавить в Firefox"></a>
+</p>
 
-
-APK со страницы Releases обновляется сам: раз в день проверяет GitHub и предлагает новую версию на этом экране. Первое
-обновление Android попросит подтвердить (и разрешить Luch устанавливать приложения), следующие ставятся сами, пока
-ничего не играет. Сборки из F-Droid или магазина обновляет магазин. Подробности: [docs/updates.md](docs/updates.md).
-
-## Версии Android
-
-Android 5.0 и новее, один APK. На Android 8.0+ работает всё; на старых — с ограничениями, о которых приёмник сам
-сообщает отправителю (`limits` в welcome, [PROTOCOL.md](PROTOCOL.md), раздел 5), чтобы тот мог их показать:
-
-| Android | Что хуже |
-|---|---|
-| 11+ | ничего |
-| 8.0–10 | нет режима низкой задержки декодера и игрового режима экрана (Android 11); режим низкой задержки Wi-Fi — с 10 |
-| 7.x | то же |
-| 5.0–6.0 | **звук отстаёт от картинки** на системный аудиобуфер (около 50–150 мс; Android 7 позволяет урезать его до 20 мс). Отправитель может отключить звук, оставить отставание или попросить придержать картинку под звук (`sync`) |
-| 5.x | нет списка режимов экрана; декодеру не передаются ключи низкой задержки |
-
-## Вместе с luch-linux
-
-Поставьте [luch-linux](https://github.com/Toxblh/luch-linux) на компьютер:
+На ТВ всё ставится одной командой с компьютера, где есть adb:
 
 ```sh
-luchctl list                       # приёмники в сети
-luchctl mirror "<имя ТВ>"           # трансляция монитора (а также: window, virtual, fast)
-luchctl stop "<имя ТВ>"
+curl -LO https://github.com/Luch-stream/luch-android/releases/latest/download/luch-release.apk \
+  && adb install luch-release.apk \
+  && adb shell am start-foreground-service -n ru.toxblh.luch/.LuchService \
+  && adb shell appops set ru.toxblh.luch SYSTEM_ALERT_WINDOW allow
 ```
 
-На ТВ кнопка **OK** показывает и прячет статистику (задержка, битрейт, кадры, декодер), **«Назад»** завершает
-трансляцию.
+На телефоне просто откройте APK и установите. Там это же приложение умеет и отправлять.
 
-## С телефона на Android
+Луч сам запускается при каждом включении. Раз в день Луч проверяет, нет ли новой версии. Первое обновление нужно
+подтвердить, следующие ставятся сами, когда ничего не играет. Подробнее: [установка](docs/install.md),
+[обновления](docs/updates.md).
 
-Тот же APK на телефоне ещё и отправитель. Он открывается на трёх страницах с панелью внизу (на планшете — сбоку),
-тёмный или светлый, как система:
+## Что умеет
 
-- **Телевизоры**: телевизоры рядом, у каждого **Показать экран** (экран телефона, со звуком на Android 10+) и его фото,
-  способ связи с ним и что этот способ умеет; **Другие способы…** перечисляют все способы и для чего каждый. Что
-  телефон показывает сейчас, с кнопкой «Стоп».
-- **Галерея**: фото и видео телефона по дням и по альбомам. Касание показывает исходный файл на выбранном ТВ (4K-видео
-  играет как 4K, фото — в разрешении ТВ); свайп в полноэкранном просмотре листает ТВ, а пульт ТВ листает просмотр на
-  телефоне. У видео на телефоне пауза, ±10 с, перемотка, скорость, звуковая дорожка и субтитры; у фото — слайд-шоу и увеличение (двумя пальцами на телефоне, OK и стрелки на пульте; ТВ рисует видимую часть
-  чётко из оригинала, а HEIC уходит как есть на ТВ, который его читает).
-  Долгое касание выбирает несколько, чтобы показать их вместе. Сборки github и F-Droid читают медиатеку с разрешением
-  Android на фото и видео (на Android 14 можно разрешить только часть); сборка для Play, как и тот, кто не хочет
-  давать разрешение, выбирает файлы в системном окне выбора фото.
-- **Настройки**, и в них телефон как приёмник. **Выключить Luch** в их конце и в уведомлении приёмника останавливает
-  всё (показ, приёмник и его уведомление), пока Luch не откроют снова или, если включено *Принимать в фоне*, до
-  следующего запуска телефона.
-- **Показать на ТВ** в меню «Поделиться» любого приложения отправляет фото, видео или звук, PDF или ссылку на ТВ в
-  исходном качестве (ТВ забирает файл с телефона по локальной сети); уведомление листает фото и страницы и ставит
-  видео на паузу.
+**📤 Откуда показывать**
+- 📱 С телефона на Android: экран со звуком (Android 10 и новее), фото и видео из галереи или **«Показать на ТВ»** в меню «Поделиться» любого приложения.
+- 💻 С компьютера на [Linux](https://github.com/Luch-stream/luch-linux), [macOS](https://github.com/Luch-stream/luch-mac), [Windows](https://github.com/Luch-stream/luch-win) или со [Steam Deck](https://github.com/Luch-stream/luch-deck).
+- 🌐 Из Chrome или Firefox: видео со страницы.
 
-ТВ, с которым телефон ещё не связан, один раз показывает код, который надо ввести на телефоне.
+**📺 Где показывать**
+- 📽️ Android TV, Google TV и проекторы: Android 5.0 и новее, один APK на всё. [Чего нет на старых версиях](docs/android-versions.md).
+- 🔁 С телефона и на ТВ без Луча: Google Cast, DLNA и AirPlay.
+- 🤳 На другом телефоне: он тоже может принимать.
 
-## Отчёты о падениях
+**⚡ Быстро**
+- ⏱️ Около 13 мс от захвата до декодирования на проекторе на MediaTek, с HEVC.
+- 🎯 Без джиттер-буфера. Кадр выводится сразу, как только декодирован, а ТВ включает игровой режим, если он есть.
+- 🧪 После установки сам проверяет свои декодеры и сообщает отправителю, какой самый быстрый. AV1, если он аппаратный на обеих сторонах.
+- 🛡️ Работает, даже когда на компьютере включён VPN.
 
-Если приёмник упал или сессия оборвалась из-за ошибки (нет декодера, нет звука), он сохраняет на ТВ короткий отчёт:
-что сломалось, стек вызовов, версию Android, модель ТВ и параметры сессии. Без логов, адресов и имён. Отчёты он
-отдаёт только отправителю, который их запросит: тот покажет их вам и предложит оформить issue. Сам приёмник никуда
-ничего не отправляет. Подробности: [PROTOCOL.md](PROTOCOL.md), раздел 6.
+**🗂️ Любые файлы**
+- 🎬 Видео в 4K так и играет в 4K, из исходного файла. Субтитры, звуковые дорожки, скорость.
+- 🖼️ Фото в разрешении ТВ, HEIC тоже. Слайд-шоу и увеличение без потери чёткости.
+- 📄 PDF, музыка и ссылки.
 
-## Сборка
+**🎮 Управление**
+- 🕹️ Пульт ТВ: **OK** показывает статистику, **«Назад»** завершает показ, стрелки листают фото.
+- 👆 С ТВ можно управлять телефоном, экран которого на нём показан: касания, прокрутка и ввод текста.
+- 🔔 Пауза и перелистывание из уведомления на телефоне.
 
-JDK 17 и Android SDK (platform 36, build-tools 36, с NDK и CMake для нативного кода звука (Opus); точные версии в `.forgejo/workflows/build.yml`):
+**🔒 Приватно**
+- 🔑 На новом телефоне или компьютере нужно один раз ввести код с экрана ТВ.
+- 🏠 Экран и файлы идут только по вашей локальной сети. Без сервисов Google и без аналитики. В простое занимает около 6 МБ памяти.
+- 🩹 В отчётах о сбоях нет журнала, адресов и имён, и они выключаются одним переключателем. [Подробнее](docs/crash-reports.md).
 
-```sh
-cd android
-./gradlew assembleFdroidRelease                    # без подписи, как собирает F-Droid (без самообновления)
-./gradlew assembleGithubRelease -PluchDebugSign    # с debug-ключом, для adb install
-```
+## Скриншоты
 
-Сборок три: `github` (APK со страницы Releases, обновляет себя сам), `fdroid` и `play` (их обновляет магазин; кода
-и разрешения для самообновления в них нет).
+<p align="center">
+  <img src="https://altlinux.space/Luch/luch-site/raw/branch/main/static/img/luch-projector-poster.webp" width="720" alt="Ноутбук и проектор показывают одно и то же видео, в углу статистика Луча">
+</p>
 
-`-PluchReportDsn=https://<ключ>@<хост>/<проект>` (DSN проекта в GlitchTip) добавляет в «Сообщить о проблеме» кнопку
-«Отправить разработчикам»: человек говорит или пишет, что пошло не так, и отправляет одним нажатием, без учётной
-записи; журнал, устройство и версии прикладываются сами. Где на устройстве нет распознавания речи, по нажатию
-записывается до минуты голоса: запись уходит внутри отчёта только разработчикам (в файл, которым делятся, не попадает)
-и удаляется с устройства после отправки. Без DSN (по умолчанию и в сборке F-Droid) такой кнопки и записи нет, и Luch
-ничего никуда не отправляет.
+## Документация
 
-Сборка с DSN ещё и сама отправляет свои падения и сбои (плеер не принял ссылку, показ оборвался, пропал звук, падение
-— при следующем запуске): что сломалось, стек, модель и чип ТВ, версии Android и Luch. Без журнала, адресов, ссылок и
-имён; один сбой — одна задача в GlitchTip, повтор не чаще раза в час и не больше 30 в день. Выключается на экране
-состояния: «Отправлять отчёты о сбоях сами».
+Документация пока на английском.
 
-Клипы для замера декодеров в `android/app/src/main/assets/bench` делает `tools/gen_bench.sh` (тестовая таблица
-ffmpeg); `tools/testsend.py <ip ТВ>` шлёт тестовую картинку на приёмник без luch-linux.
+- 🌐 [luch-stream.github.io](https://luch-stream.github.io/): как установить Луч, как им пользоваться и как встроить его в своё приложение
+- 📦 [Установка на ТВ](docs/install.md) и [обновления](docs/updates.md)
+- 🧭 [Как пользоваться](docs/usage.md): вместе с luch-linux и с телефона на Android
+- 🤖 [Версии Android](docs/android-versions.md) и [Android с 5.0 по 7.x](docs/older-android.md)
+- ⚙️ [Как это устроено](docs/how-it-works.md)
+- 🔊 [Звук](docs/audio.md)
+- 🩹 [Отчёты о сбоях](docs/crash-reports.md)
+- 🛠️ [Сборка](docs/build.md)
+- 📡 [Протокол](PROTOCOL.md): поиск в сети, управляющий канал на JSON, формат медиа по UDP, возможности железа и замер декодеров и [схемы](protocol/README.md) к нему
+- 🏪 [Google Play и служба специальных возможностей](docs/play-accessibility.md)
+- 🇬🇧 [English version](README.md)
 
-## Протокол
+## Участие и благодарности
 
-[PROTOCOL.md](PROTOCOL.md): поиск в сети, управляющий JSON-канал, формат медиа по UDP, возможности железа и замер.
+Ошибки и идеи: [issues](https://github.com/Luch-stream/luch-android/issues). Спасибо всем, кто помогал:
+
+<a href="https://github.com/Luch-stream/luch-android/graphs/contributors"><img src="https://contrib.rocks/image?repo=Luch-stream/luch-android" alt="Участники"></a>
 
 ## Лицензия
 

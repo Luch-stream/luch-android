@@ -347,6 +347,41 @@ final class LanSweep {
         t.start();
     }
 
+    /**
+     * A refresh's sweep (source "sweep"), at once and beside the one {@link #hold} repeats: whole when every address
+     * was asked (what it listed and did not hear then leaves, Recheck), not when cut short (20 s) or a network refused.
+     */
+    static Refresh.Scan scan(Context context) {
+        Context app = context.getApplicationContext();
+        java.util.concurrent.atomic.AtomicBoolean on = new java.util.concurrent.atomic.AtomicBoolean(true);
+        return new Refresh.Scan() {
+            private Thread t;
+
+            @Override
+            public String source() {
+                return "sweep";
+            }
+
+            @Override
+            public Refresh.Start start(Refresh.Done done) {
+                t = new Thread(() -> {
+                    lastStart = System.currentTimeMillis();
+                    Set<String> found = sweep(app, on);
+                    if (on.get()) done.done(found != null);
+                }, "luch-sweep-refresh");
+                t.setDaemon(true);
+                t.start();
+                return Refresh.Start.OK;
+            }
+
+            @Override
+            public void cancel() {
+                on.set(false);   // a probe still in flight lists nothing now
+                if (t != null) t.interrupt();   // its pool stops asking (sweep's awaitTermination)
+            }
+        };
+    }
+
     /** Lets go of {@link #hold}; the last stops the sweep, {@code forget}: what it found leaves the list. */
     static synchronized void release(boolean forget) {
         if (holders == 0 || --holders > 0) return;

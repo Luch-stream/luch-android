@@ -93,6 +93,16 @@ public class ScanActivity extends ComponentActivity {
         cp.setMargins(0, Ui.dp(this, 40), Ui.dp(this, 16), 0);
         root.addView(close, cp);
         setContentView(root);
+        // the camera's picture from edge to edge (Ui.bars), under the bars and the cutout; the hint and the close key
+        // clear of them
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Rect s = Ui.safe(in, false);
+            hint.setPadding(Ui.dp(this, 32) + s.left, Ui.dp(this, 12), Ui.dp(this, 32) + s.right, Ui.dp(this, 56) + s.bottom);
+            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) close.getLayoutParams();
+            p.setMargins(0, Ui.dp(this, 16) + s.top, Ui.dp(this, 16) + s.right, 0);
+            close.setLayoutParams(p);
+            return in;
+        });
 
         ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
         future.addListener(() -> {

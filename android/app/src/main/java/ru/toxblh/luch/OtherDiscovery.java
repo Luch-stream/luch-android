@@ -44,6 +44,12 @@ final class OtherDiscovery {
     private boolean resolving;
     private volatile boolean stopped;
     private DatagramSocket ssdp;
+    /** A refresh asked for: the SSDP loop searches again at once and describes every renderer anew. */
+    private volatile boolean searchAgain;
+    /** A browse could not start, or SSDP's socket failed: a refresh's look is not whole. */
+    private volatile boolean browseFailed, ssdpFailed;
+    /** How long a refresh's look lasts: two M-SEARCHes 1.5 s apart and the answers (MX 2), mDNS's at once. */
+    static final long LOOK_MS = 5000;
 
     private OtherDiscovery(Context context) {
         this.context = context.getApplicationContext();
@@ -97,9 +103,82 @@ final class OtherDiscovery {
                 Log.w(LuchService.TAG, "other TVs: cannot browse " + type + ": " + e);
             }
         }
-        Thread t = new Thread(this::searchLoop, "luch-ssdp");
-        t.setDaemon(true);
-        t.start();
+        startSearch();
+    }
+
+    /** The SSDP loop: once at the start, again by a refresh if it ended (its socket failed: no network then). */
+    private Thread ssdpThread;
+
+    private synchronized void startSearch() {
+        if (stopped || (ssdpThread != null && ssdpThread.isAlive())) return;
+        ssdpFailed = false;
+        ssdpThread = new Thread(this::searchLoop, "luch-ssdp");
+        ssdpThread.setDaemon(true);
+        ssdpThread.start();
+    }
+
+    /**
+     * A refresh's look for TVs without Luch (source "others": OtherTvs' "mdns" and "ssdp"): browses of its own for
+     * {@link #LOOK_MS} beside the screen's (each service found again counts as heard), and SSDP searched again at
+     * once. Only while a screen holds the look (the TVs page does).
+     */
+    static Refresh.Scan scan() {
+        return new Refresh.Scan() {
+            private OtherDiscovery d;
+            private final List<NsdManager.DiscoveryListener> extra = new ArrayList<>();
+            private Runnable later;
+
+            @Override
+            public String source() {
+                return "others";
+            }
+
+            @Override
+            public Refresh.Start start(Refresh.Done done) {
+                synchronized (OtherDiscovery.class) {
+                    d = shared;
+                }
+                if (d == null) return Refresh.Start.UNSUPPORTED;
+                d.browseFailed = false;
+                for (String type : new String[]{TYPE_CAST, TYPE_AIRPLAY}) {
+                    NsdManager.DiscoveryListener l = d.listener(type);
+                    try {
+                        d.nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l);
+                        extra.add(l);
+                    } catch (RuntimeException e) {
+                        d.browseFailed = true;
+                    }
+                }
+                d.ssdpFailed = false;
+                d.searchAgain = true;
+                d.startSearch();
+                later = () -> {
+                    end();
+                    done.done(!d.stopped && !d.browseFailed && !d.ssdpFailed);
+                };
+                d.main.postDelayed(later, LOOK_MS);
+                return Refresh.Start.OK;
+            }
+
+            @Override
+            public void cancel() {
+                if (d == null) return;
+                d.main.removeCallbacks(later);
+                if (Looper.myLooper() == Looper.getMainLooper()) end();
+                else d.main.post(this::end);
+            }
+
+            private void end() {
+                for (NsdManager.DiscoveryListener l : extra) {
+                    try {
+                        d.nsd.stopServiceDiscovery(l);
+                    } catch (RuntimeException ignored) {
+                        // not started
+                    }
+                }
+                extra.clear();
+            }
+        };
     }
 
     private void stop() {
@@ -128,6 +207,7 @@ final class OtherDiscovery {
 
             @Override
             public void onServiceFound(NsdServiceInfo s) {
+                OtherTvs.seen(key(type, s.getServiceName()));
                 main.post(() -> {
                     toResolve.add(s);
                     resolveNext();
@@ -145,6 +225,7 @@ final class OtherDiscovery {
 
             @Override
             public void onStartDiscoveryFailed(String t, int error) {
+                browseFailed = true;
                 Log.w(LuchService.TAG, "other TVs: browse " + t + " failed " + error);
             }
 
@@ -227,6 +308,12 @@ final class OtherDiscovery {
             Map<String, Long> heard = new HashMap<>();
             while (!stopped) {
                 long now = System.currentTimeMillis();
+                if (searchAgain) {
+                    searchAgain = false;
+                    next = now;
+                    sent = 0;
+                    described.clear();   // a renderer renamed since is described anew
+                }
                 if (now >= next && sent >= 2) {
                     for (java.util.Iterator<Map.Entry<String, Long>> i = heard.entrySet().iterator(); i.hasNext(); ) {
                         Map.Entry<String, Long> e = i.next();
@@ -238,7 +325,12 @@ final class OtherDiscovery {
                     }
                 }
                 if (now >= next) {
-                    s.send(new DatagramPacket(ask, ask.length, group, Dlna.SSDP_PORT));
+                    try {
+                        s.send(new DatagramPacket(ask, ask.length, group, Dlna.SSDP_PORT));
+                    } catch (IOException unreachable) {
+                        // Wi-Fi off or changing: this search is not whole, the loop goes on for the next
+                        ssdpFailed = true;
+                    }
                     // twice at first: one packet of UDP multicast is often lost on Wi-Fi
                     next = now + (++sent < 2 ? 1500 : SEARCH_EVERY_MS);
                 }
@@ -253,13 +345,15 @@ final class OtherDiscovery {
                 String usn = h == null ? null : h.get("usn");
                 if (location == null || usn == null) continue;
                 heard.put(usn, now);
-                if (!described.add(usn)) continue;
                 String key = "ssdp:" + usn.split("::")[0];
+                OtherTvs.seen(key);
+                if (!described.add(usn)) continue;
                 Thread d = new Thread(() -> describe(key, location, described, usn), "luch-ssdp-describe");
                 d.setDaemon(true);
                 d.start();
             }
         } catch (IOException e) {
+            ssdpFailed = true;
             if (!stopped) Log.w(LuchService.TAG, "other TVs: SSDP: " + e);
         }
     }

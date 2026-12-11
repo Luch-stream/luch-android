@@ -40,6 +40,11 @@ final class DirectGroup {
     /** The group owner's address, where connections over the group arrive; read from the connections' threads. */
     private static volatile InetAddress owner;
     private static volatile Direct.Lifetime life;
+
+    /** Whether this TV's group is up (a Wi-Fi Direct search then is left alone: WfdScout). */
+    static boolean up() {
+        return owner != null;
+    }
     private static final List<Done> waiting = new ArrayList<>();
     private static long formingSince;
 

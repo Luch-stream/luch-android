@@ -159,6 +159,30 @@ final class GalleryPane implements CastService.Watcher {
 
     // ---- the host's calls ----
 
+    /** What the bars and the camera's cutout take of each edge where the host put the pane (edge to edge, Ui.bars). */
+    private final android.graphics.Rect safe = new android.graphics.Rect();
+
+    /**
+     * The pane laid out around {@code safe}: its bar of names below the status bar and clear of the cutout, the grid
+     * scrolling under the navigation bar to its last row above it. Called by the host as the insets change.
+     */
+    void fit(android.graphics.Rect safe) {
+        this.safe.set(safe);
+        column.setPadding(safe.left, safe.top, safe.right, 0);
+        fitBottom();
+    }
+
+    /** The bottom edge's part: below the show's bar when it is there, else below the grid's last row. */
+    private void fitBottom() {
+        boolean bar = nowBar.getVisibility() == View.VISIBLE;
+        int end = dp(8) + (bar ? 0 : safe.bottom);
+        if (grid.getPaddingBottom() != end) grid.setPadding(0, 0, 0, end);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) nowBar.getLayoutParams();
+        if (lp.bottomMargin == dp(12) + safe.bottom) return;
+        lp.bottomMargin = dp(12) + safe.bottom;
+        nowBar.setLayoutParams(lp);
+    }
+
     void restore(Bundle state) {
         if (state == null) return;
         album = state.getString("gallery_album", "");
@@ -772,6 +796,7 @@ final class GalleryPane implements CastService.Watcher {
             adapter.notifyDataSetChanged();
         }
         nowBar.setVisibility(n == null ? View.GONE : View.VISIBLE);
+        fitBottom();
         if (n != null) {
             nowTitle.setText(a.getString(R.string.cast_notification, n.tv));
             nowSub.setText(subtitle(n));

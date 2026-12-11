@@ -24,6 +24,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -352,7 +353,13 @@ public final class ReportActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(col);
-        return scroll;
+        // from edge to edge (Ui.bars): the form scrolls under the bars, clear of them, the cutout and the keyboard
+        if (tv) return scroll;
+        Ui.padSafe(scroll, Ui.ALL_EDGES, true);
+        FrameLayout page = new FrameLayout(this);
+        page.addView(scroll);
+        Ui.protect(page, 1, Ui.BG, true);
+        return page;
     }
 
     private LinearLayout.LayoutParams buttonParams(boolean second) {
