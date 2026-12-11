@@ -667,28 +667,84 @@ public class CastService extends Service {
         if (o.outWidth <= 0 || o.outHeight <= 0) throw new IOException("cannot decode");
         was[0] = o.outWidth;
         was[1] = o.outHeight;
+        int turn;
+        try (InputStream in = cr.openInputStream(uri)) {
+            turn = in == null ? 0 : PhotoFit.exifTurn(new java.io.BufferedInputStream(in));
+        }
         int[] to = PhotoFit.size(o.outWidth, o.outHeight);
+        try {
+            return inStrips(cr, uri, o.outWidth, o.outHeight, to, turn);
+        } catch (IOException | RuntimeException e) {
+            // a decoder that takes no regions of this one (an old one and a progressive JPEG): sampled whole
+            Log.i(TAG, "photo made to fit whole: " + e.getClass().getSimpleName());
+        }
         android.graphics.BitmapFactory.Options d = new android.graphics.BitmapFactory.Options();
         d.inSampleSize = PhotoFit.sample(o.outWidth, o.outHeight, to[0], to[1]);
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            d.inPreferredColorSpace = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB);
-        }
+        // never more than an eighth of the heap for the picture as decoded: a smaller JPEG, not an OutOfMemoryError
+        long budget = Runtime.getRuntime().maxMemory() / 8;
+        while ((long) (o.outWidth / d.inSampleSize) * (o.outHeight / d.inSampleSize) * 4 > budget) d.inSampleSize *= 2;
         android.graphics.Bitmap b;
         try (InputStream in = cr.openInputStream(uri)) {
             b = android.graphics.BitmapFactory.decodeStream(in, null, d);
         }
         if (b == null) return null;
-        int turn;
-        try (InputStream in = cr.openInputStream(uri)) {
-            turn = in == null ? 0 : PhotoFit.exifTurn(new java.io.BufferedInputStream(in));
-        }
+        float scale = Math.min(1f, Math.min((float) to[0] / b.getWidth(), (float) to[1] / b.getHeight()));
         android.graphics.Matrix m = new android.graphics.Matrix();
-        m.postScale((float) to[0] / b.getWidth(), (float) to[1] / b.getHeight());
+        if (scale < 1f) m.postScale(scale, scale);
         if (turn != 0) m.postRotate(turn);
         if (m.isIdentity()) return b;
         android.graphics.Bitmap r = android.graphics.Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
         if (r != b) b.recycle();
         return r;
+    }
+
+    /** Rows of the original decoded at a time: a strip of a 50 MP photo is a few MB, never the whole of it. */
+    static final int STRIP = 256;
+
+    /**
+     * The picture made {@code to} its size and turned upright, read a strip at a time (BitmapRegionDecoder) and drawn
+     * scaled and turned into the one bitmap kept: the memory is the result's and a strip's, never the original's.
+     */
+    private static android.graphics.Bitmap inStrips(android.content.ContentResolver cr, Uri uri, int w, int h, int[] to,
+                                                    int turn) throws IOException {
+        android.graphics.BitmapRegionDecoder rd;
+        try (InputStream in = cr.openInputStream(uri)) {
+            if (in == null) throw new IOException("cannot open");
+            rd = android.graphics.BitmapRegionDecoder.newInstance(in, false);
+        }
+        if (rd == null) throw new IOException("no region decoder");
+        boolean sideways = turn == 90 || turn == 270;
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(sideways ? to[1] : to[0],
+                sideways ? to[0] : to[1], android.graphics.Bitmap.Config.ARGB_8888);
+        try {
+            android.graphics.Canvas cv = new android.graphics.Canvas(out);
+            if (turn == 90) cv.translate(to[1], 0);
+            else if (turn == 180) cv.translate(to[0], to[1]);
+            else if (turn == 270) cv.translate(0, to[0]);
+            if (turn != 0) cv.rotate(turn);
+            android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+            android.graphics.BitmapFactory.Options d = new android.graphics.BitmapFactory.Options();
+            d.inSampleSize = PhotoFit.sample(w, h, to[0], to[1]);
+            float sx = (float) to[0] / w, sy = (float) to[1] / h;
+            for (int y = 0; y < h; y += STRIP) {
+                int y2 = Math.min(h, y + STRIP);
+                android.graphics.Bitmap strip = rd.decodeRegion(new android.graphics.Rect(0, y, w, y2), d);
+                if (strip == null) throw new IOException("a strip not decoded");
+                // edges on whole pixels of the result: no seam of half-covered rows between strips
+                cv.drawBitmap(strip, null, new android.graphics.Rect(0, Math.round(y * sy), to[0], Math.round(y2 * sy)),
+                        paint);
+                strip.recycle();
+            }
+            return out;
+        } catch (OutOfMemoryError e) {
+            out.recycle();
+            throw new IOException("too big");
+        } catch (IOException | RuntimeException e) {
+            out.recycle();
+            throw e;
+        } finally {
+            rd.recycle();
+        }
     }
 
     /** A picture or a PDF behind a link, relayed: the receiver fetches those from the sender only (PROTOCOL.md 4a). */
