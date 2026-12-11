@@ -556,6 +556,14 @@ final class Convert {
      * another codec than the one that failed where one fits. {@code failed} null: {@link #plan}.
      */
     static Plan plan(JSONObject welcome, Probe probe, int track, Encoders enc, String failed) {
+        return plan(welcome, probe, track, enc, failed, true);
+    }
+
+    /**
+     * {@link #plan}; {@code burning} false: nothing burnt in (a phone that cannot re-encode the picture to burn a
+     * track in still sends the film, without it).
+     */
+    static Plan plan(JSONObject welcome, Probe probe, int track, Encoders enc, String failed, boolean burning) {
         List<String> why = new ArrayList<>();
         boolean containerOk = containerPlays(welcome, probe.container);
         if (!containerOk) why.add("container " + probe.container);
@@ -590,7 +598,7 @@ final class Convert {
         for (int k = 0; k < probe.s.size(); k++) if (beside(probe, shows, k)) pics.add(k);
         // Else the subtitle track shown first, when it is of pictures and the file marks it forced, is burnt into the
         // picture: re-encoded even where it could have been copied. One marked default alone is left out.
-        int burn = shownSub(probe);
+        int burn = burning ? shownSub(probe) : -1;
         if (burn >= 0 && !(probe.v != null && probe.s.get(burn).forced && IMAGE_SUBS.contains(probe.s.get(burn).codec)
                 && !beside(probe, shows, burn))) {
             burn = -1;

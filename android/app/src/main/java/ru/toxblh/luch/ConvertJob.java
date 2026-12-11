@@ -519,6 +519,15 @@ final class ConvertJob implements Closeable {
         this.alts = alts;
     }
 
+    /**
+     * No subtitles offered nor sent beside (a TV given the media playlist alone: AirPlay, DLNA): their read stops.
+     */
+    void noSubtitles() {
+        Subtitles st = subtitles;
+        subtitles = null;
+        if (st != null) st.stop();
+    }
+
     /** The subtitle tracks the plan offers or sends beside, read from now on (the whole, not a part). */
     private void readSubtitles() {
         if (subtitles == null && (!plan.subs.isEmpty() || !plan.pics.isEmpty())) {
@@ -544,13 +553,29 @@ final class ConvertJob implements Closeable {
     static ConvertJob prepare(Context c, Probed probed, org.json.JSONObject welcome, String failed, double start)
             throws IOException {
         Tools left = tools();
+        boolean burning = true;
         while (true) {
-            Convert.Plan plan = Convert.plan(welcome, probed.probe, 0, left.encoders(), failed);
+            Convert.Plan plan = Convert.plan(welcome, probed.probe, 0, left.encoders(), failed, burning);
             if (plan.way == Convert.Way.DIRECT) return null;
+            if (plan.burn >= 0 && plan.video != null && plan.video.bits > 8 && !left.tenBit.isEmpty()) {
+                // Media3 draws a bitmap over an HDR picture only as Ultra HDR (one with a gain map): a picture with
+                // subtitles burnt in goes in 8 bits, tone-mapped
+                Log.i(TAG, "subtitles burnt in: the picture in 8 bits");
+                for (String ten : new ArrayList<>(left.tenBit)) left = left.without(ten, true);
+                continue;
+            }
             Log.i(TAG, "converting (" + plan.way.wire() + ": " + plan.why + ")" + (plan.video == null ? ""
                     : " to " + plan.video.codec + " " + plan.video.w + "x" + plan.video.h + "@" + plan.video.fps
                     + (plan.video.bits > 8 ? " in 10 bits" : "") + (plan.video.toneMap ? ", tone-mapped" : "")));
-            canDecode(probed, plan);
+            try {
+                canDecode(probed, plan);
+            } catch (Unconvertible e) {
+                if (plan.burn < 0) throw e;
+                Log.w(TAG, "subtitles not burnt in: " + e.getMessage());
+                burning = false;
+                left = tools();
+                continue;
+            }
             ConvertJob job = start(c, probed, plan, welcome, left);
             try {
                 try {
@@ -568,6 +593,11 @@ final class ConvertJob implements Closeable {
                 } else if (codec != null && left.hw.contains(codec)) {
                     Log.w(TAG, codec + " did not work (" + e.getMessage() + "): the next encoder");
                     left = left.without(codec, false);
+                } else if (plan.burn >= 0) {
+                    // the picture could not be re-encoded to burn the subtitles in: the film without them
+                    Log.w(TAG, "subtitles not burnt in: " + e.getMessage());
+                    burning = false;
+                    left = tools();
                 } else {
                     throw e;
                 }
@@ -2302,6 +2332,7 @@ final class ConvertJob implements Closeable {
 
         /** Track {@code k}'s file, waiting up to {@code ms} for the read; NotYet when it is not read yet. */
         byte[] file(int k, long ms) throws IOException {
+            if (stopped) throw new IOException("the conversion has ended");
             boolean again;
             synchronized (lock) {
                 again = made == null && !reading;
@@ -2329,7 +2360,15 @@ final class ConvertJob implements Closeable {
         private Map<Integer, byte[]> read() throws IOException {
             Map<Integer, byte[]> out = new HashMap<>();
             if (!plan.subs.isEmpty()) texts(out);
-            if (!plan.pics.isEmpty()) pictures(out);
+            if (!plan.pics.isEmpty()) {
+                try {
+                    pictures(out);
+                } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                    // the picture tracks are no files; the text ones stay
+                    if (stopped) throw e instanceof IOException ? (IOException) e : new IOException(e);
+                    Log.w(TAG, "picture subtitles not read: " + e);
+                }
+            }
             return out;
         }
 
@@ -2406,8 +2445,7 @@ final class ConvertJob implements Closeable {
                     }
                     ex.selectTrack(i);
                     byIndex.put(i, k);
-                    files.put(k, new Mks(t.codec, csd(f, 0), t.lang, t.title, Convert.shownSub(probed.probe) == k,
-                            t.forced));
+                    files.put(k, new Mks(t.codec, csd(f, 0), t.lang, t.title, t.isDefault, t.forced));
                 }
                 ByteBuffer b = ByteBuffer.allocate(1 << 16);
                 while (!stopped && !files.isEmpty()) {
@@ -2428,7 +2466,14 @@ final class ConvertJob implements Closeable {
                 }
                 if (stopped) throw new IOException("the conversion has ended");
                 for (Map.Entry<Integer, Mks> e : files.entrySet()) {
-                    if (e.getValue().size() > 0) out.put(e.getKey(), e.getValue().bytes(Math.round(probed.probe.dur * 1e6)));
+                    if (e.getValue().size() == 0) continue;
+                    try {
+                        out.put(e.getKey(), e.getValue().bytes(Math.round(probed.probe.dur * 1e6)));
+                    } catch (RuntimeException | OutOfMemoryError x) {
+                        // one that could not be written is no file (404)
+                        Log.w(TAG, "subtitle track " + e.getKey() + " not written: " + x);
+                    }
+                    e.setValue(new Mks(probed.probe.s.get(e.getKey()).codec, null, "", "", false, false));
                 }
             } finally {
                 ex.release();
@@ -2437,23 +2482,26 @@ final class ConvertJob implements Closeable {
     }
 
     /**
-     * The picture subtitle track burnt into a re-encoded picture: its display sets read as the pieces need them (a
-     * demuxer of its own, going on from piece to piece, starting again a little before a piece far from the last),
-     * kept as Media3's encoded cues (their bitmaps compressed) by time.
+     * The picture subtitle track burnt into a re-encoded picture: its display sets read on a thread of their own (a
+     * demuxer going on through the film, begun where the first piece is asked for, starting again a little before a
+     * piece far from it), kept as Media3's encoded cues (their bitmaps compressed) by time. A piece waits a while for
+     * what shows in it, then is made with what is known.
      */
     static final class Burn {
+        /** How long a piece waits for its display sets. */
+        private static final long WAIT_MS = 20_000;
         private final Context context;
         private final Probed probed;
         private final int index;
-        /** Its format: PGS's colours want widening (below). */
+        /** Its format: PGS's colours want widening (BurnOverlay). */
         final String codec;
         /** What shows from each time on (an empty list clears), and until when where its packet says. */
         private final TreeMap<Long, byte[]> shown = new TreeMap<>();
         private final Map<Long, Long> until = new HashMap<>();
-        private MediaExtractorCompat ex;
-        /** What is read: from {@code lo} to {@code hi} us; nothing yet below 0. */
-        private long lo = -1, hi = -1;
-        private boolean ended;
+        /** What is read: from {@code lo} to {@code hi} us; the read's end; where it is asked to start again. */
+        private long lo = -1, hi = -1, jump = -1;
+        private boolean ended, closed;
+        private Thread reader;
 
         Burn(Context c, Probed probed, int k) {
             this.context = c;
@@ -2462,67 +2510,127 @@ final class ConvertJob implements Closeable {
             this.codec = probed.probe.s.get(k).codec;
         }
 
-        /** Reads what shows from {@code from} to {@code end} s, if not read yet. */
-        synchronized void cover(double from, double end) throws IOException {
+        /** Waits (a while) until what shows from {@code from} to {@code end} s is read. */
+        void cover(double from, double end) throws IOException {
             long fromUs = (long) (from * 1e6), endUs = end >= Double.MAX_VALUE / 2 ? Long.MAX_VALUE : (long) (end * 1e6);
-            if (lo >= 0 && fromUs >= lo && (endUs <= hi || ended)) return;
-            if (ex == null || lo < 0 || fromUs < lo || fromUs > hi + 30_000_000L) {
-                // a piece away from what was read: read from a little before it, what came before forgotten
-                if (ex != null) ex.release();
-                ex = open(context, probed.uri);
-                ex.selectTrack(index);
-                long at = Math.max(0, fromUs - 10_000_000L);
-                if (at > 0) ex.seekTo(at, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC);
-                shown.clear();
-                until.clear();
-                lo = at;
-                hi = at;
-                ended = false;
-            }
-            ByteBuffer b = ByteBuffer.allocate(1 << 16);
-            while (true) {
-                long t = ex.getSampleTime();
-                if (t < 0) {
-                    ended = true;
-                    hi = Long.MAX_VALUE;
-                    break;
+            long untilMs = SystemClock.elapsedRealtime() + WAIT_MS;
+            synchronized (this) {
+                if (reader == null || lo < 0 || fromUs < lo || fromUs > hi + 30_000_000L) {
+                    // a piece away from what is read: read from a little before it, what came before forgotten
+                    jump = Math.max(0, fromUs - 10_000_000L);
+                    lo = -1;
+                    if (reader == null) {
+                        reader = new Thread(this::read, "luch-conv-burn");
+                        reader.setDaemon(true);
+                        reader.start();
+                    }
+                    notifyAll();
                 }
-                int size = (int) Math.max(ex.getSampleSize(), 0);
-                if (b.capacity() < size) b = ByteBuffer.allocate(size);
-                b.clear();
-                int n = ex.readSampleData(b, 0);
-                if (n > 0) {
-                    byte[] d = new byte[n];
-                    b.position(0);
-                    b.get(d);
-                    shown.put(t, d);
+                // what is long past is not shown again this run
+                while (!shown.isEmpty() && shown.firstKey() < fromUs - 60_000_000L && shown.higherKey(shown.firstKey()) != null
+                        && shown.higherKey(shown.firstKey()) <= fromUs) {
+                    until.remove(shown.pollFirstEntry().getKey());
+                }
+                while (!closed && !(lo >= 0 && lo <= fromUs && (hi > endUs || ended))) {
+                    long left = untilMs - SystemClock.elapsedRealtime();
+                    if (left <= 0) {
+                        Log.w(TAG, "subtitles to burn in not read in time at " + from + " s: the piece without some");
+                        return;
+                    }
                     try {
-                        CuesWithTiming c = new CueDecoder().decode(t, d, 0, n);
-                        if (c.durationUs != C.TIME_UNSET && c.durationUs > 0) until.put(t, t + c.durationUs);
-                    } catch (RuntimeException ignored) {
-                        // read when drawn: nothing then
+                        wait(left);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted");
                     }
                 }
-                hi = Math.max(hi, t);
-                ex.advance();
-                // a packet past the piece: what shows at its end is known
-                if (t > endUs) break;
+            }
+        }
+
+        private void read() {
+            MediaExtractorCompat ex = null;
+            ByteBuffer b = ByteBuffer.allocate(1 << 16);
+            try {
+                while (true) {
+                    long to;
+                    synchronized (this) {
+                        while (!closed && jump < 0 && ended) wait();
+                        if (closed) return;
+                        to = jump;
+                        jump = -1;
+                    }
+                    if (to >= 0) {
+                        if (ex != null) ex.release();
+                        ex = open(context, probed.uri);
+                        ex.selectTrack(index);
+                        if (to > 0) ex.seekTo(to, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC);
+                        synchronized (this) {
+                            shown.clear();
+                            until.clear();
+                            lo = to;
+                            hi = to;
+                            ended = false;
+                        }
+                    }
+                    long t = ex.getSampleTime();
+                    if (t < 0) {
+                        synchronized (this) {
+                            ended = true;
+                            notifyAll();
+                        }
+                        continue;
+                    }
+                    int size = (int) Math.max(ex.getSampleSize(), 0);
+                    if (b.capacity() < size) b = ByteBuffer.allocate(size);
+                    b.clear();
+                    int n = ex.readSampleData(b, 0);
+                    Long end = null;
+                    byte[] d = null;
+                    if (n > 0) {
+                        d = new byte[n];
+                        b.position(0);
+                        b.get(d);
+                        try {
+                            CuesWithTiming c = new CueDecoder().decode(t, d, 0, n);
+                            if (c.durationUs != C.TIME_UNSET && c.durationUs > 0) end = t + c.durationUs;
+                        } catch (RuntimeException ignored) {
+                            // read when drawn: nothing then
+                        }
+                    }
+                    ex.advance();
+                    synchronized (this) {
+                        if (jump >= 0) continue;
+                        if (d != null) {
+                            shown.put(t, d);
+                            if (end != null) until.put(t, end);
+                        }
+                        hi = Math.max(hi, t);
+                        notifyAll();
+                    }
+                }
+            } catch (IOException | RuntimeException | InterruptedException e) {
+                Log.w(TAG, "subtitles to burn in not read: " + e);
+                synchronized (this) {
+                    ended = true;
+                    notifyAll();
+                }
+            } finally {
+                if (ex != null) ex.release();
             }
         }
 
         /** The packet whose cues show at {@code us} (its time, null when none) and their bytes. */
         synchronized Map.Entry<Long, byte[]> at(long us) {
             Map.Entry<Long, byte[]> e = shown.floorEntry(us);
-            if (e == null || e.getKey() < lo) return null;
+            if (e == null || lo < 0 || e.getKey() < lo) return null;
             Long end = until.get(e.getKey());
             if (end != null && us >= end) return null;
             return e;
         }
 
         synchronized void close() {
-            if (ex != null) ex.release();
-            ex = null;
-            lo = -1;
+            closed = true;
+            notifyAll();
         }
     }
 
@@ -2556,6 +2664,15 @@ final class ConvertJob implements Closeable {
             this.film = film;
             this.w = Math.max(2, w);
             this.h = Math.max(2, h);
+        }
+
+        @Override
+        public void release() throws androidx.media3.common.VideoFrameProcessingException {
+            super.release();
+            if (blank != null) blank.recycle();
+            if (drawn != null) drawn.recycle();
+            blank = null;
+            drawn = null;
         }
 
         @Override

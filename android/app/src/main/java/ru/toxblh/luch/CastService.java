@@ -1281,6 +1281,7 @@ public class CastService extends Service {
             if (cast && probed.probe.v != null && probed.probe.a.size() > 1) job.idle();   // it plays the master's parts
             // a Luch receiver's playlist: with the film's text subtitles as renditions where it has any (PROTOCOL.md 4b)
             String entry = cast ? "master.m3u8" : isOther ? "index.m3u8" : job.entry();
+            if (isOther && !cast) job.noSubtitles();   // nothing fetches them
             JSONObject src = Convert.src(base + entry, probed.probe, job.plan);
             JSONObject out = new JSONObject(msg.toString());
             // its picture subtitle tracks beside it, for a receiver that shows them (sub_types)

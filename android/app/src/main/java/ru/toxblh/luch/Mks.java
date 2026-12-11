@@ -140,48 +140,62 @@ final class Mks {
         entry.add(string(0x86, codec));
         if (codecPrivate != null && codecPrivate.length > 0) entry.add(element(0x63A2, codecPrivate));
         byte[] tracks = element(TRACKS, element(TRACK_ENTRY, entry.toArray(new byte[0][])));
-        // the clusters, each starting at its first packet's time
-        List<byte[]> clusters = new ArrayList<>();
+        // the clusters, each starting at its first packet's time: their lengths reckoned, their bytes written once
+        List<int[]> spans = new ArrayList<>();
         List<Long> clusterMs = new ArrayList<>();
+        List<Long> clusterLen = new ArrayList<>();
         int i = 0;
         while (i < packets.size()) {
             long start = times.get(i)[0] / 1000;
-            List<byte[]> body = new ArrayList<>();
-            body.add(uint(0xE7, start));
+            int from = i;
+            long body = uint(0xE7, start).length;
             while (i < packets.size() && times.get(i)[0] / 1000 - start <= CLUSTER_MS) {
-                long rel = times.get(i)[0] / 1000 - start;
-                byte[] p = packets.get(i);
-                byte[] block = new byte[4 + p.length];
-                block[0] = (byte) 0x81;   // track 1
-                block[1] = (byte) (rel >> 8);
-                block[2] = (byte) rel;
-                block[3] = (byte) 0x80;   // a key frame
-                System.arraycopy(p, 0, block, 4, p.length);
-                body.add(element(SIMPLE_BLOCK, block));
+                long n = 4 + packets.get(i).length;
+                body += 1 + size(n).length + n;
                 i++;
             }
-            clusters.add(element(CLUSTER, body.toArray(new byte[0][])));
+            spans.add(new int[]{from, i});
             clusterMs.add(start);
+            clusterLen.add(body);
         }
         // Cues of fixed-length numbers: its length is known before the clusters' places are
         int cuesLen = cues(clusterMs, new long[clusterMs.size()]).length;
-        long[] at = new long[clusters.size()];
+        long[] at = new long[spans.size()];
         long pos = info.length + tracks.length + cuesLen;
-        for (int k = 0; k < clusters.size(); k++) {
+        for (int k = 0; k < spans.size(); k++) {
             at[k] = pos;
-            pos += clusters.get(k).length;
+            pos += id(CLUSTER).length + size(clusterLen.get(k)).length + clusterLen.get(k);
         }
         byte[] cues = cues(clusterMs, at);
-        List<byte[]> seg = new ArrayList<>();
-        seg.add(info);
-        seg.add(tracks);
-        seg.add(cues);
-        seg.addAll(clusters);
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        o.write(head, 0, head.length);
-        byte[] s = element(SEGMENT, seg.toArray(new byte[0][]));
-        o.write(s, 0, s.length);
+        long total = head.length + id(SEGMENT).length + size(pos).length + pos;
+        if (total > Integer.MAX_VALUE - 64) throw new IllegalStateException("too big: " + total + " bytes");
+        ByteArrayOutputStream o = new ByteArrayOutputStream((int) total);
+        write(o, head);
+        write(o, id(SEGMENT));
+        write(o, size(pos));
+        write(o, info);
+        write(o, tracks);
+        write(o, cues);
+        for (int k = 0; k < spans.size(); k++) {
+            write(o, id(CLUSTER));
+            write(o, size(clusterLen.get(k)));
+            long start = clusterMs.get(k);
+            write(o, uint(0xE7, start));
+            for (int j = spans.get(k)[0]; j < spans.get(k)[1]; j++) {
+                byte[] p = packets.get(j);
+                long rel = times.get(j)[0] / 1000 - start;
+                write(o, id(SIMPLE_BLOCK));
+                write(o, size(4 + p.length));
+                // track 1, the time from the cluster's, a key frame
+                write(o, new byte[]{(byte) 0x81, (byte) (rel >> 8), (byte) rel, (byte) 0x80});
+                write(o, p);
+            }
+        }
         return o.toByteArray();
+    }
+
+    private static void write(ByteArrayOutputStream o, byte[] b) {
+        o.write(b, 0, b.length);
     }
 
     /** One cue point a cluster (none at all: one at the start, so the element is there). */
