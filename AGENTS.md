@@ -134,8 +134,8 @@ sides together.
     session as to a receiver: `TvLink` is the connection, `Link` for Luch, `OtherLink` for the others, which takes
     Luch's `media`, `photo`, `media_cmd`, `photo_index` and `stop` and answers with `media_state`, `volume` and
     `stop` as a receiver would. Its ways: `CastV2` (CASTV2 over TLS, the Default Media Receiver; no Play Services),
-    `Dlna` (SOAP AVTransport, polled), `AirPlayPlay` (AirPlay 1's `/play`, no pairing or FairPlay: videos and sound
-    only; `BPlist` writes its body). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
+    `Dlna` (SOAP AVTransport, polled; a Play answered 701 while the TV takes the link is asked again for 5 s), `AirPlayPlay` (AirPlay 1's `/play`, no pairing or FairPlay: videos and sound
+    only; `BPlist` writes its body). Photos to DLNA are all JPEGs made here (`PhotoFit`, JVM test; `CastService.jpeg` with `fit`, `PhotoFitDeviceTest`): within 3840x2160 either way round, upright, sRGB, no Ultra HDR gain map, baseline, made before the SetAVTransportURI so the first request has a length, named `JPEG_LRG` alike in the DIDL-Lite and in `contentFeatures.dlna.org`, which a picture always says, with `transferMode.dlna.org: Interactive` (an LG webOS renderer showed black for a Pixel's original and asked for neither). `ShareServer.fetched` counts what the TV took of a link; `OtherLink.Diag` logs each picture's way, state and fetch, and 10 s after its Play keeps an error report (`photo_not_fetched`, `photo_cut_short`, `photo_not_shown`, `photo_error`; the TV's way and model, no names or links). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
     RECEIVER_STATUS, DLNA's GetVolume and GetMute). The phone mirrors nothing to them. All plain Java with JVM tests
     against fake TVs (`FakeTvs`: a TLS Chromecast with the test key `fake-cast.p12`, a renderer, an AirPlay TV);
     luch-parity runs its scenarios through them too (`drivers/android`).

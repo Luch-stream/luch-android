@@ -394,6 +394,15 @@ final class FakeTvs {
         volatile long transitioningMs;
         /** Play refused (a fault) after the link was set: the renderer has it and does not play it. */
         volatile boolean failPlay;
+        /** Play answered 701 for this long after a SetAVTransportURI, as a TV still taking the link (LG). */
+        volatile long play701Ms;
+        private volatile long setAt;
+        /** The DIDL-Lite of the last SetAVTransportURI. */
+        volatile String lastMeta = "";
+        /** Whether it fetches the link it is given (false: a TV that cannot reach the phone, or never asks). */
+        volatile boolean fetches = true;
+        /** The state a picture stays in after Play (null: PLAYING), as an LG that shows black stays TRANSITIONING. */
+        volatile String photoState;
 
         Renderer() throws IOException {
             super(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()));
@@ -435,8 +444,10 @@ final class FakeTvs {
                         String meta = TvXml.text(body, "CurrentURIMetaData");
                         Matcher m = Pattern.compile("<upnp:class>([^<]*)<").matcher(meta == null ? "" : meta);
                         lastClass = m.find() ? m.group(1) : "";
+                        lastMeta = meta == null ? "" : meta;
                         state = "STOPPED";
-                        fetch(uri);
+                        setAt = System.currentTimeMillis();
+                        if (fetches) fetch(uri);
                         break;
                     case "Play": {
                         if (failPlay) {
@@ -446,7 +457,18 @@ final class FakeTvs {
                                     + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
                             continue;
                         }
+                        if (System.currentTimeMillis() - setAt < play701Ms) {
+                            log.add("Play refused 701");
+                            answer(out, 500, "text/xml", ("<?xml version=\"1.0\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\">"
+                                    + "<s:Body><s:Fault><detail><UPnPError><errorCode>701</errorCode><errorDescription>Transition not available"
+                                    + "</errorDescription></UPnPError></detail></s:Fault></s:Body></s:Envelope>").getBytes(StandardCharsets.UTF_8));
+                            continue;
+                        }
                         state = "TRANSITIONING";
+                        if (photoState != null && "object.item.imageItem.photo".equals(lastClass)) {
+                            state = photoState;
+                            break;
+                        }
                         if (slowPlayMs > 0) Thread.sleep(slowPlayMs);
                         long t = transitioningMs;
                         if (t <= 0) {

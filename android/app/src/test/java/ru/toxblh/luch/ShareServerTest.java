@@ -264,4 +264,56 @@ public class ShareServerTest {
         assertEquals("", ShareServer.mimeOf("https://example.com/watch"));
         assertEquals("", ShareServer.mimeOf(null));
     }
+    /**
+     * A picture for a DLNA TV says what it is whether or not the TV asked (LG's renderers ask nothing and show black
+     * for an answer they cannot place): its contentFeatures (the profile of a JPEG made to fit), Interactive.
+     */
+    @Test
+    public void aPictureAlwaysSaysItsDlnaFeatures() throws Exception {
+        byte[] d = data();
+        try (ShareServer server = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String fitted = server.share(source(d, true), "image/jpeg", "a.jpg", "127.0.0.1",
+                    PhotoFit.features("JPEG_LRG"));
+            String plain = server.share(source(d, true), "image/png", "b.png", "127.0.0.1");
+            String video = server.share(source(d, true), "video/mp4", "c.mp4", "127.0.0.1");
+            Answer f = get(server.port(), "HEAD", path(fitted), null);
+            assertTrue(f.head, f.head.contains("contentFeatures.dlna.org: " + PhotoFit.features("JPEG_LRG") + "\r\n"));
+            assertTrue(f.head, f.head.contains("transferMode.dlna.org: Interactive\r\n"));
+            assertTrue(f.head, f.head.contains("Content-Length: " + d.length + "\r\n"));
+            Answer p = get(server.port(), "GET", path(plain), null);
+            assertTrue(p.head, p.head.contains("contentFeatures.dlna.org: " + ShareServer.DLNA_PHOTO + "\r\n"));
+            assertTrue(p.head, p.head.contains("transferMode.dlna.org: Interactive\r\n"));
+            Answer v = get(server.port(), "GET", path(video), null);
+            assertFalse(v.head, v.head.contains("transferMode.dlna.org"));   // a video only when asked, as before
+        }
+    }
+
+    /** What the TV fetched of a link, so a black picture can be told apart: never fetched, cut short, or all of it. */
+    @Test
+    public void whatTheTvFetchedIsCounted() throws Exception {
+        byte[] d = data();
+        try (ShareServer server = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String url = server.share(source(d, true), "image/jpeg", "a.jpg", "127.0.0.1", PhotoFit.features("JPEG_LRG"));
+            ShareServer.Fetched none = server.fetched(url);
+            assertEquals(0, none.requests);
+            assertFalse(none.whole());
+            get(server.port(), "HEAD", path(url), null);
+            get(server.port(), "GET", path(url), null);
+            ShareServer.Fetched all = until(server, url);
+            assertEquals(2, all.requests);
+            assertEquals(d.length, all.bytes);
+            assertTrue(all.whole());
+            assertNull(server.fetched("http://127.0.0.1:1/nothing/0/x"));
+        }
+    }
+
+    private static ShareServer.Fetched until(ShareServer server, String url) throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            ShareServer.Fetched f = server.fetched(url);
+            if (f.whole()) return f;
+            Thread.sleep(20);
+        }
+        return server.fetched(url);
+    }
+
 }

@@ -82,6 +82,8 @@ final class OtherLink implements TvLink {
          * DLNA without byte seeks.
          */
         boolean playlist;
+        /** A photo the phone made to fit (PhotoFit): a baseline JPEG within 3840x2160, named JPEG_LRG to DLNA. */
+        boolean fitted;
 
         Item(String url, String mime, String title, boolean photo, boolean paused) {
             this.url = url;
@@ -106,6 +108,38 @@ final class OtherLink implements TvLink {
         /** The speed (1 when the TV does not say), and its tracks and the ones on in Luch's form; null: none told. */
         double rate = 1;
         JSONObject tracks, sel;
+        /** The TV's own word for its state (DLNA's CurrentTransportState), for the log; null where it says none. */
+        String raw;
+    }
+
+    /**
+     * What a show of pictures is watched with (CastService gives one): what the TV fetched of a link, a line for the
+     * log, a problem for the reports (GlitchTip). Neither line nor problem names a file, a link or an address.
+     */
+    interface Diag {
+        /** What the TV fetched of {@code url}; null when the link is not this phone's. */
+        ShareServer.Fetched fetched(String url);
+
+        void say(String line);
+
+        /** {@code what}: photo_not_fetched, photo_cut_short, photo_not_shown, photo_error. */
+        void problem(String what, String detail);
+    }
+
+    private volatile Diag diag;
+    /** How long after a picture's Play it must have been fetched and shown. */
+    private volatile long photoCheckMs = 10_000;
+    /** The picture up now, for the check: its link, number, when it was put up; its last state said. */
+    private volatile String photoUrl;
+    private volatile int photoNo, photoCount;
+    private volatile long photoAt;
+    private volatile boolean photoChecked;
+    private String photoRaw;
+
+    /** Watches pictures with {@code d}, checking each {@code checkMs} after its Play. */
+    void diag(Diag d, long checkMs) {
+        diag = d;
+        photoCheckMs = checkMs;
     }
 
     /** How often a show's state is asked of a TV that is polled. */
@@ -413,11 +447,27 @@ final class OtherLink implements TvLink {
         JSONArray items = photos;
         if (items == null || i < 0 || i >= items.length()) return;
         JSONObject it = items.getJSONObject(i);
+        Item item = new Item(it.optString("url"), it.optString("mime"), it.optString("name"), true, false);
+        item.fitted = it.optBoolean("fitted");
         shows++;
+        long t0 = now();
         try {
-            player.show(new Item(it.optString("url"), it.optString("mime"), it.optString("name"), true, false));
+            player.show(item);
+        } catch (IOException e) {
+            say("photo " + (i + 1) + "/" + items.length() + " on " + tv.way + ": refused, " + e.getMessage());
+            throw e;
         } finally {
             shows++;
+        }
+        say("photo " + (i + 1) + "/" + items.length() + " on " + tv.way + " (" + tv.model + "): "
+                + (item.fitted ? "a JPEG made to fit" : ImageTypes.normal(item.mime)) + ", taken in " + (now() - t0) + " ms");
+        synchronized (this) {
+            photoUrl = item.url;
+            photoNo = i + 1;
+            photoCount = items.length();
+            photoAt = now();
+            photoChecked = false;
+            photoRaw = null;
         }
         photoIndex = i;
         inbox.add(new JSONObject().put("t", "photo_index").put("index", i));
@@ -466,6 +516,56 @@ final class OtherLink implements TvLink {
 
     // ---- what the TV does ----
 
+    private void say(String line) {
+        Diag d = diag;
+        if (d != null) d.say(line);
+    }
+
+    /**
+     * A picture's state as the TV says it, logged when it changes; {@link #photoCheckMs} after its Play, whether the TV
+     * fetched it all and left TRANSITIONING (a black screen otherwise, which the person sees and nothing else would
+     * say): one line, and a problem for the reports when it did not.
+     */
+    private void checkPhoto(String raw) {
+        Diag d = diag;
+        if (d == null) return;
+        String url;
+        int no, count;
+        synchronized (this) {
+            url = photoUrl;
+            if (url == null) return;
+            no = photoNo;
+            count = photoCount;
+            if (raw != null && !raw.equals(photoRaw)) {
+                photoRaw = raw;
+                d.say("photo " + no + "/" + count + " on " + tv.way + ": the TV says " + raw);
+            }
+            if (photoChecked || now() - photoAt < photoCheckMs) return;
+            photoChecked = true;
+        }
+        ShareServer.Fetched f = d.fetched(url);
+        String where = "photo " + no + "/" + count + " on " + tv.way + " (" + tv.model + ")";
+        String state = raw == null ? "no state" : "state " + raw;
+        long s = photoCheckMs / 1000;
+        if (f == null) {
+            d.say(where + ": " + state + " after " + s + " s");
+        } else if (f.requests == 0) {
+            d.say(where + ": not fetched in " + s + " s, " + state);
+            d.problem("photo_not_fetched", "the TV took the picture's link and did not fetch it in " + s + " s; "
+                    + state + "; " + tv.way + " " + tv.model);
+        } else if (!f.whole()) {
+            d.say(where + ": fetched " + f.bytes + " of " + f.length + " bytes in " + f.requests + " request(s), " + state);
+            d.problem("photo_cut_short", "the TV fetched " + f.bytes + " of " + f.length + " bytes (HTTP " + f.status
+                    + "); " + state + "; " + tv.way + " " + tv.model);
+        } else if ("TRANSITIONING".equals(raw) || "NO_MEDIA_PRESENT".equals(raw)) {
+            d.say(where + ": fetched " + f.bytes + " bytes, still " + raw + " after " + s + " s");
+            d.problem("photo_not_shown", "the TV fetched the picture (" + f.bytes + " bytes) and stayed " + raw
+                    + " for " + s + " s; " + tv.way + " " + tv.model);
+        } else {
+            d.say(where + ": fetched " + f.bytes + " bytes in " + f.requests + " request(s), " + state);
+        }
+    }
+
     private synchronized void watch() {
         if (watcher != null) return;
         watcher = new Thread(this::watchLoop, "luch-other-tv");
@@ -500,6 +600,7 @@ final class OtherLink implements TvLink {
                     heardVolume(v);
                     inbox.add(v);
                 }
+                if (!media && (before & 1) == 0 && shows == before) checkPhoto(s.raw);   // logged, checked once
                 if (s.state == null) continue;
                 if ((before & 1) == 1 || shows != before) continue;   // it overlapped a show: about what was before
                 switch (s.state) {
@@ -510,6 +611,10 @@ final class OtherLink implements TvLink {
                         end("receiver");
                         return;
                     case "error":
+                        if (!media) {
+                            Diag d = diag;
+                            if (d != null) d.problem("photo_error", "the TV said ERROR for the picture; " + tv.way + " " + tv.model);
+                        }
                         inbox.add(new JSONObject().put("t", "error").put("code", "failed")
                                 .put("for", media ? "media" : "photo").put("detail", s.detail == null ? "" : s.detail));
                         end("error");

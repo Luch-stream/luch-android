@@ -49,11 +49,40 @@ final class ShareServer implements Closeable {
         final Source source;
         final String mime;
         final Tree tree;
+        /** Its DLNA features when not the type's own (a JPEG made to fit names its profile); null: by the type. */
+        final String features;
+        /** What the receiver fetched of it: requests, bytes sent, the length when known. */
+        final java.util.concurrent.atomic.AtomicInteger requests = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicLong bytes = new java.util.concurrent.atomic.AtomicLong();
+        volatile long length = -1;
+        volatile int status;
 
-        Entry(Source source, String mime, Tree tree) {
+        Entry(Source source, String mime, Tree tree, String features) {
             this.source = source;
             this.mime = mime;
             this.tree = tree;
+            this.features = features;
+        }
+    }
+
+    /**
+     * What the receiver fetched of one link so far (a DLNA TV's black picture is told apart by it: never fetched, cut
+     * short, all of it): HEAD and GET requests, the bytes sent, the last status, the file's length (-1: unknown).
+     */
+    static final class Fetched {
+        final int requests, status;
+        final long bytes, length;
+
+        Fetched(int requests, long bytes, long length, int status) {
+            this.requests = requests;
+            this.bytes = bytes;
+            this.length = length;
+            this.status = status;
+        }
+
+        /** All of it went (a file of unknown length: something went). */
+        boolean whole() {
+            return requests > 0 && (length >= 0 ? bytes >= length : bytes > 0);
         }
     }
 
@@ -89,12 +118,26 @@ final class ShareServer implements Closeable {
 
     /** Offers {@code s}; the link the receiver fetches it at, on this phone's {@code host}. */
     String share(Source s, String mime, String name, String host) {
-        return base(new Entry(s, mime, null), host) + pathName(name);
+        return share(s, mime, name, host, null);
+    }
+
+    /** As {@link #share(Source, String, String, String)}, saying {@code features} as its DLNA contentFeatures. */
+    String share(Source s, String mime, String name, String host, String features) {
+        return base(new Entry(s, mime, null, features), host) + pathName(name);
+    }
+
+    /** What the receiver fetched of {@code url} (one this server gave); null for any other link. */
+    Fetched fetched(String url) {
+        if (url == null) return null;
+        int slash = url.indexOf('/', url.indexOf("://") + 3);
+        Entry e = slash < 0 ? null : find(url.substring(slash));
+        if (e == null || e.tree != null) return null;
+        return new Fetched(e.requests.get(), e.bytes.get(), e.length, e.status);
     }
 
     /** Offers the files of {@code t}; the link of their folder (ending in /), on this phone's {@code host}. */
     String share(Tree t, String host) {
-        return base(new Entry(null, null, t), host);
+        return base(new Entry(null, null, t, null), host);
     }
 
     private synchronized String base(Entry e, String host) {
@@ -189,17 +232,21 @@ final class ShareServer implements Closeable {
             boolean head = parts.length > 0 && parts[0].equals("HEAD");
             Entry e = parts.length > 1 && (head || parts[0].equals("GET")) ? find(parts[1]) : null;
             if (e != null && e.tree != null) e = made(e.tree, parts[1]);
+
             if (e == null) {
                 out.write(status(404, "Not Found").append("Content-Length: 0\r\n\r\n").toString()
                         .getBytes(StandardCharsets.US_ASCII));
                 return;
             }
             long size = e.source.length();
+            e.requests.incrementAndGet();
+            if (size >= 0) e.length = size;
             long start = 0, end = size - 1;
             StringBuilder h = status(200, "OK");
             if (range != null && size >= 0) {
                 long[] r = parseRange(range, size);
                 if (r == null) {
+                    e.status = 416;
                     out.write(status(416, "Range Not Satisfiable").append("Content-Range: bytes */").append(size)
                             .append("\r\nContent-Length: 0\r\n\r\n").toString().getBytes(StandardCharsets.US_ASCII));
                     return;
@@ -211,20 +258,25 @@ final class ShareServer implements Closeable {
             }
             h.append("Content-Type: ").append(e.mime).append("\r\n");
             if (size >= 0) h.append("Accept-Ranges: bytes\r\nContent-Length: ").append(end - start + 1).append("\r\n");
-            // DLNA TVs that ask (as luchd answers them): many will not play, or not seek, a link that does not say
-            if (dlnaFeatures) {
-                h.append("contentFeatures.dlna.org: ").append(e.mime.startsWith("image/") ? DLNA_PHOTO
+            // DLNA TVs that ask (as luchd answers them): many will not play, or not seek, a link that does not say. A
+            // picture says it whether asked or not: LG's renderers ask nothing and show black for what they cannot place.
+            boolean picture = e.mime.startsWith("image/");
+            if (dlnaFeatures || picture) {
+                h.append("contentFeatures.dlna.org: ").append(e.features != null ? e.features : picture ? DLNA_PHOTO
                                 : e.mime.toLowerCase(Locale.ROOT).contains("mpegurl") ? Dlna.DLNA_PLAYLIST : DLNA_STREAM)
                         .append("\r\n");
             }
             if (transferMode != null && transferMode.matches("[A-Za-z]{1,32}")) {
                 h.append("transferMode.dlna.org: ").append(transferMode).append("\r\n");
+            } else if (picture) {
+                h.append("transferMode.dlna.org: Interactive\r\n");
             }
             if (origin) {
                 h.append("Access-Control-Allow-Origin: *\r\n")
                         .append("Access-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n");
             }
             out.write(h.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
+            e.status = range != null && size >= 0 ? 206 : 200;
             if (head) return;
             long left = size >= 0 ? end - start + 1 : Long.MAX_VALUE;
             try (InputStream src = e.source.open(start)) {
@@ -234,6 +286,7 @@ final class ShareServer implements Closeable {
                     if (n < 0) break;
                     out.write(buf, 0, n);
                     left -= n;
+                    e.bytes.addAndGet(n);
                 }
             }
             out.flush();
@@ -266,7 +319,7 @@ final class ShareServer implements Closeable {
                 return in;
             }
         };
-        return new Entry(s, tree.type(p[3]), null);
+        return new Entry(s, tree.type(p[3]), null, null);
     }
 
     /** The entry at {@code /<token>/<n>[/name]}, null for anything else. */

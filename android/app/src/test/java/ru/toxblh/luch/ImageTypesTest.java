@@ -64,4 +64,30 @@ public class ImageTypesTest {
         assertSame(same, same.forReceiver(heifTv, PHONE_READS_HEIF));
         assertSame("an older receiver: originals", same, same.forReceiver(new JSONObject(), PHONE_READS_HEIF));
     }
+    /**
+     * A DLNA TV (an LG among them) gets every photo it can be given as a JPEG made here to fit 3840x2160, upright and
+     * baseline: a phone's 50 MP or Ultra HDR original showed black there. The message marks it fitted (the DIDL's
+     * JPEG profile); a Luch receiver and Cast keep the originals.
+     */
+    @Test
+    public void aDlnaTvGetsEveryPhotoMadeToFit() throws Exception {
+        JSONObject dlna = new JSONObject().put("way", "dlna").put("image_types", new JSONArray(Arrays.asList("image/jpeg", "image/png")));
+        SharePlan p = photos().forReceiver(dlna, PHONE_READS_HEIF);
+        assertTrue(p.things.get(0).converted && p.things.get(0).fitted);
+        assertTrue("a JPEG too", p.things.get(1).converted && p.things.get(1).fitted);
+        assertEquals("image/jpeg", p.things.get(1).mime);
+        assertEquals("IMG_2.jpg", p.things.get(1).name);
+        assertFalse("one this phone cannot read goes as it is", p.things.get(2).converted);
+        JSONObject m = p.message(Arrays.asList("u0", "u1", "u2"));
+        assertTrue(m.getJSONArray("items").getJSONObject(1).getBoolean("fitted"));
+        assertFalse(m.getJSONArray("items").getJSONObject(2).has("fitted"));
+
+        SharePlan cast = photos().forReceiver(new JSONObject().put("way", "cast")
+                .put("image_types", new JSONArray(ImageTypes.ALWAYS)), PHONE_READS_HEIF);
+        assertFalse(cast.things.get(1).converted);
+        assertFalse(cast.things.get(0).fitted);
+        SharePlan luch = photos().forReceiver(new JSONObject().put("image_types", PLAIN_TV), PHONE_READS_HEIF);
+        assertFalse(luch.things.get(0).fitted);
+        assertFalse(luch.message(Arrays.asList("u0", "u1", "u2")).getJSONArray("items").getJSONObject(0).has("fitted"));
+    }
 }
