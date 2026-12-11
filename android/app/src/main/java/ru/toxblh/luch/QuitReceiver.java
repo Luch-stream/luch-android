@@ -58,6 +58,7 @@ public class QuitReceiver extends BroadcastReceiver {
         steps.changed();
     }
 
+    /** On the main thread: it finishes Luch's screens. */
     static void quit(Context context) {
         Log.i(LuchService.TAG, "quit");
         Context app = context.getApplicationContext();
@@ -98,7 +99,8 @@ public class QuitReceiver extends BroadcastReceiver {
                         }
                     }
                 }
-                // A share screen lives in the task of the app it was shared from, which getAppTasks does not list.
+                // Every screen, also a share screen in the task of the app it was shared from, which getAppTasks does
+                // not list (finish() again on one already removed with its task does nothing).
                 for (Activity a : OPEN) {
                     if (!a.isFinishing()) a.finish();
                 }
@@ -111,13 +113,17 @@ public class QuitReceiver extends BroadcastReceiver {
         });
     }
 
-    /** Luch's screens open now, whatever task they are in (LuchApp registers {@link #TRACK}). */
+    /**
+     * Luch's screens open now, whatever task they are in (LuchApp registers {@link #TRACK}). A screen opened ends a
+     * quit (none is opened during one): opening Luch, sharing to a TV, with the receiver switched on or off.
+     */
     private static final Set<Activity> OPEN = new CopyOnWriteArraySet<>();
 
     static final Application.ActivityLifecycleCallbacks TRACK = new Application.ActivityLifecycleCallbacks() {
         @Override
         public void onActivityCreated(Activity a, Bundle state) {
             OPEN.add(a);
+            if (Luch.quit(a)) Luch.setQuit(a, false);
         }
 
         @Override

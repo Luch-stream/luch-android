@@ -16,6 +16,8 @@ public class BootReceiver extends BroadcastReceiver {
         // Taken after every update: a mark left behind would bring the screen back after some later one.
         boolean reopen = Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) && Updater.takeReopen(context);
         if (!comesBack(action, Luch.quit(context))) return;
+        // A boot ends a quit, also with the receiver switched off or its start refused in the background.
+        if (Intent.ACTION_BOOT_COMPLETED.equals(action)) Luch.setQuit(context, false);
         if (Luch.enabled(context)) LuchService.start(context);
         // After an update the person started on the status screen, bring that screen back rather than leaving them
         // on the launcher. Android 10+ lets an app open a screen from the background only with "display over other
