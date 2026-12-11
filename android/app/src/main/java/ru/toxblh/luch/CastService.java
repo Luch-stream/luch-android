@@ -1358,7 +1358,8 @@ public class CastService extends Service {
             // JPEGs made to fit: the one shown first now, before the TV has its link (its first request gets a length
             // at once: a renderer that waits on a conversion, or gets no Content-Length, may show black), unless a
             // lock the gallery's thread takes is held here; the others nearest first, on FITTING
-            toFit.sort((a, b) -> Integer.compare((Integer) a[0], (Integer) b[0]));
+            // Collections.sort: List.sort is from Android 7 (NoSuchMethodError on 5.0 and 6.0)
+            java.util.Collections.sort(toFit, (a, b) -> Integer.compare((Integer) a[0], (Integer) b[0]));
             for (Object[] f : toFit) {
                 ShareServer.Source src = (ShareServer.Source) f[1];
                 if ((Integer) f[0] == 0 && !Thread.holdsLock(this)) {
