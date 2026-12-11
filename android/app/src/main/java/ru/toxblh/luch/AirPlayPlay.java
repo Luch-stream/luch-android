@@ -305,18 +305,29 @@ final class AirPlayPlay implements OtherLink.Player {
 
     /** What is said when a photo cannot go: the TV shows none by its bytes, or refused this one (luchd's NO_PHOTO). */
     static final String NO_PHOTO = "it shows no photos by link";
-    /** The most of a photo's bytes sent: a JPEG made to fit 3840x2160 is a few MB. */
-    static final int PHOTO_MAX = 32 << 20;
+    /**
+     * The most of a photo's bytes sent: what is read is held whole while it goes (sealed block by block). A photo made
+     * to fit 3840x2160 (PhotoFit) is a few MB; an original phone JPEG may be more. Not final: the tests lower it.
+     */
+    static volatile int photoMax = 16 << 20;
+    /** How long a TV may take to answer a photo's PUT (a big JPEG, a slow TV) before the connection is given up. */
+    static final int PHOTO_ANSWER_MS = 30000;
 
     /**
-     * A photo as luchd's play.rs shows it: {@code PUT /photo} with the JPEG's bytes (read from the phone's own link to
-     * it), each its own {@code X-Apple-AssetKey}, on the paired, sealed connection of a TV with feature 1. Anything but
-     * a JPEG is refused, never sent (the plan makes other kinds a JPEG: imageTypes). A video's play queue is ended
-     * first: the photo replaces it.
+     * A photo as luchd's play.rs shows it: {@code PUT /photo} with the JPEG's bytes (read from this phone's own link to
+     * it: ShareServer.readOwn), each its own {@code X-Apple-AssetKey}, on the paired, sealed connection of a TV with
+     * feature 1. Anything but a JPEG is refused, never sent (AirPlay's image_types is image/jpeg alone, so the plan makes
+     * other kinds a JPEG). A video's play queue is ended first: the photo replaces it. While a photo is up nothing is
+     * asked of the TV (as luchd): a TV gone is found at the next photo or stop.
      */
     private void photo(AirPlayConn c, OtherLink.Item item) throws IOException {
         if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) throw new Link.Failure("unsupported", NO_PHOTO);
-        byte[] jpeg = read(item.url, PHOTO_MAX);
+        byte[] jpeg;
+        try {
+            jpeg = ShareServer.readOwn(item.url, photoMax);
+        } catch (ShareServer.TooBig big) {
+            throw new Link.Failure("unsupported", "the photo is " + big.getMessage() + " to send to an AirPlay TV");
+        }
         if (!isJpeg(jpeg)) throw new Link.Failure("unsupported", NO_PHOTO + ": only a JPEG goes as it is");
         if (streamId != null) {
             try {
@@ -324,6 +335,13 @@ final class AirPlayPlay implements OtherLink.Player {
             } catch (IOException gone) {
                 // the session is ended here all the same
             }
+        }
+        synchronized (this) {
+            played = false;
+            state = null;
+            detail = null;
+            pos = -1;
+            dur = 0;
         }
         putPhoto(c, jpeg);
     }
@@ -337,31 +355,8 @@ final class AirPlayPlay implements OtherLink.Player {
         Map<String, String> h = new LinkedHashMap<>();
         h.put("X-Apple-AssetKey", upperUuid());
         h.put("X-Apple-Transition", "Dissolve");
-        AirPlayConn.Message r = c.request("PUT", "/photo", h, "image/jpeg", jpeg);
+        AirPlayConn.Message r = c.request("PUT", "/photo", h, "image/jpeg", jpeg, PHOTO_ANSWER_MS);
         if (r.code() != 200) throw new Link.Failure("unsupported", NO_PHOTO + " (it answered " + r.code() + ")");
-    }
-
-    /** The bytes at {@code url} (the phone's own ShareServer), at most {@code max}. */
-    static byte[] read(String url, int max) throws IOException {
-        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-        h.setConnectTimeout(5000);
-        h.setReadTimeout(30000);
-        try {
-            if (h.getResponseCode() != 200) throw new IOException("the photo's link answered " + h.getResponseCode());
-            long n = h.getContentLength();   // an int: getContentLengthLong is from Android 7
-            if (n > max) throw new Link.Failure("unsupported", NO_PHOTO + ": too big (" + n / (1 << 20) + " MB)");
-            try (java.io.InputStream in = h.getInputStream()) {
-                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(n > 0 ? (int) n : 1 << 16);
-                byte[] buf = new byte[1 << 16];
-                for (int k; (k = in.read(buf)) > 0; ) {
-                    if (out.size() + k > max) throw new Link.Failure("unsupported", NO_PHOTO + ": too big");
-                    out.write(buf, 0, k);
-                }
-                return out.toByteArray();
-            }
-        } finally {
-            h.disconnect();
-        }
     }
 
     /** The TV's feature bits: its /info, else what it announced. */

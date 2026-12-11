@@ -209,6 +209,32 @@ final class Hap {
             return out.toByteArray();
         }
 
+        /** As {@link #seal} of {@code parts} one after another, written to {@code o}: the same blocks, no copy of the whole. */
+        void sealTo(java.io.OutputStream o, byte[]... parts) throws IOException {
+            byte[] block = new byte[BLOCK];
+            int fill = 0;
+            for (byte[] p : parts) {
+                if (p == null) continue;
+                for (int at = 0; at < p.length; ) {
+                    int k = Math.min(BLOCK - fill, p.length - at);
+                    System.arraycopy(p, at, block, fill, k);
+                    fill += k;
+                    at += k;
+                    if (fill == BLOCK) {
+                        writeBlock(o, block, fill);
+                        fill = 0;
+                    }
+                }
+            }
+            if (fill > 0) writeBlock(o, block, fill);
+        }
+
+        private void writeBlock(java.io.OutputStream o, byte[] data, int n) throws IOException {
+            byte[] len = {(byte) n, (byte) (n >>> 8)};
+            o.write(len);
+            o.write(chacha(true, outKey, counter(outN++), len, data, 0, n));
+        }
+
         /** Takes bytes as they come; what whole blocks opened to (maybe nothing yet). */
         byte[] open(byte[] incoming, int off, int len) throws IOException {
             byte[] p = Arrays.copyOf(pending, pending.length + len);

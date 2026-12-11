@@ -93,7 +93,7 @@ android {
         }
     }
 
-    // The parity specs the JVM tests read, for the same checks on a device (AirPlayOnDeviceTest).
+    // The parity specs the JVM tests read, for the same checks on a device (AirPlayOnDeviceTest reads airplay_pairing.json).
     sourceSets {
         androidTest {
             assets.srcDir 'src/test/resources/parity'

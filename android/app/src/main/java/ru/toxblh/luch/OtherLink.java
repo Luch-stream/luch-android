@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * A show on a TV without Luch, spoken to in Luch's messages: {@code media} and {@code photo} become a Cast LOAD, a
- * DLNA SetAVTransportURI and Play, or AirPlay 1's {@code /play}; {@code media_cmd}, {@code photo_index} and {@code stop}
+ * DLNA SetAVTransportURI and Play, or AirPlay's play queue, {@code /play} or {@code PUT /photo}; {@code media_cmd}, {@code photo_index} and {@code stop}
  * their commands; and what the TV tells (or is polled for) comes back as {@code media_state}, {@code volume} and
  * {@code stop}, as a receiver would send them. So CastService, the gallery and the notification need nothing of their
  * own for these TVs, as luchd's sessions tell every way's state as Luch's media_state. Plain Java.

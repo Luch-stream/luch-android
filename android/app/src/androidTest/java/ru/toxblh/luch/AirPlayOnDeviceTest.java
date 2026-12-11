@@ -31,7 +31,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * AirPlay 2's pieces on the device's own runtime (from Android 5.0): the fixed pairing transcript of luch-parity's
  * spec/airplay_pairing.json through Hap, Srp and Tlv8 (SRP-6a 3072, X25519, Ed25519, ChaCha20-Poly1305 and HKDF from
- * the bundled BouncyCastle), and a photo as AirPlayPlay sends one: read from the phone's ShareServer, then
+ * the bundled BouncyCastle), and a photo as AirPlayPlay sends one: read from the phone's own ShareServer (not over HTTP), then
  * {@code PUT /photo} on a sealed connection to a TV here that opens it with the device's keys. The JVM tests
  * (AirPlayTranscriptTest, AirPlayPhotoTest) do the same on the computer's Java.
  */
@@ -132,7 +132,8 @@ public class AirPlayOnDeviceTest {
         InetAddress lo = InetAddress.getByName("127.0.0.1");
         AtomicReference<Seen> seen = new AtomicReference<>();
         AtomicReference<Throwable> failed = new AtomicReference<>();
-        try (ServerSocket tvSocket = new ServerSocket(0, 1, lo); ShareServer srv = new ShareServer(lo, lo)) {
+        try (ServerSocket tvSocket = new ServerSocket(0, 1, lo);
+             ShareServer srv = new ShareServer(lo, InetAddress.getByName("192.0.2.1"))) {   // the TV elsewhere
             String url = srv.share(new ShareServer.Source() {
                 @Override
                 public long length() {
@@ -157,7 +158,7 @@ public class AirPlayOnDeviceTest {
                 }
             });
             tvThread.start();
-            byte[] read = AirPlayPlay.read(url, AirPlayPlay.PHOTO_MAX);
+            byte[] read = ShareServer.readOwn(url, AirPlayPlay.photoMax);
             assertArrayEquals(jpeg, read);
             assertTrue(AirPlayPlay.isJpeg(read));
             AirPlayConn c = AirPlayConn.open("127.0.0.1", tvSocket.getLocalPort());
@@ -176,7 +177,7 @@ public class AirPlayOnDeviceTest {
             assertArrayEquals(jpeg, r.body);
         }
         try {
-            AirPlayPlay.read("http://127.0.0.1:1/none.jpg", AirPlayPlay.PHOTO_MAX);
+            ShareServer.readOwn("http://127.0.0.1:1/none.jpg", AirPlayPlay.photoMax);
             fail("nothing there");
         } catch (IOException expected) {
             // said, not hung

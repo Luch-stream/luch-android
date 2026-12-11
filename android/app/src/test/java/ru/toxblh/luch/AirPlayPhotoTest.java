@@ -96,10 +96,15 @@ public class AirPlayPhotoTest {
         return tv;
     }
 
+    /** A TV at another address than this phone's, as on a network: the share server lets only it fetch. */
+    static InetAddress elsewhere() throws IOException {
+        return InetAddress.getByName("192.0.2.1");
+    }
+
     @Test
     public void photosGoAsTheirJpegByPutPhotoOnTheSealedConnectionAndTurn() throws Exception {
         byte[] a = jpeg(1), b = jpeg(2);
-        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, elsewhere())) {
             List<String> urls = Arrays.asList(srv.share(source(a), "image/jpeg", "a.jpg", "127.0.0.1"),
                     srv.share(source(b), "image/jpeg", "b.jpg", "127.0.0.1"));
             OtherLink l = OtherLink.open(tv.tv());
@@ -212,8 +217,106 @@ public class AirPlayPhotoTest {
             List<String> log = new ArrayList<>(tv.log);
             int stop = log.indexOf("command stop"), put = log.indexOf("PUT /photo");
             assertTrue(log.toString(), stop >= 0 && stop < put);
-            assertTrue(log.toString(), log.indexOf("TEARDOWN") < put);
+            int down = log.indexOf("TEARDOWN");
+            assertTrue(log.toString(), down >= 0 && down < put);
             l.close();
         }
+    }
+
+    @Test
+    public void aPhotoOfSomeMegabytesGoesWhole() throws Exception {
+        byte[] big = jpeg(5);
+        big = java.util.Arrays.copyOf(big, 3 << 20);
+        for (int i = 2000; i < big.length; i++) big[i] = (byte) (i * 31 + (i >>> 11));
+        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, elsewhere())) {
+            String url = srv.share(source(big), "image/jpeg", "big.jpg", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(url), "image/jpeg", 0), "photo_ready", null);
+            assertTrue(tv.saw("PUT /photo", 3000));
+            assertArrayEquals(big, tv.photos.get(0));
+            l.close();
+        }
+    }
+
+    @Test
+    public void aPhotoTooBigIsSaidSoAndNotSent() throws Exception {
+        int was = AirPlayPlay.photoMax;
+        AirPlayPlay.photoMax = 1500;
+        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, elsewhere())) {
+            String url = srv.share(source(jpeg(1000)), "image/jpeg", "a.jpg", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            try {
+                l.request(photos(Arrays.asList(url), "image/jpeg", 0), "photo_ready", null);
+                fail("refused");
+            } catch (Link.Failure f) {
+                assertEquals("unsupported", f.code);
+                assertTrue(f.getMessage(), f.getMessage().contains("too big"));
+            }
+            assertFalse(tv.log.contains("PUT /photo"));
+            l.close();
+        } finally {
+            AirPlayPlay.photoMax = was;
+        }
+    }
+
+    @Test
+    public void aLinkNotOfThisPhoneIsNotFetched() throws Exception {
+        try (FakeTvs.AirPlay2 tv = photoTv()) {
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            try {
+                l.request(photos(Arrays.asList("http://127.0.0.1:1/abc/0/a.jpg"), "image/jpeg", 0), "photo_ready", null);
+                fail("refused");
+            } catch (IOException expected) {
+                // said, never sent
+            }
+            assertFalse(tv.log.contains("PUT /photo"));
+            l.close();
+        }
+    }
+
+    @Test
+    public void aRefusedTurnKeepsThePhotoThatIsUp() throws Exception {
+        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, elsewhere())) {
+            List<String> urls = Arrays.asList(srv.share(source(jpeg(1)), "image/jpeg", "a.jpg", "127.0.0.1"),
+                    srv.share(source(jpeg(2)), "image/jpeg", "b.jpg", "127.0.0.1"));
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(urls, "image/jpeg", 0), "photo_ready", null);
+            assertEquals(0, until(l, "photo_index", 2000).getInt("index"));
+            tv.photoAnswer = 500;
+            l.send(new JSONObject().put("t", "photo_index").put("index", 1));
+            // the turn is refused: the phone is told the photo up is still the first
+            assertEquals(0, until(l, "photo_index", 2000).getInt("index"));
+            l.close();
+        }
+    }
+
+    @Test
+    public void aVideoAfterAPhotoSetsUpThePlayQueue() throws Exception {
+        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, LOOPBACK)) {
+            String photo = srv.share(source(jpeg(4)), "image/jpeg", "a.jpg", "127.0.0.1");
+            String film = srv.share(OtherLinkTest.bytes("film"), "video/mp4", "Holiday.mp4", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(photo), "image/jpeg", 0), "photo_ready", null);
+            assertTrue(tv.saw("PUT /photo", 2000));
+            l.send(new JSONObject().put("t", "media").put("title", "Holiday")
+                    .put("src", new JSONArray().put(new JSONObject().put("url", film).put("mime", "video/mp4"))));
+            assertTrue(tv.log.toString(), tv.saw("command insertPlayQueueItem", 3000));
+            assertEquals(film, tv.contentLocation);
+            l.close();
+        }
+    }
+
+    @Test
+    public void sealingAsItGoesMakesTheSameBlocks() throws Exception {
+        byte[] secret = Hap.random(32), head = new byte[700], body = new byte[5000];
+        for (int i = 0; i < body.length; i++) body[i] = (byte) i;
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        Hap.Channel.control(secret, false).sealTo(o, head, body);
+        assertArrayEquals(Hap.Channel.control(secret, false).seal(Hap.concat(head, body)), o.toByteArray());
     }
 }

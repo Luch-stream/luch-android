@@ -63,6 +63,9 @@ final class ShareServer implements Closeable {
     private final ServerSocket server;
     private int connections;
 
+    /** The servers open now, by token: a link of this phone's own is read from them (readOwn). */
+    private static final java.util.Map<String, ShareServer> OPEN = new java.util.concurrent.ConcurrentHashMap<>();
+
     /** Listens on {@code bind} (the address this phone has towards {@code client}), on a port of its own. */
     ShareServer(InetAddress bind, InetAddress client) throws IOException {
         this.client = client;
@@ -70,6 +73,7 @@ final class ShareServer implements Closeable {
         new SecureRandom().nextBytes(t);
         token = Pairing.hex(t);
         server = new ServerSocket(0, 8, bind);
+        OPEN.put(token, this);
         Thread accept = new Thread(this::acceptLoop, "luch-share-http");
         accept.setDaemon(true);
         accept.start();
@@ -115,8 +119,55 @@ final class ShareServer implements Closeable {
         return s.isEmpty() ? "file" : s;
     }
 
+    /**
+     * The bytes behind {@code url}, a link one of this phone's open servers gave out (what AirPlay's {@code PUT /photo}
+     * carries itself), read here and not over HTTP, where only the receiver's address is let in. At most {@code max}
+     * bytes: {@link TooBig} beyond. IOException for a link that is not one of them (gone, another phone's).
+     */
+    static byte[] readOwn(String url, int max) throws IOException {
+        String path;
+        try {
+            path = new java.net.URI(url).getRawPath();
+        } catch (java.net.URISyntaxException | NullPointerException e) {
+            throw new IOException("not a link: " + e.getMessage());
+        }
+        String[] p = path == null ? new String[0] : path.split("/");
+        ShareServer srv = p.length > 1 ? OPEN.get(p[1]) : null;
+        Entry e = srv == null ? null : srv.find(path);
+        if (e == null || e.source == null) throw new IOException("not a link of this phone's");
+        long n = e.source.length();
+        if (n > max) throw new TooBig(n);
+        try (InputStream in = e.source.open(0)) {
+            if (n >= 0) {
+                byte[] b = new byte[(int) n];
+                int at = 0;
+                for (int k; at < b.length && (k = in.read(b, at, b.length - at)) > 0; ) at += k;
+                if (at < b.length) throw new IOException("short: " + at + " of " + n + " bytes");
+                return b;
+            }
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(1 << 16);
+            byte[] buf = new byte[1 << 16];
+            for (int k; (k = in.read(buf)) > 0; ) {
+                if (out.size() + k > max) throw new TooBig(-1);
+                out.write(buf, 0, k);
+            }
+            return out.toByteArray();
+        }
+    }
+
+    /** More than was asked for at most; its length when known, else -1. */
+    static final class TooBig extends IOException {
+        final long length;
+
+        TooBig(long length) {
+            super("too big" + (length >= 0 ? " (" + length / (1 << 20) + " MB)" : ""));
+            this.length = length;
+        }
+    }
+
     @Override
     public void close() {
+        OPEN.remove(token, this);
         try {
             server.close();
         } catch (IOException ignored) {
