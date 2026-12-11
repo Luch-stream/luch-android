@@ -27,7 +27,7 @@ final class Dlna {
     static final int SSDP_PORT = 1900;
     /** DLNA's flags for a file served whole or by ranges (seekable by bytes, streaming), and for a photo. */
     static final String DLNA_STREAM = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000";
-    static final String DLNA_PHOTO = "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=00900000000000000000000000000000";
+    static final String DLNA_PHOTO = ShareServer.DLNA_PHOTO;
     /** A converted playlist (PROTOCOL.md 4b): made by the phone, no byte seeks. */
     static final String DLNA_PLAYLIST = "DLNA.ORG_OP=00;DLNA.ORG_CI=1;DLNA.ORG_FLAGS=01700000000000000000000000000000";
     private static final int MAX_DESCRIPTION = 256 * 1024;
@@ -130,7 +130,9 @@ final class Dlna {
         String mime = item.mime.isEmpty() ? (item.photo ? "image/jpeg" : "video/mp4") : item.mime;
         String cls = item.photo ? "object.item.imageItem.photo"
                 : mime.startsWith("audio/") ? "object.item.audioItem.musicTrack" : "object.item.videoItem";
-        String features = item.photo ? DLNA_PHOTO : item.playlist ? DLNA_PLAYLIST : DLNA_STREAM;
+        // a photo made to fit (PhotoFit: at most 3840x2160) is a JPEG_LRG; the HTTP answer says the same words
+        String features = item.photo ? PhotoFit.features(item.fitted ? PhotoFit.FIT_PROFILE : null)
+                : item.playlist ? DLNA_PLAYLIST : DLNA_STREAM;
         return "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
                 + "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\" xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\">"
                 + "<item id=\"luch\" parentID=\"0\" restricted=\"1\"><dc:title>" + TvXml.escape(item.title.isEmpty() ? "Luch" : item.title)
@@ -193,6 +195,8 @@ final class Dlna {
     static final class Player implements OtherLink.Player {
         /** How long a renderer may take to start playing what it was given before it counts as refused. */
         static final long START_WITHIN_MS = 30_000;
+        /** How long a Play answered 701 (the TV still taking the link) is asked again. */
+        static final long PLAY_WITHIN_MS = 5000;
         private static final int TIMEOUT_MS = 5000;
         private final OtherTv tv;
         private volatile String uri;
@@ -231,7 +235,7 @@ final class Dlna {
                 av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", item.url, "CurrentURIMetaData", didl(item));
             }
             linkSet = true;   // it has the link: a Play that fails leaves it ours to stop
-            av("Play", "InstanceID", "0", "Speed", "1");
+            play();
             synchronized (this) {
                 uri = item.url;
                 photo = item.photo;
@@ -254,6 +258,30 @@ final class Dlna {
             else av("Play", "InstanceID", "0", "Speed", "1");
         }
 
+        /**
+         * Play; a TV still taking the link it was just given (an LG among them) answers 701, "transition not
+         * available", for a moment: asked again for up to {@link #PLAY_WITHIN_MS}, not a failed show.
+         */
+        private void play() throws IOException {
+            long until = System.nanoTime() / 1_000_000 + PLAY_WITHIN_MS;
+            while (true) {
+                try {
+                    av("Play", "InstanceID", "0", "Speed", "1");
+                    return;
+                } catch (IOException e) {
+                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("UPnP error 701")) {
+                        throw e;
+                    }
+                }
+                try {
+                    Thread.sleep(250);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted");
+                }
+            }
+        }
+
         /** Pause; a TV still starting the link (TRANSITIONING) answers 701 until it plays, so it is asked again. */
         private void pause() throws IOException {
             long until = System.nanoTime() / 1_000_000 + START_WITHIN_MS / 3;
@@ -262,7 +290,7 @@ final class Dlna {
                     av("Pause", "InstanceID", "0");
                     return;
                 } catch (IOException e) {
-                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("701")) {
+                    if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("UPnP error 701")) {
                         throw e;
                     }
                 }
@@ -288,6 +316,7 @@ final class Dlna {
             OtherLink.Seen s = new OtherLink.Seen();
             String state = TvXml.text(t, "CurrentTransportState");
             if ("ERROR_OCCURRED".equals(TvXml.text(t, "CurrentTransportStatus"))) state = "ERROR";
+            s.raw = state;
             String track = TvXml.text(p, "TrackURI");
             synchronized (this) {
                 double was = pos, wasDur = dur;

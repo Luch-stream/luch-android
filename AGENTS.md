@@ -134,13 +134,13 @@ sides together.
     session as to a receiver: `TvLink` is the connection, `Link` for Luch, `OtherLink` for the others, which takes
     Luch's `media`, `photo`, `media_cmd`, `photo_index` and `stop` and answers with `media_state`, `volume` and
     `stop` as a receiver would. Its ways: `CastV2` (CASTV2 over TLS, the Default Media Receiver; no Play Services),
-    `Dlna` (SOAP AVTransport, polled), `AirPlayPlay` (AirPlay 2's play queue over the sealed connection after a
+    `Dlna` (SOAP AVTransport, polled; a Play answered 701 while the TV takes the link is asked again for 5 s), `AirPlayPlay` (AirPlay 2's play queue over the sealed connection after a
     pairing, else AirPlay 1's `/play`; no FairPlay: videos and sound only; `BPlist` writes and reads its bodies). An
     AirPlay TV that asks for a code (an LG, a Samsung) is paired as an iPhone pairs: `Hap` (pair-setup M1-M6 with `Srp`,
     transient where allowed, pair-verify, the sealed channel), `Tlv8`, `AirPlayConn` (one RTSP connection, sealed or
     not, and the events one); crypto from BouncyCastle's lightweight API (minSdk 21 has no X25519, Ed25519 or
     ChaCha20-Poly1305). `AirPlayPairings` keeps the phone's one identity and each TV's pairing, so the code is asked
-    once; `PairCode` asks it (`AirPlayCodes`: 4 to 8 digits, never sent by itself); Settings forgets one. Their volume is asked when the TVs page opens (`TvLevels`: Cast's
+    once; `PairCode` asks it (`AirPlayCodes`: 4 to 8 digits, never sent by itself); Settings forgets one. Photos to DLNA are all JPEGs made here (`PhotoFit`, JVM test; `CastService.jpeg` with `fit`, `PhotoFitDeviceTest`): within 3840x2160 either way round, upright, sRGB, no Ultra HDR gain map, baseline, made before the SetAVTransportURI so the first request has a length, named `JPEG_LRG` alike in the DIDL-Lite and in `contentFeatures.dlna.org`, which a picture always says, with `transferMode.dlna.org: Interactive` (an LG webOS renderer showed black for a Pixel's original and asked for neither). `ShareServer.fetched` counts what the TV took of a link; `OtherLink.Diag` logs each picture's way, state and fetch, and 10 s after its Play keeps an error report (`photo_not_fetched`, `photo_cut_short`, `photo_not_shown`, `photo_error`; the TV's way and model, no names or links). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
     RECEIVER_STATUS, DLNA's GetVolume and GetMute). The phone mirrors nothing to them. All plain Java with JVM tests
     against fake TVs (`FakeTvs`: a TLS Chromecast with the test key `fake-cast.p12`, a renderer, an AirPlay TV, an
     AirPlay 2 TV that wants its code: `HapDevice` is its side of the pairing);
