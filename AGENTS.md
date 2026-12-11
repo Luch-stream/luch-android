@@ -236,3 +236,10 @@ One APK from Android 5.0: calls newer than that go through `Compat` or a `Build.
 Android 8.0+ takes the same paths as before. What is worse on older versions is announced in the welcome
 (`Caps.limits`). Before adding a call, check its API level (`./gradlew lintGithubRelease`); test on the 5.0, 6.0, 7.0
 and 14 emulators: [docs/older-android.md](docs/older-android.md).
+
+## Parked work that needs hardware
+
+Some Luch work is parked until someone with the device does it and verifies it live: game consoles as a source on a
+receiver (Xbox, PlayStation, Switch), and features built but never checked on real TVs, GPUs and phones. See
+https://luch-stream.github.io/integrate/needs-hardware/. Don't start it unless the person you work for has the
+device; never claim it works without the live checks listed there.
