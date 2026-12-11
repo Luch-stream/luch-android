@@ -14,6 +14,10 @@ On the TV, **OK** shows or hides the statistics (latency, bitrate, frames, decod
 lab (luch-linux, `docs/latency-lab.md`) measures the whole way from the computer's screen to the TV's with a phone
 filming both at 240 fps; the receiver then draws its own pattern in the corner ([PROTOCOL.md](../PROTOCOL.md), section 4j).
 
+To switch Luch off on a TV or a projector, open it and choose **Quit Luch**, the last row of its settings, then
+confirm. Everything stops until Luch is opened again, or until the next start of the TV where *Receive in the
+background* is on.
+
 ## From an Android phone
 
 The same APK on a phone is also a sender. It opens on three pages under a bar (a rail on a tablet), dark or light as

@@ -49,6 +49,8 @@
     <string name="quit">Esci da Luch</string>
     <string name="quit_what">Tutto si ferma finché non riapri Luch o non riavvii il dispositivo.</string>
     <string name="quit_what_off">Tutto si ferma finché non riapri Luch.</string>
+    <string name="quit_title">Uscire da Luch?</string>
+    <string name="quit_yes">Esci</string>
     <string name="settings">Impostazioni</string>
     <string name="sleep_service_label">Luch: spegnimento da un computer</string>
     <string name="sleep_service_description">Permette a un computer con Luch di mettere in standby questo dispositivo, come il tasto di accensione del telecomando. Luch non usa questo accesso per altro: non legge lo schermo né ciò che digiti.</string>

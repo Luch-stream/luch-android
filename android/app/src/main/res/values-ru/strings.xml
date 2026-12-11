@@ -49,6 +49,8 @@
     <string name="quit">Выключить Luch</string>
     <string name="quit_what">Всё будет остановлено, пока вы снова не откроете Luch или не перезапустите устройство.</string>
     <string name="quit_what_off">Всё будет остановлено, пока вы снова не откроете Luch.</string>
+    <string name="quit_title">Выключить Luch?</string>
+    <string name="quit_yes">Выключить</string>
     <string name="sleep_service_label">Luch: выключение с компьютера</string>
     <string name="sleep_service_description">Позволяет компьютеру с Luch переводить это устройство в режим ожидания, как кнопка питания на пульте. Больше Luch этот доступ ни для чего не использует: экран и то, что вы вводите, он не читает.</string>
     <string name="sleep_ask_title">Выключать этот телевизор с компьютера?</string>

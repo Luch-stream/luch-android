@@ -49,6 +49,8 @@
     <string name="quit">Вимкнути Luch</string>
     <string name="quit_what">Усе буде зупинено, доки ви знову не відкриєте Luch або не перезапустите пристрій.</string>
     <string name="quit_what_off">Усе буде зупинено, доки ви знову не відкриєте Luch.</string>
+    <string name="quit_title">Вимкнути Luch?</string>
+    <string name="quit_yes">Вимкнути</string>
     <string name="settings">Налаштування</string>
     <string name="sleep_service_label">Luch: вимкнення з комп’ютера</string>
     <string name="sleep_service_description">Дає комп’ютеру з Luch змогу переводити цей пристрій у режим сну, як кнопка живлення на пульті. Більше Luch цей доступ ні для чого не використовує: не читає ні екран, ні те, що ви вводите.</string>

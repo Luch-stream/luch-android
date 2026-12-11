@@ -1515,7 +1515,26 @@ public class StatusActivity extends Activity {
             card.addView(divider());
             card.addView(autoReportsRow());
         }
+        // Last, as in a computer's tray menu: a TV has no notification shade and no tiles to quit from.
+        card.addView(divider());
+        card.addView(tvQuitRow());
         content.addView(card, Ui.below(this, 20));
+    }
+
+    /** "Quit Luch" on a TV: one press of OK would switch the receiver off, so it is asked first, "Cancel" in focus. */
+    private View tvQuitRow() {
+        View quit = Ui.text(this, getString(R.string.quit), 17, Ui.TEXT, false);
+        quit.setPadding(dp(20), dp(14), dp(20), dp(14));
+        quit.setFocusable(true);
+        quit.setClickable(true);
+        quit.setOnClickListener(v -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(R.string.quit_title)
+                .setMessage(Luch.enabled(this) ? R.string.quit_what : R.string.quit_what_off)
+                .setPositiveButton(R.string.quit_yes, (d, w) -> QuitReceiver.quit(this))
+                .setNegativeButton(R.string.rename_cancel, null)
+                .show()
+                .getButton(android.content.DialogInterface.BUTTON_NEGATIVE).requestFocus());
+        return quit;
     }
 
     /** A row that shows a value on the right and does something when pressed. */

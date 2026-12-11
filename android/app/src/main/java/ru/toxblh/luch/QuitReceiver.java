@@ -7,10 +7,11 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * "Quit Luch", at the end of the phone's settings and on the receiver's notification, as a computer's tray menu has
- * it: what this device shows and what is shown on it end, the receiver stops (its notification, announcement, ports,
- * Bluetooth card and Wi-Fi Direct group go with it) and Luch's screens close. The receiver's switch stays as it is:
- * opening Luch, the tile or the next boot start it again where it is on, an app update does not ({@link Luch#quit}).
+ * "Quit Luch", at the end of the settings (a TV asks first) and on the receiver's notification, as a computer's tray
+ * menu has it: what this device shows and what is shown on it end, the receiver stops (its notification,
+ * announcement, ports, Bluetooth card and Wi-Fi Direct group go with it) and Luch's screens close. The receiver's
+ * switch stays as it is: opening Luch, the tile or the next boot start it again where it is on, an app update does
+ * not ({@link Luch#quit}).
  * The accessibility services the person turned on are bound by the system, not by the app, and do nothing by
  * themselves.
  */
