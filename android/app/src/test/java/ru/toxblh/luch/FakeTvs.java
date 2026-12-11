@@ -611,6 +611,11 @@ final class FakeTvs {
         volatile byte[] secretSeen;
         /** Answers pair-verify's M3 with 453 (busy) while set. */
         volatile boolean busyAtVerify;
+        /** What came with each PUT /photo (its bytes, content type, X-Apple-AssetKey), and how it answers one. */
+        final List<byte[]> photos = Collections.synchronizedList(new ArrayList<>());
+        volatile String photoType, assetKey, photoTransition;
+        volatile boolean photoSealed;
+        volatile int photoAnswer = 200;
         private volatile ServerSocket eventsServer;
         private volatile EventOut eventsOut;
 
@@ -845,6 +850,13 @@ final class FakeTvs {
                 } else if ("/play".equals(path)) {
                     contentLocation = (String) BPlist.decode(r.body).get("Content-Location");
                     fetch(contentLocation);
+                } else if ("/photo".equals(path)) {
+                    photoType = r.headers.get("content-type");
+                    assetKey = r.headers.get("x-apple-assetkey");
+                    photoTransition = r.headers.get("x-apple-transition");
+                    photoSealed = ch != null;
+                    photos.add(r.body);
+                    code = photoAnswer;
                 }
                 log.add(what);
                 byte[] ans = ("RTSP/1.0 " + code + (code == 200 ? " OK" : " Error") + "\r\nCSeq: "

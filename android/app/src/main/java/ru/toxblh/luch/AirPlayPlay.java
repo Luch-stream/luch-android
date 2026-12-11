@@ -276,9 +276,13 @@ final class AirPlayPlay implements OtherLink.Player {
 
     @Override
     public void show(OtherLink.Item item) throws IOException {
-        if (item.photo) throw new Link.Failure("unsupported", "AirPlay shows no photos from this phone");
         AirPlayConn c = conn;
         if (c == null) throw new IOException("not connected");
+        if (item.photo) {
+            photo(c, item);
+            return;
+        }
+        photoUp = false;
         boolean queue = c.sealed() && OtherTv.bit(features(), OtherTv.F_VIDEO_V2);
         // what the TV says from now on is about this item: forgotten before it is sent, not after
         synchronized (this) {
@@ -298,6 +302,89 @@ final class AirPlayPlay implements OtherLink.Player {
         } else {
             playV1(c, item, uuid);
         }
+    }
+
+    /** What is said when a photo cannot go: the TV shows none by its bytes, or refused this one (luchd's NO_PHOTO). */
+    static final String NO_PHOTO = "it shows no photos by link";
+    /**
+     * The most of a photo's bytes sent: what is read is held whole while it goes (sealed block by block). A photo made
+     * to fit 3840x2160 (PhotoFit) is a few MB; an original phone JPEG may be more. Not final: the tests lower it.
+     */
+    static volatile int photoMax = 16 << 20;
+    /** How long a TV may take to answer a photo's PUT (a big JPEG, a slow TV) before the connection is given up. */
+    static final int PHOTO_ANSWER_MS = 30000;
+    /** The whole PUT, writing included (a socket's write has no time limit): the connection is closed after it. */
+    static final long PHOTO_ALL_MS = 60000;
+    /** A photo is up (not a video): nothing is asked of the TV while it is, as luchd. */
+    private volatile boolean photoUp;
+
+    @Override
+    public boolean sendsPhotoBytes() {
+        return true;
+    }
+
+    /**
+     * A photo as luchd's play.rs shows it: {@code PUT /photo} with the JPEG's bytes (read from this phone's own link to
+     * it: ShareServer.readOwn), each its own {@code X-Apple-AssetKey}, on the paired, sealed connection of a TV with
+     * feature 1. Anything but a JPEG is refused, never sent (AirPlay's image_types is image/jpeg alone, so the plan makes
+     * other kinds a JPEG). A video's play queue is ended first: the photo replaces it. While a photo is up nothing is
+     * asked of the TV (as luchd, on every TV: photoUp): a TV gone is found at the next photo or stop.
+     */
+    private void photo(AirPlayConn c, OtherLink.Item item) throws IOException {
+        if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) throw new Link.Failure("unsupported", NO_PHOTO);
+        byte[] jpeg;
+        try {
+            jpeg = ShareServer.readOwn(item.url, photoMax);
+        } catch (ShareServer.TooBig big) {
+            throw new Link.Failure("unsupported", "the photo is " + big.getMessage() + " to send to an AirPlay TV");
+        }
+        if (!isJpeg(jpeg)) throw new Link.Failure("unsupported", NO_PHOTO + ": only a JPEG goes as it is");
+        if (streamId != null) {
+            try {
+                stop();
+            } catch (IOException gone) {
+                // the connection is closed with it: the photo cannot go on it
+                throw new IOException("the TV did not end the video before the photo: " + gone.getMessage(), gone);
+            }
+        }
+        photoUp = true;
+        synchronized (this) {
+            played = false;
+            state = null;
+            detail = null;
+            pos = -1;
+            dur = 0;
+        }
+        putPhoto(c, jpeg);
+    }
+
+    static boolean isJpeg(byte[] b) {
+        return b.length >= 4 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8;
+    }
+
+    /** {@code PUT /photo} with a JPEG's bytes, its own asset key; anything but 200 said as luchd says it. */
+    static void putPhoto(AirPlayConn c, byte[] jpeg) throws IOException {
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("X-Apple-AssetKey", upperUuid());
+        h.put("X-Apple-Transition", "Dissolve");
+        // a TV that stops reading mid-photo would hold the write for ever: the connection is closed after PHOTO_ALL_MS
+        Thread dog = new Thread(() -> {
+            try {
+                Thread.sleep(PHOTO_ALL_MS);
+                c.close();
+            } catch (InterruptedException done) {
+                // answered in time
+            }
+        }, "luch-airplay-photo-deadline");
+        dog.setDaemon(true);
+        dog.start();
+        AirPlayConn.Message r;
+        try {
+            r = c.request("PUT", "/photo", h, "image/jpeg", jpeg, PHOTO_ANSWER_MS);
+        } finally {
+            dog.interrupt();
+        }
+        if (r.code() != 200) throw new Link.Failure("unsupported", NO_PHOTO + " (it answered " + r.code() + ")");
     }
 
     /** The TV's feature bits: its /info, else what it announced. */
@@ -568,6 +655,7 @@ final class AirPlayPlay implements OtherLink.Player {
         }
         AirPlayConn c = conn;
         if (c == null) throw new IOException("not connected");
+        if (photoUp) return new OtherLink.Seen();   // a photo says nothing, and nothing is asked (luchd)
         if (streamId != null) return pollQueue(c);
         if (c.sealed() && OtherTv.bit(features(), OtherTv.F_VIDEO_V2)) return new OtherLink.Seen();   // a session ended
         return pollV1(c);

@@ -90,4 +90,18 @@ public class ImageTypesTest {
         assertFalse(luch.things.get(0).fitted);
         assertFalse(luch.message(Arrays.asList("u0", "u1", "u2")).getJSONArray("items").getJSONObject(0).has("fitted"));
     }
+
+    /**
+     * An AirPlay TV gets every photo as a JPEG made to fit as well: its PUT /photo carries the bytes, read whole, and a
+     * phone's 50 MP or Ultra HDR original is what an LG's viewer showed black by DLNA.
+     */
+    @Test
+    public void anAirPlayTvGetsEveryPhotoMadeToFit() throws Exception {
+        JSONObject airplay = new JSONObject().put("way", "airplay")
+                .put("image_types", new JSONArray(Arrays.asList("image/jpeg")));
+        SharePlan p = photos().forReceiver(airplay, PHONE_READS_HEIF);
+        assertTrue(p.things.get(0).converted && p.things.get(0).fitted);
+        assertTrue("a JPEG too", p.things.get(1).converted && p.things.get(1).fitted);
+        assertEquals("image/jpeg", p.things.get(1).mime);
+    }
 }

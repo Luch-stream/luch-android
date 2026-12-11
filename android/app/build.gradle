@@ -93,6 +93,13 @@ android {
         }
     }
 
+    // The parity specs the JVM tests read, for the same checks on a device (AirPlayOnDeviceTest reads airplay_pairing.json).
+    sourceSets {
+        androidTest {
+            assets.srcDir 'src/test/resources/parity'
+        }
+    }
+
     buildTypes {
         // -PluchDev: a debug build beside an installed release (ru.toxblh.luch.dev), for a device whose release
         // was signed with another key; it takes the next free control port and announces itself as usual.

@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * A show on a TV without Luch, spoken to in Luch's messages: {@code media} and {@code photo} become a Cast LOAD, a
- * DLNA SetAVTransportURI and Play, or AirPlay 1's {@code /play}; {@code media_cmd}, {@code photo_index} and {@code stop}
+ * DLNA SetAVTransportURI and Play, or AirPlay's play queue, {@code /play} or {@code PUT /photo}; {@code media_cmd}, {@code photo_index} and {@code stop}
  * their commands; and what the TV tells (or is polled for) comes back as {@code media_state}, {@code volume} and
  * {@code stop}, as a receiver would send them. So CastService, the gallery and the notification need nothing of their
  * own for these TVs, as luchd's sessions tell every way's state as Luch's media_state. Plain Java.
@@ -42,6 +42,11 @@ final class OtherLink implements TvLink {
 
         /** What the TV is doing now: news within {@code ms} (Cast), or asked after waiting up to {@code ms}. */
         Seen poll(long ms) throws IOException;
+
+        /** Whether a photo's bytes go from the phone itself (AirPlay's PUT /photo): then no TV fetches its link. */
+        default boolean sendsPhotoBytes() {
+            return false;
+        }
 
         /**
          * After {@link #show} threw: whether the TV may have the item all the same (a link it took and does not play,
@@ -476,7 +481,8 @@ final class OtherLink implements TvLink {
         say("photo " + (i + 1) + "/" + items.length() + " on " + tv.way + " (" + tv.model + "): "
                 + (item.fitted ? "a JPEG made to fit" : ImageTypes.normal(item.mime)) + ", taken in " + (now() - t0) + " ms");
         synchronized (this) {
-            photoUrl = item.url;
+            // a TV the phone gives the bytes to fetches nothing: no fetch to check (a false photo_not_fetched else)
+            photoUrl = player.sendsPhotoBytes() ? null : item.url;
             photoNo = i + 1;
             photoCount = items.length();
             photoAt = now();

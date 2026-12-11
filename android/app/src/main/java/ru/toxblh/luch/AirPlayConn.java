@@ -157,10 +157,16 @@ final class AirPlayConn {
         if (type != null) h.append("Content-Type: ").append(type).append("\r\n");
         h.append("Content-Length: ").append(body == null ? 0 : body.length).append("\r\n\r\n");
         byte[] head = h.toString().getBytes(StandardCharsets.UTF_8);
-        byte[] wire = body == null ? head : Hap.concat(head, body);
         try {
-            out.write(channel != null ? channel.seal(wire) : wire);
-            out.flush();
+            // sealed block by block as it goes: a photo's MB are not copied whole again
+            java.io.BufferedOutputStream o = new java.io.BufferedOutputStream(out, 64 * 1024);
+            if (channel != null) {
+                channel.sealTo(o, head, body);
+            } else {
+                o.write(head);
+                if (body != null) o.write(body);
+            }
+            o.flush();
             if (answerMs != ANSWER_MS) socket.setSoTimeout(answerMs);
             try {
                 return readMessage();

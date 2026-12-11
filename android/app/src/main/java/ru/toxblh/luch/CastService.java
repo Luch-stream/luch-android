@@ -535,7 +535,7 @@ public class CastService extends Service {
         }
     }
 
-    /** As {@link #jpeg(Context, Uri, boolean, File, java.util.function.Consumer)} in a folder of its own (tests). */
+    /** As the {@code jpeg} with a folder and a NotFitted, in a folder of its own (tests). */
     static ShareServer.Source jpeg(Context c, Uri uri, boolean fit) {
         return jpeg(c, uri, fit, fitDir(c), null);
     }
@@ -543,8 +543,8 @@ public class CastService extends Service {
     /**
      * A photo as a JPEG made here when first asked, in {@code dir} (the session's: a link shared again, or a photo
      * edited in place, is never an old picture): for a Luch receiver that does not read it (a HEIC or an AVIF,
-     * PROTOCOL.md 4a) at its full size unless that is more than a quarter of this phone's heap; for a DLNA TV
-     * ({@code fit}) every photo, within PhotoFit's 3840x2160, sRGB, without an Ultra HDR gain map, baseline. Upright:
+     * PROTOCOL.md 4a) at its full size unless that is more than a quarter of this phone's heap; for a DLNA or AirPlay
+     * TV ({@code fit}) every photo, within PhotoFit's 3840x2160, sRGB, without an Ultra HDR gain map, baseline. Upright:
      * ImageDecoder turns it by its EXIF; before Android 9 (fitted only) BitmapFactory and PhotoFit.exifTurn. A fitted
      * one that cannot be made goes as the original when that is a JPEG, {@code notFitted} told the kind of failure.
      */
