@@ -64,7 +64,9 @@ final class ShareServer implements Closeable {
     private int connections;
 
     /** The servers open now, by token: a link of this phone's own is read from them (readOwn). */
-    private static final java.util.Map<String, ShareServer> OPEN = new java.util.concurrent.ConcurrentHashMap<>();
+    // ConcurrentHashMap, not Map: Map.remove(key, value) is from Android 7, ConcurrentHashMap's from the start
+    private static final java.util.concurrent.ConcurrentHashMap<String, ShareServer> OPEN =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Listens on {@code bind} (the address this phone has towards {@code client}), on a port of its own. */
     ShareServer(InetAddress bind, InetAddress client) throws IOException {
