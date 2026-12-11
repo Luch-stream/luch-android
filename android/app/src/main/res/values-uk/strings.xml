@@ -459,11 +459,14 @@
     <string name="report_number_state">Звіт %1$s: %2$s</string>
     <string name="report_state_new">ще не надіслано</string>
     <string name="report_state_sending">надсилається…</string>
-    <string name="report_state_waiting">чекає на мережу, Luch надішле сам</string>
+    <string name="report_state_waiting">ще не доставлено, Luch надішле сам</string>
     <string name="report_state_delivered">доставлено</string>
     <string name="report_state_off">ця збірка не надсилає звітів; поділіться файлом</string>
     <string name="report_why_waiting">він уже чекає надсилання</string>
     <string name="report_queued">Ще не доставлено: %1$s.\n\nЗвіт %2$s збережено на цьому пристрої, і він піде сам, щойно сервер буде доступний; коли його буде доставлено, прийде сповіщення. Файлом також можна поділитися або зберегти його.</string>
     <string name="report_channel">Звіти про проблеми</string>
     <string name="report_delivered_later">Звіт %s доставлено</string>
+    <string name="report_state_given_up">доставити не вдалося</string>
+    <string name="report_given_up">Звіт %s доставити не вдалося</string>
+    <string name="report_delivered_partly">Звіт %1$s доставлено; файлів не пішло: %2$d</string>
 </resources>

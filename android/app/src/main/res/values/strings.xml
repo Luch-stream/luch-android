@@ -458,11 +458,14 @@
     <string name="report_number_state">Report %1$s: %2$s</string>
     <string name="report_state_new">not sent yet</string>
     <string name="report_state_sending">sending…</string>
-    <string name="report_state_waiting">waiting for the network, Luch sends it by itself</string>
+    <string name="report_state_waiting">not delivered yet, Luch sends it by itself</string>
     <string name="report_state_delivered">delivered</string>
     <string name="report_state_off">this build sends no reports; share the file instead</string>
     <string name="report_why_waiting">it is already waiting to go</string>
     <string name="report_queued">Not delivered yet: %1$s.\n\nReport %2$s is kept on this device and goes by itself as soon as the server can be reached; you will be told when it is delivered. You can also share or save the file.</string>
     <string name="report_channel">Problem reports</string>
     <string name="report_delivered_later">Report %s delivered</string>
+    <string name="report_state_given_up">could not be delivered</string>
+    <string name="report_given_up">Report %s could not be delivered</string>
+    <string name="report_delivered_partly">Report %1$s delivered; %2$d file(s) did not go</string>
 </resources>

@@ -458,11 +458,14 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="report_number_state">Rapporto %1$s: %2$s</string>
     <string name="report_state_new">non ancora inviato</string>
     <string name="report_state_sending">invio in corso…</string>
-    <string name="report_state_waiting">in attesa della rete, Luch lo invia da solo</string>
+    <string name="report_state_waiting">non ancora consegnato, Luch lo invia da solo</string>
     <string name="report_state_delivered">consegnato</string>
     <string name="report_state_off">questa build non invia rapporti; condividi il file</string>
     <string name="report_why_waiting">è già in attesa di partire</string>
     <string name="report_queued">Non ancora consegnato: %1$s.\n\nIl rapporto %2$s è conservato su questo dispositivo e parte da solo appena il server è raggiungibile; riceverai un avviso alla consegna. Puoi anche condividere o salvare il file.</string>
     <string name="report_channel">Rapporti sui problemi</string>
     <string name="report_delivered_later">Rapporto %s consegnato</string>
+    <string name="report_state_given_up">non è stato possibile consegnarlo</string>
+    <string name="report_given_up">Non è stato possibile consegnare il rapporto %s</string>
+    <string name="report_delivered_partly">Rapporto %1$s consegnato; file non inviati: %2$d</string>
 </resources>

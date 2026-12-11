@@ -35,6 +35,8 @@ public class ReportQueueTest {
         final List<Object> answers = new ArrayList<>();
         final List<JSONObject> events = new ArrayList<>();
         final List<String> uploaded = new ArrayList<>();
+        /** Each upload's answer in turn: the files that did not go ("name: why"); none once they run out. */
+        final List<List<String>> uploadFails = new ArrayList<>();
 
         @Override
         public void post(JSONObject event) throws ReportUpload.Failure {
@@ -45,8 +47,12 @@ public class ReportQueueTest {
 
         @Override
         public List<String> upload(String eventId, List<ReportUpload.Attachment> files) {
-            List<String> failed = new ArrayList<>();
-            for (ReportUpload.Attachment f : files) uploaded.add(eventId + "/" + f.name + ":" + f.size());
+            List<String> failed = uploadFails.isEmpty() ? new ArrayList<>() : uploadFails.remove(0);
+            for (ReportUpload.Attachment f : files) {
+                boolean bad = false;
+                for (String x : failed) bad |= x.startsWith(f.name + ": ");
+                if (!bad) uploaded.add(eventId + "/" + f.name + ":" + f.size());
+            }
             return failed;
         }
     }
@@ -228,5 +234,128 @@ public class ReportQueueTest {
         assertNull(q.state("ffffffffffffffffffffffffffffffff"));
         assertEquals(-1, q.nextAt("ffffffffffffffffffffffffffffffff"));
         assertNotNull(q.pending());
+    }
+
+    private static List<ReportUpload.Attachment> clip(File f) throws Exception {
+        java.nio.file.Files.write(f.toPath(), new byte[1234]);
+        List<ReportUpload.Attachment> up = new ArrayList<>();
+        up.add(new ReportUpload.Attachment("clip.mp4", "video/mp4", f, "from the phone"));
+        return up;
+    }
+
+    /** The event in, a file not: "delivered" waits, only the file is tried again, the event is not sent twice. */
+    @Test
+    public void aFileThatDidNotGoIsTriedAgainWithoutTheEvent() throws Exception {
+        Server s = new Server();
+        s.uploadFails.add(new ArrayList<>(Arrays.asList("clip.mp4: network")));
+        ReportQueue q = queue(tmp.newFolder(), s);
+        q.add(ID, event(), clip(tmp.newFile("clip.mp4")), T0);
+        q.run(T0);
+        assertEquals("not delivered while its file waits", ReportQueue.State.WAITING, q.state(ID));
+        assertTrue(s.uploaded.isEmpty());
+        q.run(q.nextAt(ID));
+        assertEquals(ReportQueue.State.DELIVERED, q.state(ID));
+        assertEquals("the event once", 1, s.events.size());
+        assertEquals(Arrays.asList(ID + "/clip.mp4:1234"), s.uploaded);
+        assertTrue(q.filesNotSent(ID).isEmpty());
+    }
+
+    /** luch-files will not take it (2 h after the event, PROTOCOL.md 6b): delivered, and the file said not sent. */
+    @Test
+    public void aFileLuchFilesWillNotTakeEndsDeliveredAndSaysSo() throws Exception {
+        Server s = new Server();
+        s.uploadFails.add(new ArrayList<>(Arrays.asList("clip.mp4: 403 event_expired")));
+        ReportQueue q = queue(tmp.newFolder(), s);
+        q.add(ID, event(), clip(tmp.newFile("clip.mp4")), T0);
+        q.run(T0);
+        assertEquals(ReportQueue.State.DELIVERED, q.state(ID));
+        assertEquals(Arrays.asList("clip.mp4: 403 event_expired"), q.filesNotSent(ID));
+    }
+
+    /** Past the window a network failure is not tried again either: luch-files would say expired. */
+    @Test
+    public void filesAreNotTriedPastLuchFilesWindow() throws Exception {
+        Server s = new Server();
+        for (int i = 0; i < 50; i++) s.uploadFails.add(new ArrayList<>(Arrays.asList("clip.mp4: network")));
+        ReportQueue q = queue(tmp.newFolder(), s);
+        q.add(ID, event(), clip(tmp.newFile("clip.mp4")), T0);
+        long now = T0;
+        for (int i = 0; i < 50 && q.state(ID) == ReportQueue.State.WAITING; i++) {
+            q.run(now);
+            now = Math.max(now + 1, q.nextAt(ID));
+        }
+        assertEquals(ReportQueue.State.DELIVERED, q.state(ID));
+        assertEquals(1, s.events.size());
+        assertTrue(now - T0 <= ReportQueue.UPLOAD_WINDOW_MS + ReportQueue.BACKOFF_MS[ReportQueue.BACKOFF_MS.length - 1]);
+    }
+
+    /** The form's send failed with a 429: the queue's first try waits what it said, not at once. */
+    @Test
+    public void theFormsOwnFailureSetsTheFirstWait() throws Exception {
+        Server s = new Server();
+        ReportQueue q = queue(tmp.newFolder(), s);
+        q.add(ID, event(), new ArrayList<>(), T0, failure(ReportUpload.Why.TOO_MANY, 429, 600_000));
+        assertEquals(T0 + 600_000, q.nextAt(ID));
+        q.networkBack(T0 + 10);
+        q.run(T0 + 10);
+        assertEquals(0, s.events.size());
+
+        ReportQueue q2 = queue(tmp.newFolder(), s);
+        q2.add(ID, event(), new ArrayList<>(), T0, failure(ReportUpload.Why.NETWORK, 0, 0));
+        assertEquals(T0 + ReportQueue.BACKOFF_MS[0], q2.nextAt(ID));
+    }
+
+    /** Short logs: the first 413 step takes nothing out, so the next (the file out of the event) is taken at once. */
+    @Test
+    public void aStepWithNothingToTakeGoesOnToTheNext() throws Exception {
+        Server s = new Server();
+        s.answers.add(failure(ReportUpload.Why.TOO_BIG, 413, 0));
+        ReportQueue q = queue(tmp.newFolder(), s);
+        JSONObject e = event();
+        e.getJSONObject("extra").put("luch.log", "one line\n");
+        q.add(ID, e, new ArrayList<>(), T0);
+        q.run(T0);
+        q.run(T0);
+        assertEquals(ReportQueue.State.DELIVERED, q.state(ID));
+        assertFalse(s.events.get(1).getJSONObject("extra").has(ReportUpload.FILE_PREFIX + "voice.m4a"));
+    }
+
+    /** The event's id may be other than the report's (a send again after one that may have arrived): files go under it. */
+    @Test
+    public void filesGoUnderTheEventsOwnId() throws Exception {
+        Server s = new Server();
+        String eventId = "0123456789abcdef0123456789abcdef";
+        ReportQueue q = queue(tmp.newFolder(), s);
+        q.add(ID, event().put("event_id", eventId), clip(tmp.newFile("clip.mp4")), T0);
+        q.run(T0);
+        assertEquals(Arrays.asList(eventId + "/clip.mp4:1234"), s.uploaded);
+        assertEquals(ReportQueue.State.DELIVERED, q.state(ID));
+    }
+
+    /** Something unreadable in a kept report ends it, never the app (the queue runs at every start). */
+    @Test
+    public void aBrokenReportEndsWithoutAnException() throws Exception {
+        Server s = new Server();
+        s.answers.add(failure(ReportUpload.Why.TOO_BIG, 413, 0));
+        s.answers.add(failure(ReportUpload.Why.TOO_BIG, 413, 0));
+        ReportQueue q = queue(tmp.newFolder(), s);
+        JSONObject e = event();
+        e.getJSONObject("extra").put(ReportUpload.FILE_PREFIX + "voice.m4a", "not base64 at all!!");
+        q.add(ID, e, new ArrayList<>(), T0);
+        for (int i = 0; i < 5; i++) q.run(T0);
+        assertNotNull(q.state(ID));
+        assertFalse(q.state(ID) == ReportQueue.State.WAITING);
+    }
+
+    /** Only a client's mistake is a refusal; a proxy's redirect or a timeout is tried again. */
+    @Test
+    public void onlyARealRefusalIsNotTriedAgain() {
+        assertEquals(ReportUpload.Why.REFUSED, ReportUpload.why(400));
+        assertEquals(ReportUpload.Why.REFUSED, ReportUpload.why(403));
+        assertEquals(ReportUpload.Why.SERVER, ReportUpload.why(408));
+        assertEquals(ReportUpload.Why.SERVER, ReportUpload.why(302));
+        assertEquals(ReportUpload.Why.SERVER, ReportUpload.why(503));
+        assertEquals(ReportUpload.Why.TOO_BIG, ReportUpload.why(413));
+        assertEquals(ReportUpload.Why.TOO_MANY, ReportUpload.why(429));
     }
 }

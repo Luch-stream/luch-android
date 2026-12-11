@@ -457,11 +457,14 @@
     <string name="report_number_state">Отчёт %1$s: %2$s</string>
     <string name="report_state_new">ещё не отправлен</string>
     <string name="report_state_sending">отправляется…</string>
-    <string name="report_state_waiting">ждёт сети, Luch отправит сам</string>
+    <string name="report_state_waiting">ещё не доставлен, Luch отправит сам</string>
     <string name="report_state_delivered">доставлен</string>
     <string name="report_state_off">эта сборка не отправляет отчёты; поделитесь файлом</string>
     <string name="report_why_waiting">он уже ждёт отправки</string>
     <string name="report_queued">Ещё не доставлен: %1$s.\n\nОтчёт %2$s сохранён на этом устройстве и уйдёт сам, как только сервер будет доступен; когда он будет доставлен, придёт уведомление. Файлом можно и поделиться или сохранить его.</string>
     <string name="report_channel">Отчёты о проблемах</string>
     <string name="report_delivered_later">Отчёт %s доставлен</string>
+    <string name="report_state_given_up">доставить не удалось</string>
+    <string name="report_given_up">Отчёт %s доставить не удалось</string>
+    <string name="report_delivered_partly">Отчёт %1$s доставлен; файлов не ушло: %2$d</string>
 </resources>

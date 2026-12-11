@@ -103,19 +103,23 @@ sides together.
     `ReportActivity`: "what went wrong?" and a big "Say it" first in the remote's focus (the system's speech-to-text
     activity, else its recognition service; where neither works, a ≤60 s AAC recording, the microphone asked for on the
     press). The recording goes to the developers only, inside the event: never into the zip that Share and Save hand
-    out; it is deleted once sent, when the form closes and at the app's start. `VoiceReport.judge` tells a silent one
+    out; it is deleted once sent, when the form closes and at the app's start, except inside a report kept to go
+    by itself (`ReportQueue`, at most two weeks, deleted once delivered or given up). `VoiceReport.judge` tells a silent one
     apart: an Android TV feeds the remote's microphone only to its assistant. The report's id is made when the form
     opens. `ReportUpload`: "Send to the developers", the report as one GlitchTip (Sentry) event with its files (any
     type, `ReportUpload.Attachment`) as base64 in `extra`, the report's id as its event id and its "report" tag (its
     number, `LUCH-` and 8 hex digits, finds it either way): GlitchTip drops Sentry `attachment` items and a repeated
-    event id, both with a 200, so a try whose answer was lost and a try again are one event (a second send after one
-    that did arrive is dropped: a new report for anything new). The form shows the number with what is true of it (not
-    sent yet, sending, waiting for the network, delivered; never "attached" before it went). A send that fails other
+    event id, both with a 200, so a try whose answer was lost and a try again are one event. The form shows the number with what is true of it (not
+    sent yet, sending, not delivered yet, delivered, could not be delivered; never "attached" before it went). The
+    event's id is the report's own at first, a new one after a send that may have arrived and was not delivered
+    (cancelled, not kept, or sent again after delivery), so what is added is not dropped as a repeat. A send that fails other
     than by a refusal is kept: `ReportQueue` (plain Java, JVM test; luch-parity `spec/report_delivery.json`) in the
     app's files, the same event id on every try, pauses from 30 s growing to an hour, at once when a network comes up
-    (`ReportDelivery`: its clock, the network callback, the app's start, a "delivered" notification), a 429's
-    Retry-After kept, a 413 made smaller step by step (logs' ends, then the files inside it to luch-files, then no
-    logs), another 4xx refused, given up after two weeks. `tools/report_files.py LUCH-…` takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
+    (`ReportDelivery`: its clock, the network callback, the app's start, a notification when it is delivered, delivered
+    without some files, or given up), a 429's or 503's Retry-After kept, a 413 made smaller step by step (logs' ends,
+    then the files inside it to luch-files, then no logs; a step with nothing to take goes on), a 4xx other than 408,
+    425 refused, given up after two weeks; once the event is in, files that did not go are tried again on their own
+    while luch-files takes them (2 h). At most 10 wait, each with 200 MB left on the disk. `tools/report_files.py LUCH-…` takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
     (`BuildConfig.REPORT_DSN`; empty, as in F-Droid's build: no button, no recording). The plain-Java ones have JVM
     tests. Never log keys, tokens or passphrases: the log is handed to senders.
   - The phone as a sender: `Link` (its control connection: TLS with its own key `luch-sender`, paired once with the

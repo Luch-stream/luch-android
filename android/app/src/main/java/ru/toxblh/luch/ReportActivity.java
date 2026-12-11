@@ -84,6 +84,7 @@ public final class ReportActivity extends Activity {
             ReportQueue.State k = q == null ? null : q.state(form.id);
             if (k == ReportQueue.State.WAITING) s = R.string.report_state_waiting;
             else if (k == ReportQueue.State.DELIVERED) s = R.string.report_state_delivered;
+            else if (k != null) s = R.string.report_state_given_up;
         }
         if (dsn == null) s = R.string.report_state_off;
         stateLine.setText(getString(R.string.report_number_state, ReportUpload.number(form.id), getString(s)));

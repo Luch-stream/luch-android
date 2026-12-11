@@ -59,6 +59,12 @@ final class ProblemReport {
      */
     static final class Form {
         final String id;
+        /**
+         * The event's id: the report's own at first, so a try whose answer was lost and the queue's tries are one
+         * event; a new one after a send that may have reached the server and did not end delivered (cancelled, not
+         * kept, delivered already), as GlitchTip keeps the first event of an id and drops what a repeat adds.
+         */
+        volatile String eventId;
         String what = "", input = "typed";
         boolean hide = true;
         final java.util.List<ReportUpload.Attachment> files = new java.util.ArrayList<>();
@@ -66,6 +72,7 @@ final class ProblemReport {
 
         Form(String id) {
             this.id = id;
+            this.eventId = id;
         }
     }
 
@@ -77,6 +84,9 @@ final class ProblemReport {
     static boolean send(Context app, ReportUpload.Dsn dsn, Form form) {
         if (!ReportSends.begin(form.id)) return false;
         ReportQueue q = ReportDelivery.queue(app);
+        if (q != null && q.state(form.id) != null && q.state(form.id) != ReportQueue.State.WAITING) {
+            form.eventId = ReportUpload.newEventId();   // in already (or given up): what is sent now is new
+        }
         if (q != null && q.state(form.id) == ReportQueue.State.WAITING) {
             // kept to go by itself already: not sent a second time, tried now
             ReportDelivery.kick(app);
@@ -103,7 +113,7 @@ final class ProblemReport {
         ReportUpload up = new ReportUpload(dsn);
         ReportSends.cancelWith(form.id, () -> new Thread(up::cancel, "luch-report-cancel").start());
         try {
-            ReportUpload.Sent sent = up.send(made.report, form.id, new Date(),
+            ReportUpload.Sent sent = up.send(made.report, form.eventId, new Date(),
                     (done, total) -> ReportSends.progress(form.id, done, total));
             Log.i(LuchService.TAG, "report sent as " + sent.number + " with " + made.report.attachments.size()
                     + " file(s)");
@@ -117,19 +127,22 @@ final class ProblemReport {
         } catch (ReportUpload.Failure f) {
             Log.w(LuchService.TAG, "report not sent: " + f.getMessage());
             if (up.cancelled()) {
+                form.eventId = ReportUpload.newEventId();   // it may have arrived: what is sent next is new
                 ReportSends.end(form.id, ReportSends.Outcome.cancelled());
-            } else if (f.why != ReportUpload.Why.REFUSED && keep(app, form.id, made.report)) {
+            } else if (f.why != ReportUpload.Why.REFUSED && keep(app, form.id, form.eventId, made.report, f)) {
                 // not delivered yet, not refused: kept to go by itself (ReportQueue), said honestly
                 ReportSends.end(form.id, ReportSends.Outcome.queued(f, made.zip, form.what, !form.files.isEmpty()));
                 ReportDelivery.kick(app);
             } else {
+                form.eventId = ReportUpload.newEventId();
                 ReportSends.end(form.id, ReportSends.Outcome.notSent(f, made.zip, form.what, !form.files.isEmpty()));
             }
         }
     }
 
     /** Puts the report in this device's queue: its event as made, its files for luch-files. False when it cannot. */
-    private static boolean keep(Context app, String id, ReportUpload.Report r) {
+    private static boolean keep(Context app, String id, String eventId, ReportUpload.Report r,
+                                ReportUpload.Failure first) {
         ReportQueue q = ReportDelivery.queue(app);
         if (q == null) return false;
         try {
@@ -141,7 +154,7 @@ final class ProblemReport {
                             : new ReportUpload.Attachment(p.name, p.file.mime, p.file.file, p.file.title));
                 }
             }
-            q.add(id, ReportUpload.event(r, id, new Date(), placed), uploads, System.currentTimeMillis());
+            q.add(id, ReportUpload.event(r, eventId, new Date(), placed), uploads, System.currentTimeMillis(), first);
             Log.i(LuchService.TAG, "report " + ReportUpload.number(id) + " kept to go by itself");
             return true;
         } catch (IOException | JSONException | RuntimeException e) {

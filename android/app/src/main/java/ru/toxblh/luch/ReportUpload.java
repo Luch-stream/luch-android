@@ -462,8 +462,7 @@ final class ReportUpload {
                 return;
             }
             String detail = detail(read(c.getErrorStream()));
-            Failure f = new Failure(status == 413 ? Why.TOO_BIG : status == 429 ? Why.TOO_MANY
-                    : status >= 500 ? Why.SERVER : Why.REFUSED, status, detail);
+            Failure f = new Failure(why(status), status, detail);
             f.retryAfterMs = retryAfter(c.getHeaderField("Retry-After"), System.currentTimeMillis());
             throw f;
         } catch (IOException e) {
@@ -474,6 +473,17 @@ final class ReportUpload {
         }
     }
 
+    /**
+     * What a status means for the report: 413 too big, 429 too many, a 4xx refused (never tried again) except a
+     * timeout (408) or too early (425); anything else (a 5xx, a proxy's 3xx) a server's trouble, tried again.
+     */
+    static Why why(int status) {
+        if (status == 413) return Why.TOO_BIG;
+        if (status == 429) return Why.TOO_MANY;
+        if (status >= 400 && status < 500 && status != 408 && status != 425) return Why.REFUSED;
+        return Why.SERVER;
+    }
+
     /** Retry-After in ms: seconds, or an HTTP date; 0 for none or nonsense, at most a day. */
     static long retryAfter(String value, long now) {
         if (value == null || value.trim().isEmpty()) return 0;
@@ -482,7 +492,7 @@ final class ReportUpload {
         try {
             ms = Long.parseLong(v) * 1000;
         } catch (NumberFormatException notSeconds) {
-            SimpleDateFormat f = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.ROOT);
+            SimpleDateFormat f = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US);
             f.setTimeZone(TimeZone.getTimeZone("GMT"));
             try {
                 ms = f.parse(v).getTime() - now;

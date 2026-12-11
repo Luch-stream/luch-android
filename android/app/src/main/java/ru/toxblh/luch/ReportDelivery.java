@@ -77,16 +77,25 @@ final class ReportDelivery {
 
     private static void run() {
         ReportQueue q = queue;
-        List<String> before = q.pending();
-        q.run(System.currentTimeMillis());
-        for (String id : before) {
-            ReportQueue.State s = q.state(id);
-            if (s == ReportQueue.State.DELIVERED) {
-                Log.i(LuchService.TAG, "report " + ReportUpload.number(id) + " delivered from the queue");
-                tell(id);
-            } else if (s != ReportQueue.State.WAITING) {
-                Log.w(LuchService.TAG, "report " + ReportUpload.number(id) + " given up: " + s);
+        try {
+            List<String> before = q.pending();
+            q.run(System.currentTimeMillis());
+            for (String id : before) {
+                ReportQueue.State s = q.state(id);
+                if (s == ReportQueue.State.DELIVERED) {
+                    int left = q.filesNotSent(id).size();
+                    Log.i(LuchService.TAG, "report " + ReportUpload.number(id) + " delivered from the queue"
+                            + (left > 0 ? ", " + left + " file(s) not sent" : ""));
+                    tell(id, left == 0 ? app.getString(R.string.report_delivered_later, ReportUpload.number(id))
+                            : app.getString(R.string.report_delivered_partly, ReportUpload.number(id), left));
+                } else if (s != ReportQueue.State.WAITING) {
+                    Log.w(LuchService.TAG, "report " + ReportUpload.number(id) + " given up: " + s);
+                    tell(id, app.getString(R.string.report_given_up, ReportUpload.number(id)));
+                }
             }
+        } catch (RuntimeException e) {
+            // never the app: the queue runs at every start
+            Log.w(LuchService.TAG, "report queue: " + e.getClass().getSimpleName());
         }
         long at = q.nextOfAll();
         synchronized (ReportDelivery.class) {
@@ -107,10 +116,17 @@ final class ReportDelivery {
                     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), new ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onAvailable(Network network) {
-                    ReportQueue q = queue;
-                    if (q == null || q.pending().isEmpty()) return;
-                    q.networkBack(System.currentTimeMillis());
-                    kick(app);
+                    // on the queue's thread: no disk here; the first call comes at registration, when a try just failed
+                    try {
+                        WORKER.execute(() -> {
+                            ReportQueue q = queue;
+                            if (q == null || q.pending().isEmpty()) return;
+                            q.networkBack(System.currentTimeMillis());
+                            run();
+                        });
+                    } catch (RuntimeException ignored) {
+                        // the process is going
+                    }
                 }
             });
             watching = true;
@@ -120,7 +136,7 @@ final class ReportDelivery {
     }
 
     /** "Report LUCH-… delivered": what the person was told would happen, said when it did. */
-    private static void tell(String id) {
+    private static void tell(String id, String text) {
         try {
             NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
@@ -134,7 +150,7 @@ final class ReportDelivery {
             }
             b.setSmallIcon(R.drawable.ic_luch)
                     .setContentTitle(app.getString(R.string.report_problem))
-                    .setContentText(app.getString(R.string.report_delivered_later, ReportUpload.number(id)))
+                    .setContentText(text)
                     .setAutoCancel(true);
             nm.notify(("report-" + id).hashCode(), b.build());
         } catch (RuntimeException e) {
