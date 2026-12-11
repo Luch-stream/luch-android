@@ -1,5 +1,5 @@
 {
- "about": "What a sender does with a file the TV cannot play as it is (PROTOCOL.md 4b, \"What the TV cannot play\"; hw.play.video, hw.play.audio, media_types), from what is in the file (`probe`: the container's MIME type, the picture, the sound tracks), the receiver's welcome, which sound track plays (`track`), the sender's hardware encoders (`encoders.hw`, those in 10 bits `ten_bit`) and the codec the TV said it cannot decode after all (`failed`). `want.way`: direct (the file as it is; also where the receiver's media_types lists no HLS to convert to), remux (its streams copied into HLS of fMP4), sound (the picture copied, the sound converted), video (the picture re-encoded). `want.video`/`want.sound`: what is made, null where copied. The drivers say the whole plan (luchd luch_proto::convert::plan, luch-win the same crate, Mac Convert.plan). `tvs`: the same for a Cast, AirPlay or DLNA TV (PROTOCOL.md 4b, \"Cast, AirPlay and DLNA TVs\"): `tv` names its way, its model and a DLNA renderer's sink, and the driver plans from the welcome its platform makes of them (luchd luch_proto::convert::tv_welcome, the Mac Convert.tvWelcome).",
+ "about": "What a sender does with a file the TV cannot play as it is (PROTOCOL.md 4b, \"What the TV cannot play\"; hw.play.video, hw.play.audio, media_types), from what is in the file (`probe`: the container's MIME type, the picture, the sound tracks), the receiver's welcome, which sound track plays (`track`), the sender's hardware encoders (`encoders.hw`, those in 10 bits `ten_bit`) and the codec the TV said it cannot decode after all (`failed`). `want.way`: direct (the file as it is; also where the receiver's media_types lists no HLS to convert to), remux (its streams copied into HLS of fMP4), sound (the picture copied, the sound converted), video (the picture re-encoded). `want.video`/`want.sound`: what is made, null where copied. `probe.s`: the subtitle tracks; `want.subs` the text tracks offered as renditions, `want.burn` the picture track burnt in (null: none), `want.why_has` what the plan's `why` says, where a row gives them. The drivers say the whole plan (luchd luch_proto::convert::plan, luch-win the same crate, Mac Convert.plan). `tvs`: the same for a Cast, AirPlay or DLNA TV (PROTOCOL.md 4b, \"Cast, AirPlay and DLNA TVs\"): `tv` names its way, its model and a DLNA renderer's sink, and the driver plans from the welcome its platform makes of them (luchd luch_proto::convert::tv_welcome, the Mac Convert.tvWelcome).",
  "cases": [
   {
    "id": "plays-as-it-is",
@@ -2443,6 +2443,1035 @@
      "kbps": 192
     }
    }
+  },
+  {
+   "id": "subs-text-beside-remux",
+   "about": "an AVI with SubRip, PGS, ASS (default) and closed-caption tracks, remuxed: the text tracks offered as renditions, the picture track (not shown first) left out, nothing burnt",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    }
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1280,
+     "h": 720,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/x-subrip",
+      "lang": "eng",
+      "title": "",
+      "default": false,
+      "forced": false
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "",
+      "default": false,
+      "forced": false
+     },
+     {
+      "codec": "text/x-ssa",
+      "lang": "rus",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/x-ffmpeg-eia_608",
+      "lang": "",
+      "title": "",
+      "default": false,
+      "forced": false
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "remux",
+    "video": null,
+    "sound": null,
+    "subs": [
+     0,
+     2
+    ],
+    "burn": null
+   }
+  },
+  {
+   "id": "subs-picture-burnt-in",
+   "about": "an AVI whose forced PGS track is shown first (before a default SubRip one): burnt in, so the picture that could have been copied is re-encoded, and the plan says so; the SubRip track still offered",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    }
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/x-subrip",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "Signs",
+      "default": false,
+      "forced": true
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "video",
+    "video": {
+     "codec": "video/hevc",
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "bits": 8,
+     "tone_map": false,
+     "kbps": 4800
+    },
+    "sound": null,
+    "subs": [
+     0
+    ],
+    "burn": 1,
+    "why_has": [
+     "subtitles application/pgs burnt in (the picture re-encoded)"
+    ],
+    "pics": []
+   }
+  },
+  {
+   "id": "subs-unmarked-picture-left-out",
+   "about": "an AVI with a VobSub track marked neither default nor forced: left out, the picture copied",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    }
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1280,
+     "h": 720,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/vobsub",
+      "lang": "",
+      "title": "",
+      "default": false,
+      "forced": false
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "remux",
+    "video": null,
+    "sound": null,
+    "subs": [],
+    "burn": null
+   }
+  },
+  {
+   "id": "subs-default-picture-not-burnt",
+   "about": "an AVI whose PGS track is shown first, marked default but not forced (before an unmarked SubRip one): only a forced picture track is burnt in, so it is left out and the picture copied; the SubRip track still offered",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    }
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/x-subrip",
+      "lang": "eng",
+      "title": "",
+      "default": false,
+      "forced": false
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "remux",
+    "video": null,
+    "sound": null,
+    "subs": [
+     1
+    ],
+    "burn": null
+   }
+  },
+  {
+   "id": "subs-pictures-beside-for-luch",
+   "about": "the same AVI to a receiver whose welcome lists picture subtitle formats (sub_types): every PGS track goes beside the film as a Matroska file of its own (pics), the forced one too, nothing burnt in, so the picture is copied; the closed captions are neither",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    },
+    "sub_types": [
+     "application/pgs",
+     "application/vobsub",
+     "application/dvbsubs"
+    ]
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/x-subrip",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "Signs",
+      "default": false,
+      "forced": true
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "rus",
+      "title": "",
+      "default": false,
+      "forced": false
+     },
+     {
+      "codec": "application/x-ffmpeg-eia_608",
+      "lang": "",
+      "title": "",
+      "default": false,
+      "forced": false
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "remux",
+    "video": null,
+    "sound": null,
+    "subs": [
+     0
+    ],
+    "burn": null,
+    "pics": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "subs-unlisted-picture-burnt-for-luch",
+   "about": "a receiver that lists PGS alone: the forced DVB track, a format it does not list, is burnt in as for any TV, the PGS one still beside",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    },
+    "sub_types": [
+     "application/pgs"
+    ]
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/x-subrip",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/dvbsubs",
+      "lang": "eng",
+      "title": "Signs",
+      "default": false,
+      "forced": true
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "rus",
+      "title": "",
+      "default": false,
+      "forced": false
+     },
+     {
+      "codec": "application/x-ffmpeg-eia_608",
+      "lang": "",
+      "title": "",
+      "default": false,
+      "forced": false
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "video",
+    "video": {
+     "codec": "video/hevc",
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "bits": 8,
+     "tone_map": false,
+     "kbps": 4800
+    },
+    "sound": null,
+    "subs": [
+     0
+    ],
+    "burn": 1,
+    "pics": [
+     2
+    ],
+    "why_has": [
+     "subtitles application/dvbsubs burnt in (the picture re-encoded)"
+    ]
+   }
+  },
+  {
+   "id": "subs-direct-keeps-tracks",
+   "about": "an MKV the TV plays as it is, with a default PGS and a SubRip track: sent as it is, its tracks for the TV's player, none offered, none burnt",
+   "welcome": {
+    "media_types": [
+     "video/mp4",
+     "video/x-matroska",
+     "video/webm",
+     "application/vnd.apple.mpegurl"
+    ],
+    "decoders": [
+     "video/avc",
+     "video/hevc"
+    ],
+    "hw": {
+     "audio": [
+      "audio/opus",
+      "audio/pcm",
+      "audio/mp4a-latm",
+      "audio/ac3"
+     ],
+     "display": {
+      "current": "1920x1080@60",
+      "output": "3840x2160@60",
+      "hdr": [
+       "hdr10"
+      ]
+     },
+     "play": {
+      "v": 1,
+      "video": {
+       "video/avc": {
+        "decoder": "a",
+        "hw": true,
+        "max": "4096x2160",
+        "max_fps": 30,
+        "fps": {
+         "2160": 30,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "baseline",
+         "main",
+         "high"
+        ]
+       },
+       "video/hevc": {
+        "decoder": "h",
+        "hw": true,
+        "max": "3840x2160",
+        "max_fps": 60,
+        "10bit": true,
+        "fps": {
+         "2160": 60,
+         "1440": 60,
+         "1080": 60,
+         "720": 60,
+         "480": 60
+        },
+        "profiles": [
+         "main",
+         "main10"
+        ]
+       }
+      },
+      "audio": {
+       "audio/mp4a-latm": {
+        "by": "decoder"
+       },
+       "audio/ac3": {
+        "by": "passthrough"
+       },
+       "audio/opus": {
+        "by": "decoder"
+       }
+      }
+     }
+    }
+   },
+   "probe": {
+    "container": "video/x-matroska",
+    "dur": 600,
+    "v": {
+     "codec": "video/hevc",
+     "profile": "main10",
+     "bits": 10,
+     "w": 3840,
+     "h": 2160,
+     "fps": 23.976,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/x-subrip",
+      "lang": "eng",
+      "title": "",
+      "default": false,
+      "forced": false
+     }
+    ]
+   },
+   "track": 0,
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "direct",
+    "video": null,
+    "sound": null,
+    "subs": [],
+    "burn": null
+   }
   }
  ],
  "tvs": [
@@ -2936,6 +3965,139 @@
      "codec": "audio/mp4a-latm",
      "ch": 2
     }
+   }
+  },
+  {
+   "id": "tv-cast-forced-picture-burnt",
+   "about": "A Chromecast with an AVI whose forced PGS track is shown first and a default one: no picture subtitles go beside a Cast TV, the forced one is burnt in, the picture re-encoded",
+   "tv": {
+    "way": "cast",
+    "model": "Chromecast"
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "Signs",
+      "default": false,
+      "forced": true
+     }
+    ]
+   },
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "video",
+    "video": {
+     "codec": "video/hevc",
+     "w": 1920,
+     "h": 1080
+    },
+    "sound": null,
+    "burn": 1,
+    "pics": []
+   }
+  },
+  {
+   "id": "tv-dlna-forced-picture-burnt",
+   "about": "A DLNA renderer that plays HLS (and AC-3 by no word of its sink: the sound goes as AAC), the same AVI: the forced PGS track burnt in, none beside",
+   "tv": {
+    "way": "dlna",
+    "model": "",
+    "sink": [
+     "http-get:*:video/mp4:DLNA.ORG_PN=X",
+     "http-get:*:application/vnd.apple.mpegurl:DLNA.ORG_PN=X"
+    ]
+   },
+   "probe": {
+    "container": "video/x-msvideo",
+    "dur": 600,
+    "v": {
+     "codec": "video/avc",
+     "profile": "high",
+     "bits": 8,
+     "w": 1920,
+     "h": 1080,
+     "fps": 25,
+     "hdr": ""
+    },
+    "a": [
+     {
+      "codec": "audio/ac3",
+      "ch": 6
+     }
+    ],
+    "s": [
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "",
+      "default": true,
+      "forced": false
+     },
+     {
+      "codec": "application/pgs",
+      "lang": "eng",
+      "title": "Signs",
+      "default": false,
+      "forced": true
+     }
+    ]
+   },
+   "encoders": {
+    "hw": [
+     "video/hevc",
+     "video/avc"
+    ],
+    "ten_bit": [
+     "video/hevc"
+    ]
+   },
+   "want": {
+    "way": "video",
+    "video": {
+     "codec": "video/hevc",
+     "w": 1920,
+     "h": 1080
+    },
+    "sound": {
+     "codec": "audio/mp4a-latm",
+     "ch": 2
+    },
+    "burn": 1,
+    "pics": []
    }
   }
  ],

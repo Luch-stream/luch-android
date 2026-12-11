@@ -449,6 +449,8 @@ public class CastService extends Service {
 
             @Override
             public String type(String path) {
+                if (path.endsWith(".vtt")) return "text/vtt; charset=utf-8";
+                if (path.endsWith(".mks")) return "video/x-matroska";
                 return path.endsWith(".m3u8") ? Convert.HLS : "video/mp4";
             }
         };
@@ -1277,8 +1279,18 @@ public class CastService extends Service {
             String base = server.share(tree(job), link.localAddress().getHostAddress());
             boolean cast = isOther && OtherTv.CAST.equals(other.way);
             if (cast && probed.probe.v != null && probed.probe.a.size() > 1) job.idle();   // it plays the master's parts
-            JSONObject src = Convert.src(base + (cast ? "master.m3u8" : "index.m3u8"), probed.probe, job.plan);
+            // a Luch receiver's playlist: with the film's text subtitles as renditions where it has any (PROTOCOL.md 4b)
+            String entry = cast ? "master.m3u8" : isOther ? "index.m3u8" : job.entry();
+            JSONObject src = Convert.src(base + entry, probed.probe, job.plan);
             JSONObject out = new JSONObject(msg.toString());
+            // its picture subtitle tracks beside it, for a receiver that shows them (sub_types)
+            JSONArray pics = isOther ? new JSONArray() : job.picSubs(base);
+            if (pics.length() > 0) {
+                JSONArray subs = out.optJSONArray("subs");
+                if (subs == null) subs = new JSONArray();
+                for (int i = 0; i < pics.length(); i++) subs.put(pics.get(i));
+                out.put("subs", subs);
+            }
             if (isOther) {
                 src.put("converted", true);
                 if (OtherTv.DLNA.equals(other.way)) {

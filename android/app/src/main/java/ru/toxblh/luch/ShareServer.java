@@ -312,7 +312,16 @@ final class ShareServer implements Closeable {
             }
             boolean head = parts.length > 0 && parts[0].equals("HEAD");
             Entry e = parts.length > 1 && (head || parts[0].equals("GET")) ? find(parts[1]) : null;
-            if (e != null && e.tree != null) e = made(e.tree, parts[1]);
+            if (e != null && e.tree != null) {
+                try {
+                    e = made(e.tree, parts[1]);
+                } catch (NotYet later) {
+                    // not made yet (a film's subtitles still being read): the receiver asks again
+                    out.write(status(503, "Service Unavailable").append("Retry-After: 5\r\nContent-Length: 0\r\n\r\n")
+                            .toString().getBytes(StandardCharsets.US_ASCII));
+                    return;
+                }
+            }
 
             if (e == null) {
                 out.write(status(404, "Not Found").append("Content-Length: 0\r\n\r\n").toString()
@@ -382,13 +391,25 @@ final class ShareServer implements Closeable {
         }
     }
 
-    /** The file of {@code tree} a request's path names, as an entry of its bytes; null when there is none. */
-    private static Entry made(Tree tree, String path) {
+    /** A file of a {@link Tree} not made yet: answered 503, to be asked for again. */
+    static final class NotYet extends IOException {
+        NotYet(String why) {
+            super(why);
+        }
+    }
+
+    /**
+     * The file of {@code tree} a request's path names, as an entry of its bytes; null when there is none; NotYet when
+     * it is not made yet.
+     */
+    private static Entry made(Tree tree, String path) throws NotYet {
         String[] p = path.split("\\?", 2)[0].split("/", 4);
         if (p.length < 4 || p[3].isEmpty() || p[3].contains("..")) return null;
         byte[] b;
         try {
             b = tree.get(p[3]);
+        } catch (NotYet ex) {
+            throw ex;
         } catch (IOException ex) {
             return null;
         }
