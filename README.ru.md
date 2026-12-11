@@ -9,7 +9,7 @@
   Android TV, приставка с Google TV или проектор становятся экраном, на который можно показывать, а телефон становится отправителем.
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Русский</b></p>
+<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">
   <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=flat-square&label=release" alt="Latest release"></a>
@@ -110,6 +110,7 @@ curl -LO https://github.com/Luch-stream/luch-android/releases/latest/download/lu
 - 📡 [Протокол](PROTOCOL.md): поиск в сети, управляющий канал на JSON, формат медиа по UDP, возможности железа и замер декодеров и [схемы](protocol/README.md) к нему
 - 🏪 [Google Play и служба специальных возможностей](docs/play-accessibility.md)
 - 🇬🇧 [English version](README.md)
+- 🇺🇦 [Українська версія](README.uk.md)
 
 ## Участие и благодарности
 

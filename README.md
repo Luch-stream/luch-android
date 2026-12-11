@@ -9,7 +9,7 @@
   Turns an Android TV, a Google TV box or a projector into a screen you can cast to, and your phone into a sender.
 </p>
 
-<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a></p>
 
 <p align="center">
   <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=flat-square&label=release" alt="Latest release"></a>
@@ -107,6 +107,7 @@ the next ones install by themselves while nothing is playing. More: [install](do
 - 📡 [Protocol](PROTOCOL.md): discovery, the JSON control channel, the UDP media format, hardware capabilities and the benchmark; its [schemas](protocol/README.md)
 - 🏪 [Google Play and the accessibility service](docs/play-accessibility.md)
 - 🇷🇺 [Русская версия](README.ru.md)
+- 🇺🇦 [Українська версія](README.uk.md)
 
 ## Contributing & thanks
 

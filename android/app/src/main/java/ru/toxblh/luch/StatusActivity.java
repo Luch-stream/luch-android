@@ -1514,7 +1514,26 @@ public class StatusActivity extends Activity {
             card.addView(divider());
             card.addView(autoReportsRow());
         }
+        // Last, as in a computer's tray menu: a TV has no notification shade and no tiles to quit from.
+        card.addView(divider());
+        card.addView(tvQuitRow());
         content.addView(card, Ui.below(this, 20));
+    }
+
+    /** "Quit Luch" on a TV: one press of OK would switch the receiver off, so it is asked first, "Cancel" in focus. */
+    private View tvQuitRow() {
+        View quit = Ui.text(this, getString(R.string.quit), 17, Ui.TEXT, false);
+        quit.setPadding(dp(20), dp(14), dp(20), dp(14));
+        quit.setFocusable(true);
+        quit.setClickable(true);
+        quit.setOnClickListener(v -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(R.string.quit_title)
+                .setMessage(Luch.enabled(this) ? R.string.quit_what : R.string.quit_what_off)
+                .setPositiveButton(R.string.quit_yes, (d, w) -> QuitReceiver.quit(this))
+                .setNegativeButton(R.string.rename_cancel, null)
+                .show()
+                .getButton(android.content.DialogInterface.BUTTON_NEGATIVE).requestFocus());
+        return quit;
     }
 
     /** A row that shows a value on the right and does something when pressed. */
@@ -1620,6 +1639,30 @@ public class StatusActivity extends Activity {
         if (AutoReports.available()) diag.add(autoReportsRow());
         if (BuildConfig.DEBUG) diag.add(dryRunRow());
         group(getString(R.string.group_diagnostics), diag.toArray(new View[0]));
+
+        // Last, as in a computer's tray menu.
+        LinearLayout last = new LinearLayout(this);
+        last.setOrientation(LinearLayout.VERTICAL);
+        last.setBackground(Ui.round(this, Ui.CARD, 28, 0));
+        last.addView(quitRow());
+        content.addView(last, Ui.below(this, 22));
+    }
+
+    /**
+     * "Quit Luch": everything stops until Luch is opened again, or the next boot where the receiver is on
+     * (QuitReceiver).
+     */
+    private View quitRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(20), dp(14), dp(20), dp(14));
+        row.addView(Ui.text(this, getString(R.string.quit), 17, Ui.TEXT, false));
+        String what = getString(Luch.enabled(this) ? R.string.quit_what : R.string.quit_what_off);
+        row.addView(Ui.text(this, what, 14, Ui.MUTED, false));
+        row.setFocusable(true);
+        row.setClickable(true);
+        row.setOnClickListener(v -> QuitReceiver.quit(this));
+        return row;
     }
 
     /** "AirPlay TVs paired (N)": the list, one picked is forgotten after a question ("Cancel" in focus). */

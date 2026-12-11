@@ -16,7 +16,8 @@ final class Icons {
     private static final List<String> PROJECTOR = List.of("projector", "проектор", "проєктор", "xgimi", "mogo");
     private static final List<String> COMPUTER = List.of("laptop", "macbook", "imac", "mac mini", "macmini",
             "mac studio", "macstudio", "chromebook", "pixelbook", "galaxy book", "desktop", "linux", "windows",
-            "thinkpad", "ноутбук", "компьютер", "pc", "mac");
+            "thinkpad", "ноутбук", "компьютер", "комп’ютер",
+            "комп'ютер", "pc", "mac");
     private static final List<String> PHONE = List.of("phone", "smartphone", "телефон", "pixel", "iphone", "ipad",
             "galaxy", "tablet", "планшет");
     /** Short words matched only as whole words: "UPC" is no PC, "Machine" no Mac, "Decker" no Deck, "Headphones" no phone. */
