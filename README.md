@@ -9,16 +9,18 @@
   Turns an Android TV, a Google TV box or a projector into a screen you can cast to, and your phone into a sender.
 </p>
 
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
+
 <p align="center">
   <a href="https://github.com/Luch-stream/luch-android/releases/latest"><img src="https://img.shields.io/github/v/release/Luch-stream/luch-android?style=flat-square&label=release" alt="Latest release"></a>
-  <a href="https://github.com/Luch-stream/luch-android/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-android/total?style=flat-square" alt="Downloads"></a>
+  <a href="https://github.com/Luch-stream/luch-android/releases"><img src="https://img.shields.io/github/downloads/Luch-stream/luch-android/total?style=flat-square&label=downloads" alt="Downloads"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="License: GPL-3.0"></a>
   <a href="https://github.com/Luch-stream/luch-android/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Luch-stream/luch-android/build.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Android-you%20are%20here-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android (this repository)">
-  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=windows&logoColor=white" alt="Windows"></a>
+  <img src="https://img.shields.io/badge/Android-FF9F43?style=flat-square&logo=android&logoColor=white" alt="Android (this repository)">
+  <a href="https://github.com/Luch-stream/luch-win"><img src="https://img.shields.io/badge/Windows-555?style=flat-square&logo=data:image/svg%2Bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEgMWgxMC41djEwLjVIMXpNMTIuNSAxSDIzdjEwLjVIMTIuNXpNMSAxMi41aDEwLjVWMjNIMXpNMTIuNSAxMi41SDIzVjIzSDEyLjV6Ii8%2BPC9zdmc%2B&logoColor=white" alt="Windows"></a>
   <a href="https://github.com/Luch-stream/luch-mac"><img src="https://img.shields.io/badge/macOS-555?style=flat-square&logo=apple&logoColor=white" alt="macOS"></a>
   <a href="https://github.com/Luch-stream/luch-linux"><img src="https://img.shields.io/badge/Linux-555?style=flat-square&logo=linux&logoColor=white" alt="Linux"></a>
   <a href="https://github.com/Luch-stream/luch-deck"><img src="https://img.shields.io/badge/Steam%20Deck-555?style=flat-square&logo=steamdeck&logoColor=white" alt="Steam Deck"></a>
@@ -86,7 +88,7 @@ the next ones install by themselves while nothing is playing. More: [install](do
 - 🏠 Your screen and files go over your local network only. No Google services, no analytics. About 6 MB of memory when idle.
 - 🩹 Crash reports carry no log, addresses or names, and one switch turns them off. [Details](docs/crash-reports.md).
 
-## See it
+## Screenshots
 
 <p align="center">
   <img src="https://altlinux.space/Luch/luch-site/raw/branch/main/static/img/luch-projector-poster.webp" width="720" alt="A laptop and a projector show the same video, with Luch's stats in the corner">
@@ -106,7 +108,7 @@ the next ones install by themselves while nothing is playing. More: [install](do
 - 🏪 [Google Play and the accessibility service](docs/play-accessibility.md)
 - 🇷🇺 [Русская версия](README.ru.md)
 
-## Contributing
+## Contributing & thanks
 
 Bugs and ideas: [issues](https://github.com/Luch-stream/luch-android/issues). Thanks to everyone who helped:
 
