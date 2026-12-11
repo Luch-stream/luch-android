@@ -113,6 +113,7 @@ public class AirPlayPhotoTest {
             assertTrue("sealed, as everything after the pairing", tv.photoSealed);
             assertEquals("image/jpeg", tv.photoType);
             assertTrue(tv.assetKey, tv.assetKey.matches("[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}"));
+            assertEquals("Dissolve", tv.photoTransition);
             assertArrayEquals(a, tv.photos.get(0));
             String first = tv.assetKey;
 

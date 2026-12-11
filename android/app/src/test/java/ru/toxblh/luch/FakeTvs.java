@@ -591,7 +591,7 @@ final class FakeTvs {
         volatile boolean busyAtVerify;
         /** What came with each PUT /photo (its bytes, content type, X-Apple-AssetKey), and how it answers one. */
         final List<byte[]> photos = Collections.synchronizedList(new ArrayList<>());
-        volatile String photoType, assetKey;
+        volatile String photoType, assetKey, photoTransition;
         volatile boolean photoSealed;
         volatile int photoAnswer = 200;
         private volatile ServerSocket eventsServer;
@@ -831,6 +831,7 @@ final class FakeTvs {
                 } else if ("/photo".equals(path)) {
                     photoType = r.headers.get("content-type");
                     assetKey = r.headers.get("x-apple-assetkey");
+                    photoTransition = r.headers.get("x-apple-transition");
                     photoSealed = ch != null;
                     photos.add(r.body);
                     code = photoAnswer;
