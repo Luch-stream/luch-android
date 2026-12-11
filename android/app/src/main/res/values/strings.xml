@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name" translatable="false">Luch</string>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Russian shows «Луч»; other languages keep Luch. -->
+    <string name="app_name" tools:ignore="MissingTranslation">Luch</string>
     <string name="notification_text">Ready to receive</string>
     <string name="offer_channel">Incoming screen</string>
     <string name="offer_title">Luch: %s shows its screen</string>
