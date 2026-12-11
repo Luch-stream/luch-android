@@ -201,6 +201,10 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:$camerax"
     implementation "androidx.camera:camera-view:$camerax"
     implementation 'com.google.zxing:core:3.5.3'
+    // AirPlay 2's pairing with a TV (Hap, Srp): X25519, Ed25519, ChaCha20-Poly1305 and HKDF-SHA512 from Bouncy Castle's
+    // lightweight API (MIT licence). Android has X25519 and Ed25519 only from 13 and ChaCha20-Poly1305 from 9, the app
+    // runs from 5.0. R8 keeps only the classes used: the release APK grows by 76 KB (December 2026).
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
 
     // Only for the on-device tests (./gradlew connectedAndroidTest on an emulator); nothing of it goes into the APK.
     androidTestImplementation 'androidx.test:runner:1.6.2'

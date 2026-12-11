@@ -20,7 +20,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The six digits a TV shows when this phone pairs with it (PROTOCOL.md 3a), typed here. The connection's thread asks
+ * The six digits a Luch TV shows when this phone pairs with it (PROTOCOL.md 3a), or the code an AirPlay TV shows (4 to
+ * 8 digits; its AirPlay password where it wants one), typed here. The connection's thread asks
  * and waits; a small window over whatever is on the phone takes the digits, and a notification opens it again when
  * Android does not let it come up by itself (a service starting a window from the background). Once paired, the TV
  * lets this phone in without asking.
@@ -36,10 +37,34 @@ public class PairCode extends Activity {
     private static final long WAIT_S = 150;   // the TV keeps its code for 2 minutes
     private static volatile LinkedBlockingQueue<String> waiting;
     private static volatile String tv;
+    /** An AirPlay TV's code (4 to 8 digits, AirPlayCodes) or password rather than a Luch receiver's six digits. */
+    private static volatile boolean airPlay, password;
+    private static volatile Integer hint;
+    private static volatile String why;
 
     /** The code as typed for {@code tvName}, null when the person gave up or let it be. */
     static String ask(Context context, String tvName) throws InterruptedException {
+        return ask(context, tvName, false, false, null, null);
+    }
+
+    /**
+     * The code an AirPlay TV shows (its digits, cleaned), or its AirPlay password when {@code isPassword}; null when
+     * the person gave up. {@code digits}: the hint ("4 digits"), null for "Code from the TV"; {@code reason}: why it is
+     * asked again (AirPlayPlay.WRONG_CODE, FORGOTTEN), else null. Nothing goes by itself once enough is typed: only
+     * Pair or Enter send it (a TV locks out after wrong codes).
+     */
+    static String askAirPlay(Context context, String tvName, boolean isPassword, Integer digits, String reason)
+            throws InterruptedException {
+        return ask(context, tvName, true, isPassword, digits, reason);
+    }
+
+    private static String ask(Context context, String tvName, boolean ap, boolean pw, Integer digits, String reason)
+            throws InterruptedException {
         LinkedBlockingQueue<String> q = new LinkedBlockingQueue<>();
+        airPlay = ap;
+        password = pw;
+        hint = digits;
+        why = reason;
         waiting = q;
         tv = tvName;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -77,7 +102,9 @@ public class PairCode extends Activity {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(NOTIFICATION, b.setSmallIcon(R.drawable.ic_tray_attention)
                 .setContentTitle(context.getString(R.string.pair_code_title, tvName))
-                .setContentText(context.getString(R.string.pair_code_text)).setContentIntent(tap).setAutoCancel(true)
+                .setContentText(context.getString(!airPlay ? R.string.pair_code_text
+                        : password ? R.string.airplay_password_text : R.string.airplay_code_text))
+                .setContentIntent(tap).setAutoCancel(true)
                 .build());
     }
 
@@ -91,20 +118,39 @@ public class PairCode extends Activity {
             return;
         }
         Ui.theme(this, false);   // the dialog in the phone's dark or light; the field drawn in the dialog's theme
+        boolean ap = airPlay, pw = password;
         EditText digits = new EditText(new android.view.ContextThemeWrapper(this, Compat.alertTheme()));
-        digits.setInputType(InputType.TYPE_CLASS_NUMBER);
-        digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Pairing.DIGITS)});
+        if (pw) {
+            digits.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            digits.setHint(R.string.airplay_password_hint);
+        } else if (ap) {
+            // the phone pad: digits, and the spaces or dashes some type between them (dropped by AirPlayCodes.clean)
+            digits.setInputType(InputType.TYPE_CLASS_PHONE);
+            digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(16)});
+            Integer n = hint;
+            digits.setHint(n != null ? getString(R.string.airplay_code_hint_digits, n) : getString(R.string.airplay_code_hint_tv));
+        } else {
+            digits.setInputType(InputType.TYPE_CLASS_NUMBER);
+            digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Pairing.DIGITS)});
+            digits.setHint("000000");
+        }
         digits.setGravity(Gravity.CENTER);
-        digits.setTextSize(28);
-        digits.setLetterSpacing(0.3f);
-        digits.setHint("000000");
+        digits.setTextSize(pw ? 20 : 28);
+        if (!pw) digits.setLetterSpacing(0.3f);
+        digits.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        digits.setSingleLine(true);
         int pad = (int) (24 * getResources().getDisplayMetrics().density);
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(digits);
+        String text = !ap ? getString(R.string.pair_code_text)
+                : pw ? getString(R.string.airplay_password_text)
+                : getString(R.string.airplay_code_text);
+        if (AirPlayPlay.WRONG_CODE.equals(why)) text = getString(R.string.airplay_code_wrong) + "\n\n" + text;
+        else if (AirPlayPlay.FORGOTTEN.equals(why)) text = getString(R.string.airplay_code_forgotten) + "\n\n" + text;
         AlertDialog d = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.pair_code_title, tv))
-                .setMessage(R.string.pair_code_text)
+                .setMessage(text)
                 .setView(box)
                 .setPositiveButton(R.string.pair_code_ok, (x, w) -> done(digits.getText().toString()))
                 .setNegativeButton(android.R.string.cancel, (x, w) -> done(null))
@@ -127,17 +173,30 @@ public class PairCode extends Activity {
             @Override
             public void afterTextChanged(android.text.Editable s) {
                 if (d.getButton(AlertDialog.BUTTON_POSITIVE) != null) {
-                    d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(s.length() == Pairing.DIGITS);
+                    d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(taken(s.toString()) != null);
                 }
             }
         });
+        // Enter sends what is typed when it can be the code; nothing is ever sent by itself
+        digits.setOnEditorActionListener((v, action, event) -> {
+            if (taken(digits.getText().toString()) == null) return true;
+            done(digits.getText().toString());
+            d.dismiss();
+            return true;
+        });
         d.show();
+    }
+
+    /** What would go to the TV for {@code typed}: the cleaned code, the password as typed, or null (not yet). */
+    private static String taken(String typed) {
+        if (password) return typed.isEmpty() ? null : typed;
+        return airPlay ? AirPlayCodes.clean(typed) : Pairing.cleanCode(typed);
     }
 
     private void done(String code) {
         if (answered) return;
         answered = true;
-        answer(code != null && code.length() == Pairing.DIGITS ? code : null);
+        answer(code == null ? null : taken(code));
         finish();
     }
 

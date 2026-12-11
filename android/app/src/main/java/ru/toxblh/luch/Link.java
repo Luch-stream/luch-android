@@ -56,6 +56,16 @@ final class Link implements TvLink {
         String code() throws InterruptedException;
 
         /**
+         * The code an AirPlay TV shows after it was asked to (4 to 8 digits, cleaned by AirPlayCodes), or its AirPlay
+         * password when {@code password}; null when the person gave up. {@code hint}: the digits the field hints at
+         * (null: "Code from the TV"); {@code why}: why it is asked again ({@link AirPlayPlay#WRONG_CODE},
+         * {@link AirPlayPlay#FORGOTTEN}), else null.
+         */
+        default String airPlayCode(String tvName, boolean password, Integer hint, String why) throws InterruptedException {
+            return null;
+        }
+
+        /**
          * The TV did not bring its screen up ({@code screen_not_shown}, PROTOCOL.md 4): the show waits there a minute
          * for its person to open Luch; the request goes on waiting for the late ready.
          */

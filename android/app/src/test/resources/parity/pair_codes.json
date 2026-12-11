@@ -1,0 +1,141 @@
+{
+ "about": "The code a TV shows while pairing, as the person types it, through each sender's own rule: the digits that go on (spaces and dashes typed between them dropped), or null when it is refused before it reaches the TV. `airplay`: the code an AirPlay TV shows after /pair-pin-start, the SRP password of HAP pair-setup. Its length is the TV's: 4 digits on an Apple TV and on LG, Samsung and Roku TVs (GlitchTip 196: an LG webOS TV), more on others, so a sender takes 4 to 8 digits and lets the TV judge them; its words say \"the code on the TV\", never a number of digits. `luch`: a Luch receiver's own pairing code (PROTOCOL.md 3a), six digits exactly, unchanged. Drivers: luchd airplay::clean_code and pair::clean_code; luch-win tvs::airplay::clean_code and pair::clean_code; the Mac AirPlayCodes.clean and Pairing.cleanCode; Android AirPlayCodes.clean and Pairing.cleanCode. `hints`: how many digits the field hints at for an AirPlay TV, from its TXT `model`, a `manufacturer` and whether its feature bits are another maker's TV SDK (26 or 51): 4 for an Apple TV and the AirPlay 2 TVs of LG, Samsung, Sony, Vizio and Roku, else null (the field says \"code from the TV\"); a hint, never a limit. No sender sends a code by itself once some number of digits is typed: only on OK or Enter (a TV locks out after wrong tries, GlitchTip 179); the senders' own UI tests check that (luch-gui tests/ui.rs, GNOME code.js), not this table.",
+ "rows": [
+  {
+   "id": "airplay-4",
+   "kind": "airplay",
+   "typed": "1234",
+   "want": "1234"
+  },
+  {
+   "id": "airplay-4-spaced",
+   "kind": "airplay",
+   "typed": " 12 34 ",
+   "want": "1234"
+  },
+  {
+   "id": "airplay-4-pasted-over-lines",
+   "kind": "airplay",
+   "typed": "12\r\n34",
+   "want": "1234"
+  },
+  {
+   "id": "airplay-6",
+   "kind": "airplay",
+   "typed": "123456",
+   "want": "123456"
+  },
+  {
+   "id": "airplay-6-dash",
+   "kind": "airplay",
+   "typed": "123-456",
+   "want": "123456"
+  },
+  {
+   "id": "airplay-8",
+   "kind": "airplay",
+   "typed": "1234 5678",
+   "want": "12345678"
+  },
+  {
+   "id": "airplay-3-too-short",
+   "kind": "airplay",
+   "typed": "123",
+   "want": null
+  },
+  {
+   "id": "airplay-9-too-long",
+   "kind": "airplay",
+   "typed": "123456789",
+   "want": null
+  },
+  {
+   "id": "airplay-letter",
+   "kind": "airplay",
+   "typed": "12a4",
+   "want": null
+  },
+  {
+   "id": "airplay-empty",
+   "kind": "airplay",
+   "typed": "  ",
+   "want": null
+  },
+  {
+   "id": "luch-6",
+   "kind": "luch",
+   "typed": "123 456",
+   "want": "123456"
+  },
+  {
+   "id": "luch-4-refused",
+   "kind": "luch",
+   "typed": "1234",
+   "want": null
+  },
+  {
+   "id": "luch-8-refused",
+   "kind": "luch",
+   "typed": "12345678",
+   "want": null
+  }
+ ],
+ "hints": [
+  {
+   "id": "apple-tv",
+   "model": "AppleTV11,1",
+   "manufacturer": "Apple Inc.",
+   "third_party": false,
+   "want": 4
+  },
+  {
+   "id": "lg-by-features",
+   "model": "OLED55C1",
+   "manufacturer": "",
+   "third_party": true,
+   "want": 4
+  },
+  {
+   "id": "lg-by-maker",
+   "model": "",
+   "manufacturer": "LG Electronics",
+   "third_party": false,
+   "want": 4
+  },
+  {
+   "id": "samsung-by-maker",
+   "model": "",
+   "manufacturer": "Samsung",
+   "third_party": false,
+   "want": 4
+  },
+  {
+   "id": "roku-by-maker",
+   "model": "",
+   "manufacturer": "Roku",
+   "third_party": false,
+   "want": 4
+  },
+  {
+   "id": "mac-unknown",
+   "model": "Mac16,10",
+   "manufacturer": "Apple Inc.",
+   "third_party": false,
+   "want": null
+  },
+  {
+   "id": "maker-prefix-only",
+   "model": "",
+   "manufacturer": "Lgx",
+   "third_party": false,
+   "want": null
+  },
+  {
+   "id": "nothing-known",
+   "model": "",
+   "manufacturer": "",
+   "third_party": false,
+   "want": null
+  }
+ ]
+}

@@ -29,6 +29,11 @@ final class OtherLink implements TvLink {
         /** Connects (a Cast app launched, an AirPlay connection opened); the TV's volume when it tells it, else null. */
         JSONObject connect() throws IOException;
 
+        /** The same, with the person at hand for what the TV asks first (an AirPlay TV's code); null: nobody. */
+        default JSONObject connect(Link.Ui ui) throws IOException {
+            return connect();
+        }
+
         /** Shows {@code item}; returns once the TV took it. */
         void show(Item item) throws IOException;
 
@@ -212,7 +217,7 @@ final class OtherLink implements TvLink {
     /** Connects and answers as a receiver's welcome: what this way does (modes), the pictures the TV shows as they are. */
     @Override
     public JSONObject hello(JSONObject hello, String receiverId, Link.Pins pins, Link.Ui ui) throws IOException, JSONException {
-        JSONObject volume = player.connect();
+        JSONObject volume = player.connect(ui);
         JSONArray modes = new JSONArray();
         for (String c : tv.can()) if (!"volume".equals(c)) modes.put(c);
         JSONObject w = new JSONObject().put("t", "welcome").put("id", tv.id).put("name", tv.name).put("model", tv.model)

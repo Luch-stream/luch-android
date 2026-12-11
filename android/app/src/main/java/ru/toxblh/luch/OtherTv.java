@@ -24,6 +24,13 @@ final class OtherTv {
     String connectionManager, connectionManagerType;
     /** AirPlay: the feature bits of its TXT {@code features} (two 32-bit words). */
     final long features;
+    /**
+     * AirPlay: its TXT {@code flags} (status: 0x8 a code, 0x80 a password, 0x200 a one-time pairing), {@code manufacturer}
+     * (the code's hint), and {@code acl} 1 (its Home lets only the people of the home use it).
+     */
+    long statusFlags;
+    String manufacturer = "";
+    boolean homeOnly;
 
     private OtherTv(String way, String id, String name, String model, String address, int port, String avTransport,
                     String avType, String rendering, String renderingType, long features) {
@@ -64,8 +71,12 @@ final class OtherTv {
         if (device == null || device.isEmpty()) return null;
         long f = features(orEmpty(txt.get("features")));
         if (!bit(f, F_VIDEO)) return null;
-        return new OtherTv(AIRPLAY, "airplay:" + device.toLowerCase(Locale.ROOT), instance, orEmpty(txt.get("model")),
-                address, port, null, null, null, null, f);
+        OtherTv tv = new OtherTv(AIRPLAY, "airplay:" + device.toLowerCase(Locale.ROOT), instance,
+                orEmpty(txt.get("model")), address, port, null, null, null, null, f);
+        tv.statusFlags = word(orEmpty(txt.get("flags")));
+        tv.manufacturer = orEmpty(txt.get("manufacturer"));
+        tv.homeOnly = "1".equals(orEmpty(txt.get("acl")).trim());
+        return tv;
     }
 
     /**
@@ -108,8 +119,8 @@ final class OtherTv {
         switch (way) {
             case CAST:
             case DLNA: return Arrays.asList("media", "photo", "volume");
-            // AirPlay 1's /play: videos and sound by link. Photos need /photo, which receivers without HomeKit
-            // pairing (the only ones the phone reaches) refuse, or mirroring (FairPlay): neither is here.
+            // Videos and sound by link: the play queue of a paired AirPlay 2 TV, else AirPlay 1's /play. Photos would
+            // need /photo with the picture's bytes, or mirroring: neither is here yet.
             case AIRPLAY: return Collections.singletonList("media");
             default: return Collections.emptyList();
         }
@@ -131,8 +142,22 @@ final class OtherTv {
 
     // ---- AirPlay's feature bits (luch-linux airplay/mod.rs) ----
 
-    static final int F_VIDEO = 0, F_PHOTO = 1, F_SCREEN = 7, F_FAIRPLAY = 14;
+    static final int F_VIDEO = 0, F_PHOTO = 1, F_SCREEN = 7, F_FAIRPLAY = 14, F_THIRD_PARTY = 26, F_VIDEO_V2 = 49,
+            F_THIRD_PARTY_TV = 51;
     private static final int[] HOMEKIT = {38, 43, 46, 48};
+
+    /** Status flags (TXT {@code flags}, /info's {@code statusFlags}), as OwnTone's airplay_status_flags. */
+    static final long SF_PIN = 1 << 3, SF_PASSWORD = 1 << 7, SF_ONE_TIME_PAIRING = 1 << 9, SF_BUSY = 1 << 17;
+
+    /** A TV of another maker than Apple (a TV's AirPlay SDK): it pairs with {@code X-Apple-HKP: 3} only. */
+    static boolean thirdParty(long f) {
+        return bit(f, F_THIRD_PARTY) || bit(f, F_THIRD_PARTY_TV);
+    }
+
+    /** How many digits its code likely has, for the field's hint (AirPlayCodes.hint). */
+    Integer codeHint() {
+        return AirPlayCodes.hint(model, manufacturer, thirdParty(features));
+    }
 
     /** "0x4A7FCFD5,0x38174FDE": the low word, then the high one. */
     static long features(String s) {
@@ -154,7 +179,7 @@ final class OtherTv {
         return (f >>> b & 1) == 1;
     }
 
-    /** It pairs the HomeKit way: its /play then wants a paired connection, which the phone does not make yet. */
+    /** It pairs the HomeKit way (AirPlay 2): a paired, sealed connection first (AirPlayPlay). */
     boolean homekit() {
         for (int b : HOMEKIT) if (bit(features, b)) return true;
         return false;
@@ -212,7 +237,8 @@ final class OtherTv {
         if (!(o instanceof OtherTv)) return false;
         OtherTv t = (OtherTv) o;
         return id.equals(t.id) && name.equals(t.name) && address.equals(t.address) && port == t.port
-                && java.util.Objects.equals(avTransport, t.avTransport) && features == t.features;
+                && java.util.Objects.equals(avTransport, t.avTransport) && features == t.features
+                && statusFlags == t.statusFlags;
     }
 
     @Override

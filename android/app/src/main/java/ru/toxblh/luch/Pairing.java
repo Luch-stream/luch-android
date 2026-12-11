@@ -37,6 +37,22 @@ final class Pairing {
     }
 
     /** A fresh code for the TV to show. */
+    /**
+     * A Luch receiver's code as typed: its six digits alone (spaces, dashes, tabs and line ends between them dropped),
+     * or null when it cannot be one (luch-parity's spec/pair_codes.json, kind "luch").
+     */
+    static String cleanCode(String typed) {
+        if (typed == null) return null;
+        StringBuilder d = new StringBuilder();
+        for (int i = 0; i < typed.length(); i++) {
+            char c = typed.charAt(i);
+            if (c == ' ' || c == '-' || c == '\t' || c == '\n' || c == '\r') continue;
+            if (c < '0' || c > '9') return null;
+            d.append(c);
+        }
+        return d.length() == DIGITS ? d.toString() : null;
+    }
+
     static String newCode() {
         StringBuilder b = new StringBuilder(DIGITS);
         for (int i = 0; i < DIGITS; i++) b.append((char) ('0' + RANDOM.nextInt(10)));

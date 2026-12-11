@@ -21,12 +21,19 @@ final class BPlist {
 
     /** A binary property list ("bplist00") of one dictionary, its keys in the order given. */
     static byte[] encode(Map<String, Object> dict) {
+        return encodeAny(dict);
+    }
+
+    /**
+     * A binary property list of any value: a Map (keys in their order), a List, byte[] (data), a String, a Boolean, a
+     * Double or Float (real), a BigInteger or another Number (integer). As AirPlay 2's SETUP and its play queue's
+     * commands nest them.
+     */
+    static byte[] encodeAny(Object top) {
         List<Object> objects = new ArrayList<>();
-        objects.add(dict);
-        objects.addAll(dict.keySet());
-        objects.addAll(dict.values());
+        java.util.IdentityHashMap<Object, Integer> firsts = flatten(top, objects);
         int n = objects.size();
-        int refSize = n < 256 ? 1 : 2;
+        int refSize = n < 256 ? 1 : n < 65536 ? 2 : 4;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.write("bplist00".getBytes(StandardCharsets.US_ASCII), 0, 8);
         long[] offsets = new long[n];
@@ -34,9 +41,19 @@ final class BPlist {
             offsets[i] = out.size();
             Object o = objects.get(i);
             if (o instanceof Map) {
-                marker(out, 0xD, dict.size());
-                for (int k = 0; k < dict.size(); k++) sized(out, 1 + k, refSize);
-                for (int k = 0; k < dict.size(); k++) sized(out, 1 + dict.size() + k, refSize);
+                Map<?, ?> m = (Map<?, ?>) o;
+                marker(out, 0xD, m.size());
+                int first = firsts.get(o);
+                for (int k = 0; k < 2 * m.size(); k++) sized(out, first + k, refSize);
+            } else if (o instanceof List) {
+                List<?> l = (List<?>) o;
+                marker(out, 0xA, l.size());
+                int first = firsts.get(o);
+                for (int k = 0; k < l.size(); k++) sized(out, first + k, refSize);
+            } else if (o instanceof byte[]) {
+                byte[] b = (byte[]) o;
+                marker(out, 0x4, b.length);
+                out.write(b, 0, b.length);
             } else {
                 scalar(out, o);
             }
@@ -54,12 +71,42 @@ final class BPlist {
         return out.toByteArray();
     }
 
+    /**
+     * Breadth first: each container's children (a dictionary's keys, then its values) as one run of objects; where each
+     * container's run starts.
+     */
+    private static java.util.IdentityHashMap<Object, Integer> flatten(Object top, List<Object> objects) {
+        java.util.IdentityHashMap<Object, Integer> firsts = new java.util.IdentityHashMap<>();
+        objects.add(top);
+        for (int i = 0; i < objects.size(); i++) {
+            Object o = objects.get(i);
+            if (o instanceof Map) {
+                firsts.put(o, objects.size());
+                Map<?, ?> m = (Map<?, ?>) o;
+                for (Object k : m.keySet()) objects.add(String.valueOf(k));
+                for (Object v : m.values()) objects.add(v == null ? "" : v);
+            } else if (o instanceof List) {
+                firsts.put(o, objects.size());
+                for (Object v : (List<?>) o) objects.add(v == null ? "" : v);
+            }
+        }
+        return firsts;
+    }
+
     private static void scalar(ByteArrayOutputStream out, Object o) {
         if (o instanceof Boolean) {
             out.write((Boolean) o ? 0x09 : 0x08);
         } else if (o instanceof Double || o instanceof Float) {
             out.write(0x23);
             sized(out, Double.doubleToLongBits(((Number) o).doubleValue()), 8);
+        } else if (o instanceof java.math.BigInteger && ((java.math.BigInteger) o).bitLength() >= 64) {
+            // past a signed 64-bit integer: 16 bytes, as Apple writes an unsigned 64-bit value
+            out.write(0x14);
+            byte[] b = ((java.math.BigInteger) o).toByteArray();
+            for (int i = 0; i < 16; i++) {
+                int from = b.length - 16 + i;
+                out.write(from >= 0 ? b[from] : (((java.math.BigInteger) o).signum() < 0 ? 0xFF : 0));
+            }
         } else if (o instanceof Number) {
             long v = ((Number) o).longValue();
             if (v >= 0 && v < 256) {
@@ -112,27 +159,74 @@ final class BPlist {
         }
     }
 
+    @SuppressWarnings("unchecked")
     private static Map<String, Object> binary(byte[] b) {
+        Object top = binaryAny(b);
+        return top instanceof Map ? (Map<String, Object>) top : new LinkedHashMap<>();
+    }
+
+    /**
+     * Any binary property list: dictionaries (LinkedHashMap), arrays (List), data (byte[]), strings, integers (Long; a
+     * 16-byte one as BigInteger when past a Long), reals (Double), booleans. Null when unreadable. Nested at most 32 deep.
+     */
+    static Object decodeAny(byte[] b) {
+        try {
+            if (b.length >= 8 && new String(b, 0, 8, StandardCharsets.US_ASCII).equals("bplist00")) return binaryAny(b);
+        } catch (RuntimeException bad) {
+            // unreadable
+        }
+        return null;
+    }
+
+    private static Object binaryAny(byte[] b) {
         int t = b.length - 32;
         int offSize = b[t + 6], refSize = b[t + 7];
         long objects = get(b, t + 8, 8);
         // each object takes a byte at least: a count past the data is a broken (or hostile) list, not an allocation
-        if (objects < 0 || objects > b.length || offSize < 1 || refSize < 1) return new LinkedHashMap<>();
+        if (objects < 0 || objects > b.length || offSize < 1 || refSize < 1) return null;
         int n = (int) objects, top = (int) get(b, t + 16, 8), table = (int) get(b, t + 24, 8);
         long[] offsets = new long[n];
         for (int i = 0; i < n; i++) offsets[i] = get(b, table + i * offSize, offSize);
-        Map<String, Object> out = new LinkedHashMap<>();
-        int at = (int) offsets[top];
+        return object(b, offsets, refSize, top, 0);
+    }
+
+    private static Object object(byte[] b, long[] offsets, int refSize, int index, int depth) {
+        if (depth > 32) throw new IllegalArgumentException("nested too deep");
+        int at = (int) offsets[index];
         int m = b[at] & 0xFF;
-        if (m >> 4 != 0xD) return out;
-        int[] count = count(b, at);
-        int keys = count[1];
-        for (int k = 0; k < count[0]; k++) {
-            Object key = object(b, (int) offsets[(int) get(b, keys + k * refSize, refSize)]);
-            Object val = object(b, (int) offsets[(int) get(b, keys + (count[0] + k) * refSize, refSize)]);
-            if (key instanceof String) out.put((String) key, val);
+        switch (m >> 4) {
+            case 0xD: {
+                int[] c = count(b, at);
+                Map<String, Object> out = new LinkedHashMap<>();
+                for (int k = 0; k < c[0]; k++) {
+                    Object key = object(b, offsets, refSize, (int) get(b, c[1] + k * refSize, refSize), depth + 1);
+                    Object val = object(b, offsets, refSize, (int) get(b, c[1] + (c[0] + k) * refSize, refSize), depth + 1);
+                    if (key instanceof String) out.put((String) key, val);
+                }
+                return out;
+            }
+            case 0xA: {
+                int[] c = count(b, at);
+                List<Object> out = new ArrayList<>();
+                for (int k = 0; k < c[0]; k++) {
+                    out.add(object(b, offsets, refSize, (int) get(b, c[1] + k * refSize, refSize), depth + 1));
+                }
+                return out;
+            }
+            case 0x4: {
+                int[] c = count(b, at);
+                return java.util.Arrays.copyOfRange(b, c[1], c[1] + c[0]);
+            }
+            case 0x1: {
+                int size = 1 << (m & 0xF);
+                if (size == 16) {
+                    java.math.BigInteger v = new java.math.BigInteger(java.util.Arrays.copyOfRange(b, at + 1, at + 17));
+                    return v.bitLength() < 64 ? (Object) v.longValue() : v;
+                }
+                return get(b, at + 1, size);
+            }
+            default: return scalarAt(b, at);
         }
-        return out;
     }
 
     /** {count, where its contents start} of the object at {@code at}. */
@@ -143,7 +237,7 @@ final class BPlist {
         return new int[]{(int) get(b, at + 2, size), at + 2 + size};
     }
 
-    private static Object object(byte[] b, int at) {
+    private static Object scalarAt(byte[] b, int at) {
         int m = b[at] & 0xFF;
         switch (m >> 4) {
             case 0x0: return m == 0x09 ? Boolean.TRUE : m == 0x08 ? Boolean.FALSE : null;
