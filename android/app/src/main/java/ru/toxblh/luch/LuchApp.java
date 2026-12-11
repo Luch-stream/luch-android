@@ -14,6 +14,7 @@ public class LuchApp extends Application {
         Reports.install(this);
         ReportActivity.clearVoice(this, null); // a problem report's recording left by a process that was killed
         AutoReports.kick(this); // a crash's report from the last run, and any that did not go then
+        ReportDelivery.kick(this); // problem reports kept because they did not reach the server yet
         AirPlayPlay.pairings = AirPlayPairings.of(this); // the AirPlay TVs paired with, kept across runs
     }
 }

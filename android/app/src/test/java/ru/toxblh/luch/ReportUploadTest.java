@@ -626,4 +626,20 @@ public class ReportUploadTest {
             assertEquals("slow down", f.detail);
         }
     }
+
+    /** A 429's Retry-After reaches the queue, in seconds or as a date; nonsense is nothing. */
+    @Test
+    public void retryAfterIsRead() throws Exception {
+        answers.add(new Object[]{429, "{\"detail\":\"slow down\"}", "Retry-After: 120"});
+        try {
+            new ReportUpload(ReportUpload.Dsn.parse(dsn())).sendEvent(new JSONObject().put("event_id", EVENT_ID), "0.7.1");
+            fail("a 429 is no success");
+        } catch (ReportUpload.Failure f) {
+            assertEquals(ReportUpload.Why.TOO_MANY, f.why);
+            assertEquals(120_000, f.retryAfterMs);
+        }
+        assertEquals(30_000, ReportUpload.retryAfter("Wed, 21 Oct 2015 07:28:30 GMT", 1445412480000L));
+        assertEquals(0, ReportUpload.retryAfter("soon", 0));
+        assertEquals(24L * 3600_000, ReportUpload.retryAfter("999999", 0));
+    }
 }
