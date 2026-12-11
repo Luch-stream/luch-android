@@ -276,9 +276,12 @@ final class AirPlayPlay implements OtherLink.Player {
 
     @Override
     public void show(OtherLink.Item item) throws IOException {
-        if (item.photo) throw new Link.Failure("unsupported", "AirPlay shows no photos from this phone");
         AirPlayConn c = conn;
         if (c == null) throw new IOException("not connected");
+        if (item.photo) {
+            photo(c, item);
+            return;
+        }
         boolean queue = c.sealed() && OtherTv.bit(features(), OtherTv.F_VIDEO_V2);
         // what the TV says from now on is about this item: forgotten before it is sent, not after
         synchronized (this) {
@@ -297,6 +300,60 @@ final class AirPlayPlay implements OtherLink.Player {
             setRate(c, item.paused ? 0 : 1);
         } else {
             playV1(c, item, uuid);
+        }
+    }
+
+    /** What is said when a photo cannot go: the TV shows none by its bytes, or refused this one (luchd's NO_PHOTO). */
+    static final String NO_PHOTO = "it shows no photos by link";
+    /** The most of a photo's bytes sent: a JPEG made to fit 3840x2160 is a few MB. */
+    static final int PHOTO_MAX = 32 << 20;
+
+    /**
+     * A photo as luchd's play.rs shows it: {@code PUT /photo} with the JPEG's bytes (read from the phone's own link to
+     * it), each its own {@code X-Apple-AssetKey}, on the paired, sealed connection of a TV with feature 1. Anything but
+     * a JPEG is refused, never sent (the plan makes other kinds a JPEG: imageTypes). A video's play queue is ended
+     * first: the photo replaces it.
+     */
+    private void photo(AirPlayConn c, OtherLink.Item item) throws IOException {
+        if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) throw new Link.Failure("unsupported", NO_PHOTO);
+        byte[] jpeg = read(item.url, PHOTO_MAX);
+        if (jpeg.length < 4 || (jpeg[0] & 0xFF) != 0xFF || (jpeg[1] & 0xFF) != 0xD8) {
+            throw new Link.Failure("unsupported", NO_PHOTO + ": only a JPEG goes as it is");
+        }
+        if (streamId != null) {
+            try {
+                stop();
+            } catch (IOException gone) {
+                // the session is ended here all the same
+            }
+        }
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("X-Apple-AssetKey", upperUuid());
+        h.put("X-Apple-Transition", "Dissolve");
+        AirPlayConn.Message r = c.request("PUT", "/photo", h, "image/jpeg", jpeg);
+        if (r.code() != 200) throw new Link.Failure("unsupported", NO_PHOTO + " (it answered " + r.code() + ")");
+    }
+
+    /** The bytes at {@code url} (the phone's own ShareServer), at most {@code max}. */
+    static byte[] read(String url, int max) throws IOException {
+        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        h.setConnectTimeout(5000);
+        h.setReadTimeout(30000);
+        try {
+            if (h.getResponseCode() != 200) throw new IOException("the photo's link answered " + h.getResponseCode());
+            long n = h.getContentLength();   // an int: getContentLengthLong is from Android 7
+            if (n > max) throw new Link.Failure("unsupported", NO_PHOTO + ": too big (" + n / (1 << 20) + " MB)");
+            try (java.io.InputStream in = h.getInputStream()) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(n > 0 ? (int) n : 1 << 16);
+                byte[] buf = new byte[1 << 16];
+                for (int k; (k = in.read(buf)) > 0; ) {
+                    if (out.size() + k > max) throw new Link.Failure("unsupported", NO_PHOTO + ": too big");
+                    out.write(buf, 0, k);
+                }
+                return out.toByteArray();
+            }
+        } finally {
+            h.disconnect();
         }
     }
 
