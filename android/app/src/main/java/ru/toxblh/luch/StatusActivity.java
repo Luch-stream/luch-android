@@ -113,7 +113,6 @@ public class StatusActivity extends Activity {
         // Made again after a language choice (or a rotation): stay on the page that was open.
         page = state != null ? state.getInt("page", PAGE_TVS)
                 : getSharedPreferences("luch", MODE_PRIVATE).getInt("phone_page", PAGE_TVS);
-        Luch.setQuit(this, false);   // opening Luch brings it back
         if (Luch.enabled(this)) LuchService.start(this);
         Ui.bars(this, Ui.BG);
         scroll = new ScrollView(this);

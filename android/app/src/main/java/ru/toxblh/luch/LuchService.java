@@ -71,6 +71,8 @@ public class LuchService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        // Whoever starts the receiver (the app, the tile, a boot, another app: it is exported) ends a quit.
+        Luch.setQuit(this, false);
         // The foreground first, before anything that could take time.
         goForeground();
         if (refused) return;

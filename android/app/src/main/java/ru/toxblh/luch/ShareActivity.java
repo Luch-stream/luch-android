@@ -60,7 +60,6 @@ public class ShareActivity extends Activity implements CastService.Progress {
     protected void onCreate(Bundle state) {
         Ui.theme(this, false);   // its dialogs match the phone's dark or light
         super.onCreate(state);
-        Luch.setQuit(this, false);   // sharing to a TV brings Luch back
         mirror = getIntent().getComponent() != null && getIntent().getComponent().getClassName().endsWith("ShareMirrorActivity");
         uris = uris(getIntent());
         text = getIntent().getStringExtra(Intent.EXTRA_TEXT);
