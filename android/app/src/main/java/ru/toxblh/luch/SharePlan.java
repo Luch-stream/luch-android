@@ -220,14 +220,15 @@ final class SharePlan {
     /**
      * The same plan for a receiver that said {@code image_types} in its welcome: a photo it does not read (a HEIC on a
      * TV without HEIF) goes as a JPEG made from it, when this phone reads it ({@code phoneReads}); else as it is, as
-     * to a receiver that says no list. The rest go as the originals. A DLNA TV (OtherLink's welcome says its
-     * {@code way}) gets every photo this phone reads as a JPEG made to fit (PhotoFit): its own viewer shows black for
+     * to a receiver that says no list. The rest go as the originals. A DLNA or AirPlay TV (OtherLink's welcome says
+     * its {@code way}) gets every photo this phone reads as a JPEG made to fit (PhotoFit): its own viewer shows black for
      * what it cannot take (an LG and a phone's 50 MP or Ultra HDR original), and says nothing.
      */
     SharePlan forReceiver(JSONObject welcome, List<String> phoneReads) {
         JSONArray tv = welcome == null ? null : welcome.optJSONArray("image_types");
         if (kind != Kind.PHOTOS || tv == null) return this;
-        boolean fit = OtherTv.DLNA.equals(welcome.optString("way"));
+        // a DLNA TV's viewer, and an AirPlay TV's PUT /photo, which carries the bytes read whole
+        boolean fit = OtherTv.DLNA.equals(welcome.optString("way")) || OtherTv.AIRPLAY.equals(welcome.optString("way"));
         List<Thing> out = new ArrayList<>();
         boolean changed = false;
         for (Thing t : things) {
