@@ -40,8 +40,10 @@ gives (`session.rs` `legacy_link`, `fairplay.rs`):
 The XGIMI's RTSP listens on 7001, and the TV insists on FairPlay.
 
 The same session also carries **photos as stills** on TVs without `PUT /photo` (`still.rs`, the Mac's
-`AirPlayStills.swift`). A photo becomes one H.264 IDR picture, sent three times in a row and again every 10 s. The
-phone's photos currently go only by `PUT /photo`. Stills would come almost for free once the picture stream exists.
+`AirPlayStills.swift`). A photo becomes one H.264 IDR picture, encoded once as two IDRs with different `idr_pic_id`s
+that take turns (two IDRs in a row must not share an id). luchd sends it again on each keyframe request and every
+10 s; the Mac also sends it three times in a row for XGIMI's decoder. The phone's photos to AirPlay 2 TVs are being
+added by `PUT /photo` only (feature bit 1). Stills would come almost for free once the picture stream exists.
 
 ## Scope
 
@@ -61,10 +63,10 @@ The figures assume one person or agent working on JVM tests against a fake TV, a
 | Session `SETUP`/`RECORD`, events, NTP timing server, `/feedback` | screen.rs 1–2, AirPlayMirror.swift | ~600 lines | 2 days |
 | Picture stream: 128-byte header, avcC/hvc1 packet, ChaCha20 seal with the `DataStream-Salt` key, heartbeat; fed from the existing encoder | screen.rs 4, AirPlayScreen.swift | ~500 lines | 2 days |
 | A fake AirPlay 2 mirroring TV in the JVM tests, and parity rows (the frame header, the stream key, the first sealed frame, byte for byte against luchd) | luchd `airplay/fake.rs`, the Mac's FakeAppleTV | ~400 lines | 1–2 days |
-| Sound: ALAC (or AAC-ELD) frames, RTP, sync packets, latency profile | screen.rs 5–6, AirPlaySound.swift, AirPlayRTP.swift | ~600 lines | 2–3 days |
+| Sound: verbatim ALAC (else PCM, `ct` 1, as luchd), RTP, sync packets, latency profile | screen.rs 5–6, AirPlaySound.swift, AirPlayRTP.swift | ~600 lines | 2–3 days |
 | Photos as stills: one IDR per photo, sent in bursts and on keyframe requests | still.rs, AirPlayStills.swift | ~400 lines | 1 day |
-| Old way with FairPlay: SAP m1–m4, `ekey`/`eiv`, AES-CBC sound, AES-CTR picture (a port of FairPlay.swift and its tables, with doubletake's vectors as tests) | fairplay.rs (~2500 lines with tables), FairPlay.swift + FairPlayTables.swift (~1250) | ~1500 lines | 3–5 days |
-| UI: an AirPlay TV in the screen picker, its code prompt (already there for videos), stop and errors | MirrorActivity | small | 1 day |
+| Old way with FairPlay: SAP m1–m4, `ekey`/`eiv`, the raw pair-verify where feature 27 is set (`hap.rs` `raw`; the stream key then hashed with its X25519 secret), AES-CBC sound, AES-CTR picture (a port of FairPlay.swift and its tables, with doubletake's vectors as tests) | fairplay.rs (~2500 lines with tables), FairPlay.swift + FairPlayTables.swift (~1250) | ~1500 lines | 3–5 days |
+| UI: an AirPlay TV in the screen picker, its code prompt (already there for videos), stop and errors | `ShareActivity` / `StatusActivity` (MediaProjection consent), `Ways`, `ScreenAsk` | small | 1 day |
 
 That comes to about **two weeks** for everything, or **about one week** for the picture alone to paired AirPlay 2
 TVs (the first three rows and the UI).
@@ -72,7 +74,7 @@ TVs (the first three rows and the UI).
 ## Risks and checks
 
 - **Device checks.** None of this is proven until it runs on a real Apple TV, LG or Samsung TV and an XGIMI. The JVM
-  tests against a fake TV only show that the bytes match luchd's. Old phones need the API 21/23/24 emulators for the
+  tests against a fake TV only show that the bytes match luchd's. Old phones need the Android 5.0, 6.0, 7.0 and 14 emulators for the
   plain-Java parts (AGENTS.md).
 - **Encoder output.** Some phone encoders put SEI or B-frames where an AirPlay TV's decoder refuses them. The Mac
   needed `H264.lowDelaySPS` and no SEI ahead of the slice for XGIMI.
