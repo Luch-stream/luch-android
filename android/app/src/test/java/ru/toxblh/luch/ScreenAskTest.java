@@ -202,6 +202,57 @@ public class ScreenAskTest {
         }
     }
 
+    /**
+     * Cancel is pressed on the main thread (the dialog's button): closing a TLS socket writes its close_notify, which
+     * Android's StrictMode refuses there (NetworkOnMainThreadException, LUCH-6H). The socket is closed elsewhere and
+     * the press returns at once, however slow the close.
+     */
+    @Test
+    public void cancelClosesTheSocketOffTheCallingThread() throws Exception {
+        CountDownLatch connecting = new CountDownLatch(1), closed = new CountDownLatch(1);
+        Thread[] closedOn = new Thread[1];
+        Socket slow = new Socket() {
+            @Override
+            public void connect(java.net.SocketAddress at, int timeout) throws java.io.IOException {
+                connecting.countDown();
+                try {
+                    closed.await(5, TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                }
+                throw new java.net.SocketException("closed");
+            }
+
+            @Override
+            public synchronized void close() throws java.io.IOException {
+                closedOn[0] = Thread.currentThread();
+                try {
+                    Thread.sleep(1000);   // a close_notify on a slow network
+                } catch (InterruptedException ignored) {
+                }
+                super.close();
+                closed.countDown();
+            }
+        };
+        ScreenAsk.Run run = new ScreenAsk.Run();
+        Thread t = new Thread(() -> {
+            try {
+                run.ask(slow, new InetSocketAddress("127.0.0.1", 9), keys("/fake-tv.p12", "faketv"),
+                        Collections.<byte[]>emptyList(), ScreenAsk.request(TV_ID, "Living room TV", null), st -> { });
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        t.start();
+        assertTrue(connecting.await(5, TimeUnit.SECONDS));
+        long t0 = System.nanoTime();
+        run.cancel();
+        assertTrue("cancel waited for the close", System.nanoTime() - t0 < 500_000_000L);
+        assertTrue(closed.await(5, TimeUnit.SECONDS));
+        assertNotNull(closedOn[0]);
+        assertFalse("closed on the caller's thread", closedOn[0] == Thread.currentThread());
+        t.join(5000);
+    }
+
     @Test
     public void nobodyListeningIsAFailure() throws Exception {
         java.net.ServerSocket gone = new java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress());

@@ -217,16 +217,24 @@ final class ScreenAsk {
         private volatile Socket socket;
         private volatile boolean cancelled;
 
+        /**
+         * Withdraws the request. Called on the main thread (the dialog's Cancel): closing a TLS socket writes its
+         * close_notify, network that StrictMode refuses there (NetworkOnMainThreadException, LUCH-6H), so the socket
+         * is closed on a thread of its own.
+         */
         void cancel() {
             cancelled = true;
             Socket s = socket;
-            if (s != null) {
+            if (s == null) return;
+            Thread t = new Thread(() -> {
                 try {
                     s.close();
                 } catch (IOException ignored) {
                     // closed already
                 }
-            }
+            }, "luch-ask-close");
+            t.setDaemon(true);
+            t.start();
         }
 
         boolean cancelled() {
