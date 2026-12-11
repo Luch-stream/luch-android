@@ -43,6 +43,11 @@ final class OtherLink implements TvLink {
         /** What the TV is doing now: news within {@code ms} (Cast), or asked after waiting up to {@code ms}. */
         Seen poll(long ms) throws IOException;
 
+        /** Whether a photo's bytes go from the phone itself (AirPlay's PUT /photo): then no TV fetches its link. */
+        default boolean sendsPhotoBytes() {
+            return false;
+        }
+
         /**
          * After {@link #show} threw: whether the TV may have the item all the same (a link it took and does not play,
          * an answer that never came while it loads), so what it shows is this phone's to stop. False: refused outright.
@@ -476,7 +481,8 @@ final class OtherLink implements TvLink {
         say("photo " + (i + 1) + "/" + items.length() + " on " + tv.way + " (" + tv.model + "): "
                 + (item.fitted ? "a JPEG made to fit" : ImageTypes.normal(item.mime)) + ", taken in " + (now() - t0) + " ms");
         synchronized (this) {
-            photoUrl = item.url;
+            // a TV the phone gives the bytes to fetches nothing: no fetch to check (a false photo_not_fetched else)
+            photoUrl = player.sendsPhotoBytes() ? null : item.url;
             photoNo = i + 1;
             photoCount = items.length();
             photoAt = now();

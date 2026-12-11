@@ -270,7 +270,7 @@ public class AirPlayPhotoTest {
                 l.request(photos(Arrays.asList("http://127.0.0.1:1/abc/0/a.jpg"), "image/jpeg", 0), "photo_ready", null);
                 fail("refused");
             } catch (IOException expected) {
-                // said, never sent
+                assertTrue(expected.getMessage(), expected.getMessage().contains("not a link of this phone's"));
             }
             assertFalse(tv.log.contains("PUT /photo"));
             l.close();
@@ -318,5 +318,36 @@ public class AirPlayPhotoTest {
         java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
         Hap.Channel.control(secret, false).sealTo(o, head, body);
         assertArrayEquals(Hap.Channel.control(secret, false).seal(Hap.concat(head, body)), o.toByteArray());
+    }
+
+    /** The phone carries the bytes: no fetch to check, so no photo_not_fetched report for a photo shown. */
+    @Test
+    public void aPhotoShownIsNotReportedAsNeverFetched() throws Exception {
+        try (FakeTvs.AirPlay2 tv = photoTv(); ShareServer srv = new ShareServer(LOOPBACK, elsewhere())) {
+            String url = srv.share(source(jpeg(1)), "image/jpeg", "a.jpg", "127.0.0.1");
+            OtherLink l = OtherLink.open(tv.tv());
+            List<String> problems = java.util.Collections.synchronizedList(new ArrayList<>());
+            l.diag(new OtherLink.Diag() {
+                @Override
+                public ShareServer.Fetched fetched(String u) {
+                    return srv.fetched(u);
+                }
+
+                @Override
+                public void say(String line) {
+                }
+
+                @Override
+                public void problem(String what, String detail) {
+                    problems.add(what + ": " + detail);
+                }
+            }, 300);
+            l.hello(new JSONObject(), "x", null, null);
+            l.request(photos(Arrays.asList(url), "image/jpeg", 0), "photo_ready", null);
+            assertTrue(tv.saw("PUT /photo", 2000));
+            Thread.sleep(2500);   // the check's time and the watcher's polls after it
+            assertTrue(problems.toString(), problems.isEmpty());
+            l.close();
+        }
     }
 }

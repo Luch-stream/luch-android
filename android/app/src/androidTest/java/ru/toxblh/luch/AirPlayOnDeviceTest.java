@@ -180,7 +180,7 @@ public class AirPlayOnDeviceTest {
             ShareServer.readOwn("http://127.0.0.1:1/none.jpg", AirPlayPlay.photoMax);
             fail("nothing there");
         } catch (IOException expected) {
-            // said, not hung
+            assertTrue(expected.getMessage(), expected.getMessage().contains("not a link of this phone's"));
         }
     }
 
