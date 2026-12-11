@@ -203,19 +203,37 @@ final class BPlist {
         final byte[] b;
         final long[] offsets;
         final int refSize, end;
+        /** Each object decoded once and shared where referenced again: fan-out cannot multiply copies of data. */
+        final Object[] done;
         int nodes;
+        /** Bytes copied out of the list (data, strings) at most twice its size. */
+        long copied;
 
         Reader(byte[] b, long[] offsets, int refSize, int end) {
             this.b = b;
             this.offsets = offsets;
             this.refSize = refSize;
             this.end = end;
+            this.done = new Object[offsets.length];
         }
 
         Object object(int index, int depth) {
             if (depth > 32) throw new IllegalArgumentException("nested too deep");
             if (++nodes > MAX_NODES) throw new IllegalArgumentException("too many objects");
             if (index < 0 || index >= offsets.length) throw new IllegalArgumentException("a reference past the list");
+            Object seen = done[index];
+            if (seen != null) return seen;
+            Object o = decode(index, depth);
+            if (o != null) done[index] = o;
+            return o;
+        }
+
+        private void copy(long n) {
+            copied += n;
+            if (copied > 2L * b.length) throw new IllegalArgumentException("more copied than the list holds");
+        }
+
+        private Object decode(int index, int depth) {
             int at = (int) offsets[index];
             int m = b[at] & 0xFF;
             switch (m >> 4) {
@@ -237,6 +255,7 @@ final class BPlist {
                 }
                 case 0x4: {
                     int[] c = count(b, at, 1, end);
+                    copy(c[0]);
                     return java.util.Arrays.copyOfRange(b, c[1], c[1] + c[0]);
                 }
                 case 0x1: {
@@ -248,7 +267,11 @@ final class BPlist {
                     }
                     return get(b, at + 1, size);
                 }
-                default: return scalarAt(b, at, end);
+                default: {
+                    Object v = scalarAt(b, at, end);
+                    if (v instanceof String) copy(((String) v).length() * 2L);
+                    return v;
+                }
             }
         }
 

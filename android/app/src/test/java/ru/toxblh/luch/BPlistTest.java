@@ -79,7 +79,7 @@ public class BPlistTest {
         o.write(trailer, 0, 32);
         org.junit.Assert.assertNull(BPlist.decodeAny(o.toByteArray()));
 
-        // arrays of 14 references to the next, 7 deep: 14^7 objects if followed
+        // arrays of 14 references to the next, 7 deep: 14^7 objects if each were followed
         java.io.ByteArrayOutputStream f = new java.io.ByteArrayOutputStream();
         f.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
         int levels = 8;
@@ -101,6 +101,49 @@ public class BPlistTest {
         tr[15] = (byte) levels;
         tr[31] = (byte) t;
         f.write(tr, 0, 32);
-        org.junit.Assert.assertNull(BPlist.decodeAny(f.toByteArray()));
+        // each list decoded once and shared: 8 objects, not 14^7 (never printed: shared, it reads as billions)
+        Object got = BPlist.decodeAny(f.toByteArray());
+        org.junit.Assert.assertTrue(got instanceof java.util.List && ((java.util.List<?>) got).size() == 14);
+    }
+
+    /** One big data object referenced 9000 times: decoded once, not copied 9000 times (8 GB). */
+    @Test
+    public void oneBigObjectReferencedOftenIsNotCopiedEachTime() {
+        java.io.ByteArrayOutputStream f = new java.io.ByteArrayOutputStream();
+        f.write("bplist00".getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, 8);
+        int arr = f.size();
+        f.write(0xAF);
+        f.write(0x11);
+        f.write(9000 >> 8);
+        f.write(9000 & 0xFF);
+        for (int j = 0; j < 9000; j++) f.write(1);
+        int data = f.size();
+        f.write(0x4F);
+        f.write(0x12);
+        int big = 800000;
+        f.write(0);
+        f.write(big >> 16);
+        f.write((big >> 8) & 0xFF);
+        f.write(big & 0xFF);
+        f.write(new byte[big], 0, big);
+        int t = f.size();
+        for (int off : new int[]{arr, data}) {
+            f.write(0);
+            f.write((off >> 16) & 0xFF);
+            f.write((off >> 8) & 0xFF);
+            f.write(off & 0xFF);
+        }
+        byte[] tr = new byte[32];
+        tr[6] = 4;
+        tr[7] = 1;
+        tr[15] = 2;
+        tr[28] = (byte) (t >> 24);
+        tr[29] = (byte) (t >> 16);
+        tr[30] = (byte) (t >> 8);
+        tr[31] = (byte) t;
+        f.write(tr, 0, 32);
+        Object got = BPlist.decodeAny(f.toByteArray());
+        org.junit.Assert.assertTrue(got instanceof java.util.List);
+        org.junit.Assert.assertEquals(9000, ((java.util.List<?>) got).size());
     }
 }

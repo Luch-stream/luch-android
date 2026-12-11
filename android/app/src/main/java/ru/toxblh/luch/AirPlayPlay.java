@@ -132,6 +132,7 @@ final class AirPlayPlay implements OtherLink.Player {
                 if ((flags & OtherTv.SF_PASSWORD) != 0) {
                     c.close();
                     pairWithCode(ui, true, why);
+                    why = null;
                     continue;
                 }
                 if ((flags & OtherTv.SF_PIN) != 0 || why != null) {
@@ -203,9 +204,9 @@ final class AirPlayPlay implements OtherLink.Player {
             Hap.Setup s = new Hap.Setup(postTlv(c, "/pair-setup", Hap.setupM1(true), hkp), Hap.TRANSIENT_CODE);
             return s.m4(postTlv(c, "/pair-setup", s.m3, hkp));
         } catch (Hap.Refusal r) {
-            if (r.code == Tlv8.ERR_BUSY) throw new Link.Failure("busy", r.getMessage());
-            // it does not take the fixed code of a pairing for one session: it wants its own
-            throw new Link.Failure("code_first", r.getMessage());
+            // it does not take the fixed code of a pairing for one session: it wants its own; any other refusal is said
+            if (r.code == Tlv8.ERR_AUTHENTICATION) throw new Link.Failure("code_first", r.getMessage());
+            throw refusal(r);
         }
     }
 
@@ -568,6 +569,7 @@ final class AirPlayPlay implements OtherLink.Player {
         AirPlayConn c = conn;
         if (c == null) throw new IOException("not connected");
         if (streamId != null) return pollQueue(c);
+        if (c.sealed() && OtherTv.bit(features(), OtherTv.F_VIDEO_V2)) return new OtherLink.Seen();   // a session ended
         return pollV1(c);
     }
 
@@ -600,7 +602,7 @@ final class AirPlayPlay implements OtherLink.Player {
             now0 = state;
         }
         // asked while it plays or loads, as Apple's senders ask; a paused or ended item changes only when told
-        if (now0 == null || "playing".equals(now0)) askInfo(c);
+        if (now0 == null || "playing".equals(now0) || "loading".equals(now0)) askInfo(c);
         OtherLink.Seen s = new OtherLink.Seen();
         synchronized (this) {
             if (events == null && state == null) return s;   // no events connection: it says nothing
@@ -634,7 +636,7 @@ final class AirPlayPlay implements OtherLink.Player {
                 if (p != null) event(p);
             }
         } catch (IOException gone) {
-            if (!closed) {
+            if (!closed && events == ev) {   // not one this phone ended itself (a stop, a session set up again)
                 synchronized (this) {
                     // the TV ended the session (on its remote, or another device took it over)
                     if (!"ended".equals(state)) {

@@ -139,6 +139,10 @@ public class PairCode extends Activity {
         }
         ask = a;
         a.shown = this;
+        if (a.over) {   // it ended while this window opened
+            finish();
+            return;
+        }
         Ui.theme(this, false);   // the dialog in the phone's dark or light; the field drawn in the dialog's theme
         boolean ap = a.airPlay, pw = a.password;
         String why = a.why;
@@ -209,8 +213,11 @@ public class PairCode extends Activity {
             d.dismiss();
             return true;
         });
+        dialog = d;
         d.show();
     }
+
+    private AlertDialog dialog;
 
     private void done(String code) {
         if (answered) return;
@@ -229,6 +236,8 @@ public class PairCode extends Activity {
         Ask a = ask;
         if (!answered && isFinishing() && a != null && !a.over) a.answer.offer("");
         if (a != null && a.shown == this) a.shown = null;
+        AlertDialog d = dialog;
+        if (d != null && d.isShowing()) d.dismiss();
         super.onDestroy();
     }
 }
