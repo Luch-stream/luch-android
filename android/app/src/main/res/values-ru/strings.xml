@@ -372,7 +372,7 @@
     <string name="nav_tvs_nearby">Телевизоры рядом</string>
     <string name="group_send">ПОКАЗ ЭТОГО ЭКРАНА</string>
     <string name="group_receive">ТЕЛЕФОН КАК ЭКРАН</string>
-    <string name="tvs_empty_hint">Откройте Луч на телевизоре: он появится здесь, если он в одной сети с телефоном.</string>
+    <string name="tvs_empty_hint">Откройте Луч на телевизоре: телевизор появится здесь, если он в одной сети с телефоном.</string>
     <string name="tv_show_screen">Показать экран</string>
     <string name="tv_photos">Фото и видео на «%s»</string>
     <string name="tv_showing">Показывает с этого телефона</string>
