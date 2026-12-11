@@ -49,6 +49,8 @@ final class ReportUpload {
         final Why why;
         final int status;
         final String detail;
+        /** What a 429 (or 503) said to wait, from its Retry-After; 0 when it said nothing. */
+        long retryAfterMs;
 
         Failure(Why why, int status, String detail) {
             super(why + (status > 0 ? " " + status : "") + (detail.isEmpty() ? "" : ": " + detail));
@@ -186,7 +188,11 @@ final class ReportUpload {
         this.dsn = dsn;
     }
 
-    /** The report's number for the person: "LUCH-" and the event id's first 8 hex digits. */
+    /**
+     * The report's number for the person: "LUCH-" and its id's first 8 hex digits. The id is made when the form
+     * opens, and is the event's id too (every try of one report is one event: GlitchTip keeps the first of an id and
+     * takes no repeat), and its "report" tag.
+     */
     static String number(String eventId) {
         return "LUCH-" + eventId.substring(0, 8).toUpperCase(Locale.ROOT);
     }
@@ -200,10 +206,9 @@ final class ReportUpload {
     }
 
     /**
-     * Sends the report as one event. {@code eventId} is new for each attempt: GlitchTip takes the first event of an id
-     * and answers 200 to a second one without keeping it, so a send again after a failure (or after the person added
-     * to the report) must not reuse it. The report's own id, made when its form opened, goes in the "report" tag and
-     * is the number the person was shown; whatever joins the report later names that. The files go by PROTOCOL.md 6b
+     * Sends the report as one event under {@code eventId}, the report's own id (ProblemReport): a try whose answer was
+     * lost and the queue's try again (ReportQueue) are then one event, as GlitchTip keeps the first of an id. The id
+     * also goes in the "report" tag and is the number the person was shown; whatever joins the report later names it. The files go by PROTOCOL.md 6b
      * (ReportFiles): small ones inside the event, the rest to luch-files once the event is in; the event counts as
      * sent even when a file did not go ({@link Sent#notSent} says which).
      */
@@ -457,15 +462,35 @@ final class ReportUpload {
                 return;
             }
             String detail = detail(read(c.getErrorStream()));
-            if (status == 413) throw new Failure(Why.TOO_BIG, status, detail);
-            if (status == 429) throw new Failure(Why.TOO_MANY, status, detail);
-            throw new Failure(status >= 500 ? Why.SERVER : Why.REFUSED, status, detail);
+            Failure f = new Failure(status == 413 ? Why.TOO_BIG : status == 429 ? Why.TOO_MANY
+                    : status >= 500 ? Why.SERVER : Why.REFUSED, status, detail);
+            f.retryAfterMs = retryAfter(c.getHeaderField("Retry-After"), System.currentTimeMillis());
+            throw f;
         } catch (IOException e) {
             throw new Failure(Why.NETWORK, 0, cancelled ? "cancelled" : String.valueOf(e.getMessage()));
         } finally {
             current = null;
             if (c != null) c.disconnect();
         }
+    }
+
+    /** Retry-After in ms: seconds, or an HTTP date; 0 for none or nonsense, at most a day. */
+    static long retryAfter(String value, long now) {
+        if (value == null || value.trim().isEmpty()) return 0;
+        String v = value.trim();
+        long ms;
+        try {
+            ms = Long.parseLong(v) * 1000;
+        } catch (NumberFormatException notSeconds) {
+            SimpleDateFormat f = new SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.ROOT);
+            f.setTimeZone(TimeZone.getTimeZone("GMT"));
+            try {
+                ms = f.parse(v).getTime() - now;
+            } catch (java.text.ParseException | RuntimeException e) {
+                return 0;
+            }
+        }
+        return Math.max(0, Math.min(ms, 24L * 3600_000));
     }
 
     /** What a refusal says: {"detail":...} (GlitchTip), {"error":...}, else the start of the body. */

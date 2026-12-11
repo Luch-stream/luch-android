@@ -202,7 +202,7 @@
     <string name="report_question">Что пошло не так?</string>
     <string name="report_blank">Пока ничего не написано: скажите или напишите пару слов о том, что пошло не так. Нажмите «Отправить разработчикам» ещё раз, чтобы отправить только журнал.</string>
     <string name="report_hint">Скажите или напишите: хватит пары слов</string>
-    <string name="report_attached">Само приложится: журнал Luch, это устройство, версии Android и Luch, последние сеансы и отчёты о сбоях. Отчёт %s.</string>
+    <string name="report_attached">Само приложится: журнал Luch, это устройство, версии Android и Luch, последние сеансы и отчёты о сбоях.</string>
     <string name="report_say">Сказать</string>
     <string name="report_listening">Слушаю… нажмите, чтобы закончить</string>
     <string name="report_heard">Добавлено в текст: поправьте там, если нужно, или нажмите ещё раз, чтобы досказать.</string>
@@ -454,4 +454,14 @@
     <string name="refresh_allow">Разрешить</string>
     <string name="refresh_wfd_wifi_off">Wi-Fi выключен: Miracast-телевизоры не искались.</string>
     <string name="refresh_wfd_location_off">Геолокация выключена: без неё Android не ищет Miracast-телевизоры.</string>
+    <string name="report_number_state">Отчёт %1$s: %2$s</string>
+    <string name="report_state_new">ещё не отправлен</string>
+    <string name="report_state_sending">отправляется…</string>
+    <string name="report_state_waiting">ждёт сети, Luch отправит сам</string>
+    <string name="report_state_delivered">доставлен</string>
+    <string name="report_state_off">эта сборка не отправляет отчёты; поделитесь файлом</string>
+    <string name="report_why_waiting">он уже ждёт отправки</string>
+    <string name="report_queued">Ещё не доставлен: %1$s.\n\nОтчёт %2$s сохранён на этом устройстве и уйдёт сам, как только сервер будет доступен; когда он будет доставлен, придёт уведомление. Файлом можно и поделиться или сохранить его.</string>
+    <string name="report_channel">Отчёты о проблемах</string>
+    <string name="report_delivered_later">Отчёт %s доставлен</string>
 </resources>

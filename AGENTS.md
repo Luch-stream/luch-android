@@ -106,9 +106,16 @@ sides together.
     out; it is deleted once sent, when the form closes and at the app's start. `VoiceReport.judge` tells a silent one
     apart: an Android TV feeds the remote's microphone only to its assistant. The report's id is made when the form
     opens. `ReportUpload`: "Send to the developers", the report as one GlitchTip (Sentry) event with its files (any
-    type, `ReportUpload.Attachment`) as base64 in `extra`, a new event id per attempt and the report's id as a tag:
-    GlitchTip drops Sentry `attachment` items and a repeated event id, both with a 200. `tools/report_files.py LUCH-…`
-    takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
+    type, `ReportUpload.Attachment`) as base64 in `extra`, the report's id as its event id and its "report" tag (its
+    number, `LUCH-` and 8 hex digits, finds it either way): GlitchTip drops Sentry `attachment` items and a repeated
+    event id, both with a 200, so a try whose answer was lost and a try again are one event (a second send after one
+    that did arrive is dropped: a new report for anything new). The form shows the number with what is true of it (not
+    sent yet, sending, waiting for the network, delivered; never "attached" before it went). A send that fails other
+    than by a refusal is kept: `ReportQueue` (plain Java, JVM test; luch-parity `spec/report_delivery.json`) in the
+    app's files, the same event id on every try, pauses from 30 s growing to an hour, at once when a network comes up
+    (`ReportDelivery`: its clock, the network callback, the app's start, a "delivered" notification), a 429's
+    Retry-After kept, a 413 made smaller step by step (logs' ends, then the files inside it to luch-files, then no
+    logs), another 4xx refused, given up after two weeks. `tools/report_files.py LUCH-…` takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
     (`BuildConfig.REPORT_DSN`; empty, as in F-Droid's build: no button, no recording). The plain-Java ones have JVM
     tests. Never log keys, tokens or passphrases: the log is handed to senders.
   - The phone as a sender: `Link` (its control connection: TLS with its own key `luch-sender`, paired once with the

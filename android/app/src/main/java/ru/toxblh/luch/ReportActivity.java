@@ -67,6 +67,27 @@ public final class ReportActivity extends Activity {
     private EditText what;
     private Button voice, send, share, dropVoice;
     private TextView voiceNote;
+    /** "Report LUCH-…: not sent yet", "…: sending", "…: waiting…", "…: delivered". */
+    private TextView stateLine;
+
+    /** This report's id: its number, the event's id. */
+    String reportId() {
+        return form.id;
+    }
+
+    /** The number and its state; {@code now} null: as the queue knows it, else not sent yet. */
+    private void showState(Integer now) {
+        if (stateLine == null) return;
+        int s = now != null ? now : R.string.report_state_new;
+        if (now == null && dsn != null) {
+            ReportQueue q = ReportDelivery.queue(this);
+            ReportQueue.State k = q == null ? null : q.state(form.id);
+            if (k == ReportQueue.State.WAITING) s = R.string.report_state_waiting;
+            else if (k == ReportQueue.State.DELIVERED) s = R.string.report_state_delivered;
+        }
+        if (dsn == null) s = R.string.report_state_off;
+        stateLine.setText(getString(R.string.report_number_state, ReportUpload.number(form.id), getString(s)));
+    }
     private CheckBox hide;
     private boolean busy;
 
@@ -325,9 +346,12 @@ public final class ReportActivity extends Activity {
         hide.setChecked(true);
         col.addView(hide, Ui.below(this, 8));
 
-        TextView attached = Ui.text(this, getString(R.string.report_attached, ReportUpload.number(form.id)),
-                tv ? 16 : 14, Ui.MUTED, false);
+        TextView attached = Ui.text(this, getString(R.string.report_attached), tv ? 16 : 14, Ui.MUTED, false);
         col.addView(attached, Ui.below(this, 8));
+        // its number at once, with what is true of it: not sent, waiting to go by itself, delivered (ReportQueue)
+        stateLine = Ui.text(this, "", tv ? 16 : 14, Ui.MUTED, false);
+        col.addView(stateLine, Ui.below(this, 4));
+        showState(null);
 
         phoneBox = new LinearLayout(this);
         phoneBox.setOrientation(LinearLayout.HORIZONTAL);
@@ -853,11 +877,14 @@ public final class ReportActivity extends Activity {
             runOnUiThread(() -> {
                 hideProgress();
                 if (isFinishing() || isDestroyed()) return;
-                if (o.sent != null) {
-                    drop();   // the report is in: no copy of the voice stays on the device
+                if (o.sent != null || o.queued) {
+                    // in, or kept in the queue with its own copy: no other copy of the voice stays on the device
+                    drop();
                     form.files.clear();
                     closePage();   // nor of what the phone sent; its page is gone with it
                 }
+                showState(o.sent != null ? R.string.report_state_delivered
+                        : o.queued ? R.string.report_state_waiting : R.string.report_state_new);
                 busy(false);
                 ProblemReport.show(ReportActivity.this, o);
             });
@@ -873,6 +900,7 @@ public final class ReportActivity extends Activity {
      */
     private void watchSend() {
         if (!ReportSends.flying(form.id)) return;
+        showState(R.string.report_state_sending);
         busy(true);
         showProgress();
         if (!ReportSends.watch(form.id, watcher)) {   // it ended in between, heard by no one

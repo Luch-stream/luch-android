@@ -204,7 +204,7 @@
     <string name="report_question">Що пішло не так?</string>
     <string name="report_blank">Поки нічого не написано: скажіть або напишіть кілька слів про те, що пішло не так. Натисніть «Надіслати розробникам» ще раз, щоб надіслати лише журнал.</string>
     <string name="report_hint">Скажіть або напишіть: вистачить кількох слів</string>
-    <string name="report_attached">Само додасться: журнал Luch, цей пристрій, версії Android і Luch, останні сеанси та звіти про збої. Звіт %s.</string>
+    <string name="report_attached">Само додасться: журнал Luch, цей пристрій, версії Android і Luch, останні сеанси та звіти про збої.</string>
     <string name="report_say">Сказати</string>
     <string name="report_listening">Слухаю… натисніть, щоб завершити</string>
     <string name="report_heard">Додано в текст: виправте там, якщо треба, або натисніть ще раз, щоб доказати.</string>
@@ -456,4 +456,14 @@
     <string name="refresh_allow">Дозволити</string>
     <string name="refresh_wfd_wifi_off">Wi-Fi вимкнено: Miracast-телевізори не шукалися.</string>
     <string name="refresh_wfd_location_off">Геолокацію вимкнено: без неї Android не шукає Miracast-телевізори.</string>
+    <string name="report_number_state">Звіт %1$s: %2$s</string>
+    <string name="report_state_new">ще не надіслано</string>
+    <string name="report_state_sending">надсилається…</string>
+    <string name="report_state_waiting">чекає на мережу, Luch надішле сам</string>
+    <string name="report_state_delivered">доставлено</string>
+    <string name="report_state_off">ця збірка не надсилає звітів; поділіться файлом</string>
+    <string name="report_why_waiting">він уже чекає надсилання</string>
+    <string name="report_queued">Ще не доставлено: %1$s.\n\nЗвіт %2$s збережено на цьому пристрої, і він піде сам, щойно сервер буде доступний; коли його буде доставлено, прийде сповіщення. Файлом також можна поділитися або зберегти його.</string>
+    <string name="report_channel">Звіти про проблеми</string>
+    <string name="report_delivered_later">Звіт %s доставлено</string>
 </resources>

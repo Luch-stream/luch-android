@@ -203,7 +203,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="report_question">Cosa è andato storto?</string>
     <string name="report_blank">Non hai ancora scritto nulla: di\' o scrivi qualche parola su cosa non va. Premi di nuovo «Invia agli sviluppatori» per mandare solo il log.</string>
     <string name="report_hint">Dillo o scrivilo: bastano poche parole</string>
-    <string name="report_attached">Si allegano da soli: il registro di Luch, questo dispositivo, le versioni di Android e Luch, le ultime sessioni e i rapporti sugli arresti. Rapporto %s.</string>
+    <string name="report_attached">Si allegano da soli: il registro di Luch, questo dispositivo, le versioni di Android e Luch, le ultime sessioni e i rapporti sugli arresti.</string>
     <string name="report_say">Dillo</string>
     <string name="report_listening">In ascolto… premi per finire</string>
     <string name="report_heard">Aggiunto al testo: correggilo lì se serve, o premi di nuovo per dire altro.</string>
@@ -455,4 +455,14 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="refresh_allow">Consenti</string>
     <string name="refresh_wfd_wifi_off">Il Wi-Fi è spento: le TV Miracast non sono state cercate.</string>
     <string name="refresh_wfd_location_off">La posizione è spenta: Android cerca le TV Miracast solo con la posizione attiva.</string>
+    <string name="report_number_state">Rapporto %1$s: %2$s</string>
+    <string name="report_state_new">non ancora inviato</string>
+    <string name="report_state_sending">invio in corso…</string>
+    <string name="report_state_waiting">in attesa della rete, Luch lo invia da solo</string>
+    <string name="report_state_delivered">consegnato</string>
+    <string name="report_state_off">questa build non invia rapporti; condividi il file</string>
+    <string name="report_why_waiting">è già in attesa di partire</string>
+    <string name="report_queued">Non ancora consegnato: %1$s.\n\nIl rapporto %2$s è conservato su questo dispositivo e parte da solo appena il server è raggiungibile; riceverai un avviso alla consegna. Puoi anche condividere o salvare il file.</string>
+    <string name="report_channel">Rapporti sui problemi</string>
+    <string name="report_delivered_later">Rapporto %s consegnato</string>
 </resources>
