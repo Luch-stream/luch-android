@@ -115,14 +115,23 @@ public class StatusActivity extends Activity {
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setFocusable(false); // otherwise the scroll view itself takes the first focus and the first D-pad press is lost
         FrameLayout outer = new FrameLayout(this);
-        content = new LinearLayout(this);
+        // a phone's column at most 640 dp wide, in the middle of what the bars and the cutout leave (fitShell)
+        content = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int width, int height) {
+                int max = dp(640);
+                if (!tvMode && MeasureSpec.getMode(width) != MeasureSpec.UNSPECIFIED && MeasureSpec.getSize(width) > max) {
+                    width = MeasureSpec.makeMeasureSpec(max, MeasureSpec.EXACTLY);
+                }
+                super.onMeasure(width, height);
+            }
+        };
         content.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(20);
         if (tvMode) content.setPadding(dp(48), dp(28), dp(48), dp(32));
         else content.setPadding(pad, dp(20), pad, dp(20));
         root = content;
-        outer.addView(content, new FrameLayout.LayoutParams(tvMode ? ViewGroup.LayoutParams.MATCH_PARENT
-                : Math.min(dp(640), getResources().getDisplayMetrics().widthPixels),
+        outer.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
         // A TV's screen is the size of the screen: the receiver's card always whole in the middle of the left half, the
         // panel on the right scrolling by itself as the remote's focus goes down it. A phone's pages scroll.
@@ -2021,7 +2030,9 @@ public class StatusActivity extends Activity {
         // From edge to edge (Ui.bars): the pages scroll under the status bar and the bar of pages goes under the
         // navigation bar, each in its own colour; words and keys stay clear of the bars and the camera's cutout.
         scroll.setClipToPadding(false);
-        Ui.protect(pageArea, 1, Ui.BG, false);   // over the page that scrolls, under the gallery and the full screen view
+        // over the page that scrolls, under the gallery and the full screen view; with the rail the page reaches the
+        // bottom edge too, under the navigation bar's buttons
+        Ui.protect(pageArea, 1, Ui.BG, rail);
         shell.setOnApplyWindowInsetsListener((v, in) -> {
             fitShell(Ui.safe(in, false), rail);
             return in;

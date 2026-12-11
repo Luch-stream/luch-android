@@ -175,8 +175,10 @@ final class GalleryPane implements CastService.Watcher {
     /** The bottom edge's part: below the show's bar when it is there, else below the grid's last row. */
     private void fitBottom() {
         boolean bar = nowBar.getVisibility() == View.VISIBLE;
-        grid.setPadding(0, 0, 0, dp(8) + (bar ? 0 : safe.bottom));
+        int end = dp(8) + (bar ? 0 : safe.bottom);
+        if (grid.getPaddingBottom() != end) grid.setPadding(0, 0, 0, end);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) nowBar.getLayoutParams();
+        if (lp.bottomMargin == dp(12) + safe.bottom) return;
         lp.bottomMargin = dp(12) + safe.bottom;
         nowBar.setLayoutParams(lp);
     }

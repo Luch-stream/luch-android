@@ -40,6 +40,7 @@ public class GalleryActivity extends Activity implements GalleryPane.Host {
             pane.fit(Ui.safe(in, false));
             return in;
         });
+        Ui.protect(root, 1, Ui.BG, true);   // under the full screen view, over the grid
         if (Build.VERSION.SDK_INT >= 33) {
             // Android 13+ calls no onBackPressed for this app: the full screen view and the selection still close first
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(

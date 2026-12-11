@@ -188,17 +188,54 @@ public class EdgeToEdgeTest {
     private Activity open(Class<? extends Activity> screen, int rotation) {
         assumeTrue("a phone's screens", !DeviceClass.tv(context));
         assumeTrue("the insets by type (Android 11+)", Build.VERSION.SDK_INT >= 30);
-        instrumentation.getUiAutomation().setRotation(rotation);
-        instrumentation.waitForIdleSync();
+        UiAutomation ui = instrumentation.getUiAutomation();
+        if (screen == StatusActivity.class) {
+            // the TVs page, whatever page was open last; no notification question over it
+            context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putInt("phone_page", 0).commit();
+            if (Build.VERSION.SDK_INT >= 33) {
+                ui.grantRuntimePermission(context.getPackageName(), "android.permission.POST_NOTIFICATIONS");
+            }
+        }
         Intent i = new Intent(context, screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         if (screen == StatusActivity.class) i.putExtra("demo", true);
         Activity a = instrumentation.startActivitySync(i);
         opened.add(a);
         instrumentation.waitForIdleSync();
-        // the insets come after the first layout; one more frame for the padding they set
-        a.getWindow().getDecorView().postInvalidate();
+        // Turned with the screen in front (a launcher held upright would keep the display from turning), then the
+        // screen as it is after the turn: made again (the home) or the same one laid out anew (the others).
+        ui.setRotation(rotation);
+        int want = rotation == UiAutomation.ROTATION_FREEZE_90 ? android.view.Surface.ROTATION_90
+                : android.view.Surface.ROTATION_0;
+        int orientation = want == android.view.Surface.ROTATION_90 ? android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                : android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        android.view.Display display = ((android.hardware.display.DisplayManager) context
+                .getSystemService(Context.DISPLAY_SERVICE)).getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        long until = android.os.SystemClock.uptimeMillis() + 10000;
+        Activity now = null;
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            Activity[] front = new Activity[1];
+            instrumentation.runOnMainSync(() -> {
+                for (Activity r : androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)) {
+                    if (screen.isInstance(r)) front[0] = r;
+                }
+            });
+            if (display.getRotation() == want && front[0] != null
+                    && front[0].getResources().getConfiguration().orientation == orientation
+                    && front[0].getWindow().getDecorView().getWidth() > front[0].getWindow().getDecorView().getHeight()
+                    == (orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)) {
+                now = front[0];
+                break;
+            }
+            android.os.SystemClock.sleep(50);
+        }
+        assertNotNull("the screen turned", now);
+        if (now != a) opened.add(now);
         instrumentation.waitForIdleSync();
-        return a;
+        // the insets come after the first layout; one more frame for the padding they set
+        now.getWindow().getDecorView().postInvalidate();
+        instrumentation.waitForIdleSync();
+        return now;
     }
 
     private void on(Runnable r) {

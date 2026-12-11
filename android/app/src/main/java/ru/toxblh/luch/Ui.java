@@ -189,10 +189,16 @@ final class Ui {
         if (v instanceof ViewGroup) ((ViewGroup) v).setClipToPadding(false);
         v.setOnApplyWindowInsetsListener((view, in) -> {
             android.graphics.Rect s = safe(in, ime);
+            int before = view.getPaddingBottom();
             view.setPadding(l + ((edges & LEFT) != 0 ? s.left : 0),
                     t + ((edges & TOP) != 0 ? s.top : 0),
                     r + ((edges & RIGHT) != 0 ? s.right : 0),
                     b + ((edges & BOTTOM) != 0 ? s.bottom : 0));
+            // The window no longer shrinks for the keyboard, so a scroll view does not bring the focused field into
+            // sight by itself: when the keyboard comes up, scroll it above the keyboard.
+            if (ime && view instanceof android.widget.ScrollView && view.getPaddingBottom() > before) {
+                view.post(() -> showFocused((android.widget.ScrollView) view));
+            }
             return in;
         });
         v.requestApplyInsets();
@@ -237,6 +243,19 @@ final class Ui {
         if (lp.height == height) return;
         lp.height = height;
         v.setLayoutParams(lp);
+    }
+
+    /** The focused view in {@code s} scrolled into the part its padding leaves (above the keyboard), if it is not. */
+    private static void showFocused(android.widget.ScrollView s) {
+        View f = s.findFocus();
+        if (f == null) return;
+        android.graphics.Rect r = new android.graphics.Rect();
+        f.getDrawingRect(r);
+        s.offsetDescendantRectToMyCoords(f, r);
+        int top = s.getScrollY() + s.getPaddingTop(), bottom = s.getScrollY() + s.getHeight() - s.getPaddingBottom();
+        int gap = dp(s.getContext(), 16);
+        int by = Math.min(r.bottom + gap - bottom, r.top - top);   // its top kept in sight if it is taller
+        if (by > 0) s.smoothScrollBy(0, by);
     }
 
     /** The edges {@link #padSafe} pads. */
