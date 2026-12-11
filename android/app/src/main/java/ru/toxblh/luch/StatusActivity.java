@@ -2076,6 +2076,8 @@ public class StatusActivity extends Activity {
         }
         navBar.setLayoutParams(np);
         scroll.setPadding(page.left, page.top, page.right, page.bottom);
+        // the pull's spinner comes down from below the status bar, not from under it
+        if (swipe != null) swipe.setProgressViewOffset(false, page.top - dp(40), page.top + dp(64));
         gallery.fit(page);
         ViewGroup.MarginLayoutParams fp = (ViewGroup.MarginLayoutParams) scanFab.getLayoutParams();
         fp.setMargins(0, 0, dp(20) + safe.right, dp(rail ? 24 : 80 + 20) + safe.bottom);
