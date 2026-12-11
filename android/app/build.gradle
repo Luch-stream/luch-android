@@ -23,7 +23,7 @@ android {
         // The code follows the name (0.6 → 600, 1.2.3 → 10203), the same on every CI, so an APK from either
         // release feed can update over the other's. ALS's 0.5 was 51 (its run number): every later code is above it.
         // -PluchVersionCode / -PluchVersionName: only for trying an update on an emulator (docs/updates.md).
-        def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.7.0')
+        def luchName = String.valueOf(project.findProperty('luchVersionName') ?: '0.7.1')
         def luchParts = (luchName.tokenize('.') + ['0', '0', '0']).take(3).collect { Integer.parseInt(it) }
         versionCode = Integer.parseInt(String.valueOf(project.findProperty('luchVersionCode') ?:
                 luchParts[0] * 10000 + luchParts[1] * 100 + luchParts[2]))
