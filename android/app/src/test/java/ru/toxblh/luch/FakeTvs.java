@@ -673,6 +673,15 @@ final class FakeTvs {
             return tv;
         }
 
+        /** A retry delay as HomeKit's TLV8 integer: little-endian, as few bytes as it takes. */
+        static byte[] littleEndian(long v) {
+            int n = 1;
+            while (n < 8 && v >>> (8 * n) != 0) n++;
+            byte[] b = new byte[n];
+            for (int i = 0; i < n; i++) b[i] = (byte) (v >>> (8 * i));
+            return b;
+        }
+
         /** A try counted by a throttling TV ({@link #throttle}): M1 waits 2^(n-1) s after the nth. */
         private synchronized void throttled() {
             tries++;
@@ -837,7 +846,7 @@ final class FakeTvs {
                             // its retry delay: what is left of the lockout, in whole seconds
                             locked = true;
                             body = Tlv8.write(Tlv8.item(Tlv8.STATE, 2), Tlv8.item(Tlv8.ERROR, Tlv8.ERR_BACKOFF),
-                                    Tlv8.item(Tlv8.RETRY_DELAY, (int) Math.max(1, (left + 999) / 1000)));
+                                    Tlv8.item(Tlv8.RETRY_DELAY, littleEndian(Math.max(1, (left + 999) / 1000))));
                         } else if (tr && !transientIsATry && ((flags & 0x8) != 0 || refuseTransient)) {
                             code = 470;   // a code first
                         } else {

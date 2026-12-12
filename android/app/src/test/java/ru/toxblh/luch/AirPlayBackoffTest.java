@@ -111,6 +111,24 @@ public class AirPlayBackoffTest {
         }
     }
 
+    /** A show stopped while the phone waits out the TV's backoff sends it nothing more: no M1 again, no code. */
+    @Test
+    public void aShowStoppedInTheBackoffSendsNothingMore() throws Exception {
+        try (FakeTvs.AirPlay2 tv = FakeTvs.AirPlay2.lg("6476", null)) {
+            Person p = new Person();
+            AirPlayGateTest.Show s = new AirPlayGateTest.Show(tv.tv(), p);
+            AirPlayGateTest.until("asked", () -> p.asked.size() == 1);
+            p.typed.add("6476");
+            AirPlayGateTest.until("M1 sent", () -> tv.setupM1s.get() == 1);
+            Thread.sleep(100);
+            s.link.close();
+            Object e = s.end();
+            assertTrue(String.valueOf(e), e instanceof Link.Refused);
+            Thread.sleep(1300);
+            assertEquals(tv.log.toString(), "1 1 0", tv.shown.size() + " " + tv.setupM1s.get() + " " + tv.wrong);
+        }
+    }
+
     /**
      * A backoff longer than the phone waits by itself but short enough for a person (15 s to 2 min): the code on the
      * screen is asked for again with the wait, the connection kept, nothing more sent; typed again before the wait is

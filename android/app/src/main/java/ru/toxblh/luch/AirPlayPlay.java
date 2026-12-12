@@ -348,8 +348,9 @@ final class AirPlayPlay implements OtherLink.Player {
                 why = EARLY;
                 continue;
             }
-            if (left > 0) pause(left);
-            boolean waited = false;
+            if (left > 0) pause(left + RETRY_PAD_MS);
+            // a wait already done before M1 is the one waited out here: no second one after it
+            boolean waited = left > 0;
             while (true) {
                 AirPlayGate.say.line(tv.name + ": AirPlay pairing: pair-setup M1 for the code typed");
                 byte[] m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
@@ -369,7 +370,7 @@ final class AirPlayPlay implements OtherLink.Player {
                     AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refuses tries for " + AirPlayGate.words(d)
                             + ": M1 again after that, same code");
                     waited = true;
-                    pause(d);
+                    pause(d + RETRY_PAD_MS);
                     continue;
                 }
                 if (d <= KEEP_CODE_FOR_MS && open) {
@@ -387,15 +388,23 @@ final class AirPlayPlay implements OtherLink.Player {
         }
     }
 
-    /** Waits {@code ms}; a stopped show (interrupted) gives up. */
-    private static void pause(long ms) throws IOException {
+    /** Waits {@code ms}; a stopped show (closed, or interrupted) gives up, nothing more sent to the TV. */
+    private void pause(long ms) throws IOException {
+        long end = AirPlayGate.MONOTONIC.now() + ms;
         try {
-            Thread.sleep(ms);
+            for (long left = ms; left > 0; left = end - AirPlayGate.MONOTONIC.now()) {
+                if (closed) throw new Link.Refused("cancelled", "stopped while the TV refused tries", 0);
+                Thread.sleep(Math.min(left, AirPlayGate.LOOK_MS));
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Link.Refused("cancelled", "interrupted", 0);
         }
+        if (closed) throw new Link.Refused("cancelled", "stopped while the TV refused tries", 0);
     }
+
+    /** Past a TV's retry delay: it may round it down or count from its answer. */
+    private static final long RETRY_PAD_MS = 250;
 
     /** How often pair-setup's connection is looked at while the code waits: the TV closing it takes the code away. */
     static volatile int watchMs = 500;
@@ -430,7 +439,8 @@ final class AirPlayPlay implements OtherLink.Player {
         try {
             String typed = ask(ui, password, why, waitMs);
             taken = true;
-            if (t != null) AirPlayGate.codeOver(t, "the code typed goes to the TV");
+            if (t != null) AirPlayGate.codeOver(t, waitMs > 0 ? "a code typed while the TV refused tries"
+                    : "the code typed goes to the TV");
             return typed;
         } catch (Link.Refused r) {
             boolean tvGone;
