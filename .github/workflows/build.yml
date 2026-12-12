@@ -39,6 +39,20 @@ jobs:
         with:
           filters: .github/heavy-tests.yml
 
+  # Every check but the APK build passed (heavy's skipped when its paths did not change): the check to require.
+  fast:
+    if: always()
+    needs: [changes, unit, heavy, protocol]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every quick job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'to_entries | all(.[]; .value.result == "success" or (.key == "heavy" and .value.result == "skipped"))' > /dev/null
+
   # The JVM unit tests (app/src/test), beside the build; the statistical sound tests are heavy's.
   unit:
     runs-on: ubuntu-latest
