@@ -396,31 +396,12 @@ final class Address {
      * Which of {@code found} to connect to (spec/addresses.json {@code pick}): IPv4 outside 169.254/16 first; else a
      * global or unique-local IPv6 one; else IPv6 link-local, written with its interface as the zone; IPv4 link-local
      * last. Never an interface that is not a LAN, but the peer-to-peer Wi-Fi's link-local IPv6 after a LAN's of the
-     * same rank. Ties: the order found. Null: nothing usable.
+     * same rank. Ties: the order found. Null: nothing usable. The first of {@link #order} with none of
+     * this device's own addresses.
      */
     static String pick(List<Found> found) {
-        Address best = null;
-        String bestIface = null;
-        int bestRank = Integer.MAX_VALUE;
-        for (Found f : found) {
-            Address a = parse(f.addr);
-            if (a == null || a.isUnspecified()) continue;
-            boolean p2p = peerToPeer(f.iface);
-            if (p2p) {
-                if (!a.isV6() || !a.isLinkLocal()) continue;
-            } else if (notALan(f.iface)) {
-                continue;
-            }
-            int rank = (a.isV6() ? (a.isLinkLocal() ? 2 : 1) : (a.isLinkLocal() ? 3 : 0)) * 2 + (p2p ? 1 : 0);
-            if (rank < bestRank) {
-                best = a;
-                bestIface = f.iface;
-                bestRank = rank;
-            }
-        }
-        if (best == null) return null;
-        if (best.isV6() && best.isLinkLocal()) return (bestIface.isEmpty() ? best : best.zoned(bestIface)).toString();
-        return best.bare();
+        List<String> all = order(found, java.util.Collections.<Net>emptyList());
+        return all.isEmpty() ? null : all.get(0);
     }
 
     /**
@@ -434,6 +415,189 @@ final class Address {
             if (x != null) found.add(new Found(x.toString(), iface == null || iface.isEmpty() ? x.zone : iface));
         }
         return pick(found);
+    }
+
+    /** One of this device's own addresses with its prefix ({@code 192.168.0.10/24}) and its interface. */
+    static final class Net {
+        final Address addr;
+        final int prefix;
+        final String iface;
+
+        Net(Address addr, int prefix, String iface) {
+            this.addr = addr;
+            this.prefix = prefix;
+            this.iface = iface == null ? "" : iface;
+        }
+
+        /** {@code 192.168.0.10/24} on {@code iface}; null for anything else. */
+        static Net of(String cidr, String iface) {
+            int slash = cidr.indexOf('/');
+            Address a = parse(slash < 0 ? cidr : cidr.substring(0, slash));
+            if (a == null) return null;
+            int max = a.isV6() ? 128 : 32, p = max;
+            if (slash >= 0) {
+                p = digits(cidr.substring(slash + 1));
+                if (p < 0 || p > max) return null;
+            }
+            return new Net(a, p, iface);
+        }
+
+        boolean holds(Address x) {
+            if (x.isV6() != addr.isV6()) return false;
+            byte[] a = addr.bytes, b = x.bytes;
+            int whole = prefix / 8, rest = prefix % 8;
+            for (int i = 0; i < whole; i++) if (a[i] != b[i]) return false;
+            if (rest == 0) return true;
+            int mask = (0xff << (8 - rest)) & 0xff;
+            return (a[whole] & mask) == (b[whole] & mask);
+        }
+    }
+
+    /** This device's own addresses on interfaces that are up, with their prefixes (for {@link #order}). */
+    static List<Net> ownNets() {
+        List<Net> out = new java.util.ArrayList<>();
+        try {
+            java.util.Enumeration<NetworkInterface> all = NetworkInterface.getNetworkInterfaces();
+            if (all == null) return out;
+            for (NetworkInterface i : java.util.Collections.list(all)) {
+                if (!i.isUp() || i.isLoopback()) continue;
+                for (java.net.InterfaceAddress ia : i.getInterfaceAddresses()) {
+                    Address a = of(ia.getAddress());
+                    if (a != null) out.add(new Net(a.zoned(""), ia.getNetworkPrefixLength(), i.getName()));
+                }
+            }
+        } catch (java.net.SocketException | RuntimeException e) {
+            // no interfaces to say: no address is on one of ours then
+        }
+        return out;
+    }
+
+    /** A container's or VM's bridge, a tunnel: not a LAN, but Apple's peer-to-peer Wi-Fi, which is ranked of its own. */
+    private static boolean virtual(String iface) {
+        return notALan(iface) && !peerToPeer(iface);
+    }
+
+    /**
+     * Every one of {@code found} worth trying, in the order tried (spec/addresses.json {@code order}, PROTOCOL.md 2):
+     * IPv4 on a subnet of one of {@code own}'s LAN interfaces first; other IPv4 outside 169.254/16; global or
+     * unique-local IPv6; IPv6 link-local with the zone of the interface it was heard on; IPv4 link-local last.
+     * Left out: what was heard on an interface that is not a LAN (but the peer-to-peer Wi-Fi's link-local IPv6,
+     * after a LAN's of the same rank), an address whose most specific subnet among {@code own} is a container's or
+     * VM's bridge's (it would go into this device's own bridge), the same address twice. Ties: the order found.
+     * {@link #pick} is its first with no {@code own}.
+     */
+    static List<String> order(List<Found> found, List<Net> own) {
+        final class Ranked {
+            final int rank, at;
+            final String text;
+
+            Ranked(int rank, int at, String text) {
+                this.rank = rank;
+                this.at = at;
+                this.text = text;
+            }
+        }
+        List<Ranked> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < found.size(); i++) {
+            Found f = found.get(i);
+            Address a = parse(f.addr);
+            if (a == null || a.isUnspecified()) continue;
+            boolean p2p = peerToPeer(f.iface);
+            if (p2p) {
+                if (!a.isV6() || !a.isLinkLocal()) continue;
+            } else if (notALan(f.iface)) {
+                continue;
+            }
+            boolean lanV4 = false;
+            if (!a.isLinkLocal()) {
+                Net holding = null;
+                for (Net n : own) if (n.holds(a) && (holding == null || n.prefix > holding.prefix)) holding = n;
+                if (holding != null && virtual(holding.iface)) continue;
+                lanV4 = !a.isV6() && holding != null;
+            }
+            int rank = !a.isV6() ? (a.isLinkLocal() ? 4 : lanV4 ? 0 : 1) : a.isLinkLocal() ? 3 : 2;
+            String text;
+            if (a.isV6() && a.isLinkLocal()) text = (f.iface.isEmpty() ? a : a.zoned(f.iface)).toString();
+            else text = a.bare();
+            if (!seen.add(text)) continue;
+            out.add(new Ranked(rank * 2 + (p2p ? 1 : 0), i, text));
+        }
+        java.util.Collections.sort(out, (x, y) -> x.rank != y.rank ? Integer.compare(x.rank, y.rank)
+                : Integer.compare(x.at, y.at));
+        List<String> texts = new java.util.ArrayList<>();
+        for (Ranked r : out) texts.add(r.text);
+        return texts;
+    }
+
+    /** {@link #order} over what a resolve gave, as {@link #pickOf} takes it. */
+    static List<String> orderOf(List<InetAddress> all, String iface, List<Net> own) {
+        List<Found> found = new java.util.ArrayList<>();
+        for (InetAddress a : all) {
+            Address x = of(a);
+            if (x != null) found.add(new Found(x.toString(), iface == null || iface.isEmpty() ? x.zone : iface));
+        }
+        return order(found, own);
+    }
+
+    /** One of this device's interfaces as {@link #announce} weighs it. */
+    static final class Iface {
+        final String name;
+        /** Its addresses with their prefixes ({@code 192.168.0.26/24}). */
+        final List<String> addrs;
+        final boolean up, loopback, defaultRoute;
+
+        Iface(String name, List<String> addrs, boolean up, boolean loopback, boolean defaultRoute) {
+            this.name = name;
+            this.addrs = addrs;
+            this.up = up;
+            this.loopback = loopback;
+            this.defaultRoute = defaultRoute;
+        }
+    }
+
+    /**
+     * Which of its own addresses a receiver announces, and on which interface (spec/addresses.json {@code announce},
+     * PROTOCOL.md 2): only the families it listens on ({@code listens}: "both", "ipv4" or "ipv6"), only on
+     * interfaces that are up, not loopback and LANs (Apple's peer-to-peer Wi-Fi with its link-local IPv6 alone,
+     * last); with no LAN address, every interface up and not loopback (a VPN that is the only network). The one with
+     * the default route first. {@code only}: the interface a person chose, that alone while it is up with an address.
+     * Each {@link Found} is an address and its interface.
+     */
+    static List<Found> announce(List<Iface> ifaces, String listens, String only) {
+        boolean v4 = !"ipv6".equals(listens), v6 = !"ipv4".equals(listens);
+        List<Iface> up = new java.util.ArrayList<>();
+        for (Iface i : ifaces) if (i.up && !i.loopback) up.add(i);
+        if (only != null && !only.isEmpty()) {
+            for (Iface i : up) {
+                if (!i.name.equals(only)) continue;
+                List<Found> chosen = announced(i, false, v4, v6);
+                if (!chosen.isEmpty()) return chosen;
+                break;
+            }
+        }
+        List<Iface> first = new java.util.ArrayList<>();
+        for (Iface i : up) if (i.defaultRoute) first.add(i);
+        for (Iface i : up) if (!i.defaultRoute) first.add(i);
+        List<Found> out = new java.util.ArrayList<>();
+        for (Iface i : first) if (!notALan(i.name)) out.addAll(announced(i, false, v4, v6));
+        if (out.isEmpty()) for (Iface i : first) if (!peerToPeer(i.name)) out.addAll(announced(i, false, v4, v6));
+        for (Iface i : up) if (peerToPeer(i.name)) out.addAll(announced(i, true, v4, v6));
+        return out;
+    }
+
+    private static List<Found> announced(Iface i, boolean p2p, boolean v4, boolean v6) {
+        List<Found> out = new java.util.ArrayList<>();
+        for (String c : i.addrs) {
+            Net n = Net.of(c, i.name);
+            if (n == null) continue;
+            Address a = n.addr.zoned("");
+            if (a.isV6() ? !v6 : !v4) continue;
+            if (a.isLoopback() || a.isMulticast() || a.isUnspecified()) continue;
+            if (p2p && !(a.isV6() && a.isLinkLocal())) continue;
+            out.add(new Found(a.bare(), i.name));
+        }
+        return out;
     }
 
     // ---- this device's own (PROTOCOL.md 1e) ----

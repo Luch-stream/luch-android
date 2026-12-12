@@ -209,7 +209,9 @@ public class StatusActivity extends Activity {
         int port = link.port;
         if (name == null) name = host;
         Luch.Receiver known = null;
-        for (Luch.Receiver r : Luch.receivers()) if (host.equals(r.address) || Address.sameHost(host, r.address)) known = r;
+        for (Luch.Receiver r : Luch.receivers()) {
+            for (String a : r.addresses) if (host.equals(a) || Address.sameHost(host, a)) known = r;
+        }
         tab = 1;
         page = PAGE_TVS;
         render();

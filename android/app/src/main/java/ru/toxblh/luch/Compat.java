@@ -176,12 +176,21 @@ final class Compat {
     }
 
     /**
-     * Which of a resolved service's addresses to connect to (PROTOCOL.md 2, Address.pick): all of them with the
-     * interface they came on from Android 14 (getHostAddresses, getNetwork), else the one address resolved; a
+     * The first of {@link #nsdHosts}: which of a resolved service's addresses comes first (PROTOCOL.md 2), a
      * link-local IPv6 one with its zone. "" for none: the caller leaves the service out.
      */
-    @android.annotation.SuppressLint("NewApi")   // each newer call behind its SDK_INT check
     static String nsdHost(Context context, android.net.nsd.NsdServiceInfo s) {
+        java.util.List<String> all = nsdHosts(context, s);
+        return all.isEmpty() ? "" : all.get(0);
+    }
+
+    /**
+     * Every one of a resolved service's addresses worth trying, in the order tried (PROTOCOL.md 2, Address.order):
+     * all that Android 14's getHostAddresses gave (else the one address resolved), weighed against this device's own
+     * subnets, so that an IPv4 one on ours comes first and one in a container's bridge is left out. Empty for none.
+     */
+    @android.annotation.SuppressLint("NewApi")   // each newer call behind its SDK_INT check
+    static java.util.List<String> nsdHosts(Context context, android.net.nsd.NsdServiceInfo s) {
         String iface = "";
         if (Build.VERSION.SDK_INT >= 33 && s.getNetwork() != null) {
             ConnectivityManager cm = service(context, ConnectivityManager.class);
@@ -193,8 +202,7 @@ final class Compat {
         else if (s.getHost() != null) all.add(s.getHost());
         // the interface the service was found on, else the scope its address came with; nothing the rule takes (a
         // VPN's alone) is nothing, not the raw address
-        String picked = Address.pickOf(all, iface);
-        return picked == null ? "" : picked;
+        return Address.orderOf(all, iface, Address.ownNets());
     }
 
     /** A VPN's or the mobile network's interface: not where senders on the LAN find us. */

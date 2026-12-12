@@ -236,4 +236,101 @@ public class AddressTest {
         assertEquals("[2001:db8::20]", Address.browserHost(Arrays.asList(new Address.Own("fe80::1%wlan0", "wlan0", false),
                 new Address.Own("2001:db8::20", "wlan0", false))));
     }
+
+    static List<Address.Net> own(JSONArray a) throws Exception {
+        List<Address.Net> out = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            out.add(Address.Net.of(a.getJSONObject(i).getString("addr"), a.getJSONObject(i).getString("iface")));
+        }
+        return out;
+    }
+
+    static List<Address.Iface> ifaces(JSONArray a) throws Exception {
+        List<Address.Iface> out = new ArrayList<>();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject o = a.getJSONObject(i);
+            List<String> addrs = new ArrayList<>();
+            for (int k = 0; k < o.getJSONArray("addrs").length(); k++) addrs.add(o.getJSONArray("addrs").getString(k));
+            out.add(new Address.Iface(o.getString("name"), addrs, o.getBoolean("up"), o.getBoolean("loopback"),
+                    o.getBoolean("default_route")));
+        }
+        return out;
+    }
+
+    static JSONArray json(List<Address.Found> found) throws Exception {
+        JSONArray out = new JSONArray();
+        for (Address.Found f : found) out.put(new JSONObject().put("iface", f.iface).put("addr", f.addr));
+        return out;
+    }
+
+    @Test
+    public void orderAsTheSpec() throws Exception {
+        JSONArray rows = spec().getJSONArray("order");
+        assertTrue(rows.length() >= 13);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject r = rows.getJSONObject(i);
+            List<String> got = Address.order(found(r.getJSONArray("found")), own(r.getJSONArray("own")));
+            assertEquals(r.getString("id"), r.getJSONArray("want").toString(), new JSONArray(got).toString());
+            // pick is order with no own addresses, its first
+            if (r.getJSONArray("own").length() == 0) {
+                assertEquals(r.getString("id"), got.isEmpty() ? null : got.get(0), Address.pick(found(r.getJSONArray("found"))));
+            }
+        }
+    }
+
+    @Test
+    public void announceAsTheSpec() throws Exception {
+        JSONArray rows = spec().getJSONArray("announce");
+        assertTrue(rows.length() >= 11);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject r = rows.getJSONObject(i);
+            String only = r.isNull("only") ? null : r.optString("only", null);
+            List<Address.Found> got = Address.announce(ifaces(r.getJSONArray("ifaces")), r.getString("listens"), only);
+            assertEquals(r.getString("id"), r.getJSONArray("want").toString(), json(got).toString());
+        }
+    }
+
+    /** The field report: a receiver's Docker bridge address and its IPv6 one after the Wi-Fi's IPv4 one, never first. */
+    @Test
+    public void dockerBridgeNeverFirst() {
+        List<Address.Found> found = Arrays.asList(new Address.Found("fe80::42:acff:fe11:1", "wlan0"),
+                new Address.Found("172.17.0.1", "wlan0"), new Address.Found("2001:db8::26", "wlan0"),
+                new Address.Found("192.168.1.26", "wlan0"));
+        // the sender has Docker too: 172.17.0.1 is its own bridge's, left out
+        List<Address.Net> own = Arrays.asList(Address.Net.of("192.168.1.10/24", "wlan0"),
+                Address.Net.of("172.17.0.1/16", "docker0"));
+        assertEquals(Arrays.asList("192.168.1.26", "2001:db8::26", "fe80::42:acff:fe11:1%wlan0"), Address.order(found, own));
+        // without Docker here, 172.17.0.1 is only another IPv4, after the one on our subnet
+        assertEquals(Arrays.asList("192.168.1.26", "172.17.0.1", "2001:db8::26", "fe80::42:acff:fe11:1%wlan0"),
+                Address.order(found, Arrays.asList(Address.Net.of("192.168.1.10/24", "wlan0"))));
+        // heard on a bridge itself: nothing from there
+        assertTrue(Address.order(Arrays.asList(new Address.Found("172.18.0.2", "br-3f2a9c"),
+                new Address.Found("fe80::1", "veth12ab34")), own).isEmpty());
+    }
+
+    /** The most specific subnet decides: a /24 of the Wi-Fi inside a wider bridge's /8 is the Wi-Fi's. */
+    @Test
+    public void mostSpecificSubnetDecides() {
+        List<Address.Net> own = Arrays.asList(Address.Net.of("10.0.0.1/8", "docker0"), Address.Net.of("10.1.2.5/24", "eth0"));
+        assertEquals(Arrays.asList("10.1.2.9"), Address.order(Arrays.asList(new Address.Found("10.1.2.9", "eth0")), own));
+        assertTrue(Address.order(Arrays.asList(new Address.Found("10.9.9.9", "eth0")), own).isEmpty());
+        assertTrue(Address.Net.of("192.168.1.0/23", "x").holds(Address.parse("192.168.0.200")));
+        assertFalse(Address.Net.of("192.168.2.0/23", "x").holds(Address.parse("192.168.1.200")));
+        assertNull(Address.Net.of("192.168.1.1/33", "x"));
+    }
+
+    /** An IPv4-only receiver announces no IPv6 address, and nothing on its bridges. */
+    @Test
+    public void announceOnlyWhatItListensOn() {
+        List<Address.Iface> ifaces = Arrays.asList(
+                new Address.Iface("lo", Arrays.asList("127.0.0.1/8", "::1/128"), true, true, false),
+                new Address.Iface("docker0", Arrays.asList("172.17.0.1/16", "fe80::42:1/64"), true, false, false),
+                new Address.Iface("wlan0", Arrays.asList("192.168.1.26/24", "fe80::1/64"), true, false, true));
+        List<Address.Found> got = Address.announce(ifaces, "ipv4", null);
+        assertEquals(1, got.size());
+        assertEquals("192.168.1.26", got.get(0).addr);
+        assertEquals("wlan0", got.get(0).iface);
+        // a chosen interface that is gone is as if none was chosen
+        assertEquals(2, Address.announce(ifaces, "both", "eth9").size());
+    }
 }

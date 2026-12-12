@@ -185,8 +185,8 @@ final class ReceiverBrowse {
                     resolving = false;
                     Map<String, byte[]> txt = s.getAttributes();
                     String id = text(txt, "id", s.getServiceName());
-                    String host = Compat.nsdHost(context, s);   // "" when only a VPN's: left out (PROTOCOL.md 2)
-                    if (!stopped && !id.equals(ownId) && !host.isEmpty()) {
+                    java.util.List<String> hosts = Compat.nsdHosts(context, s);   // none when only a VPN's: left out (PROTOCOL.md 2)
+                    if (!stopped && !id.equals(ownId) && !hosts.isEmpty()) {
                         int tls;
                         try {
                             tls = Integer.parseInt(text(txt, "tls", "0").trim());
@@ -195,7 +195,7 @@ final class ReceiverBrowse {
                         }
                         found.add(s.getServiceName());
                         Luch.receiver(s.getServiceName(), new Luch.Receiver(id, text(txt, "name", s.getServiceName()),
-                                text(txt, "model", ""), host, s.getPort(), text(txt, "dec", ""), tls));
+                                text(txt, "model", ""), hosts, s.getPort(), text(txt, "dec", ""), tls));
                     }
                     resolveNext();
                 });

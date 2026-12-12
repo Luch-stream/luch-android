@@ -423,15 +423,39 @@ final class Link implements TvLink {
 
     /**
      * A connection to {@code to}: TLS when it has a TLS port (from its TXT record, else asked with a probe on the plain
-     * port, which shows nothing on the TV), else the plain port, unless it was paired.
+     * port, which shows nothing on the TV), else the plain port, unless it was paired. Each step races the
+     * receiver's addresses (PROTOCOL.md 2, {@link #race}); once one answered, the next steps go to that one.
      */
     static Link open(Context context, Luch.Receiver to) throws IOException {
         boolean pinned = pins(context).get(to.id) != null;
-        int tls = to.tlsPort > 0 ? to.tlsPort : probeTls(context, to);
-        if (tls > 0) {
+        java.util.List<String> hosts = to.addresses;
+        int tls = to.tlsPort;
+        if (tls <= 0) {
+            Raced probed = null;
+            long until = System.currentTimeMillis() + 3000;   // connecting and answering together
             try {
-                return tls(context, to.address, tls);
-            } catch (IOException | GeneralSecurityException e) {
+                probed = race(context, to, hosts, to.port, 3000);
+                hosts = java.util.Collections.singletonList(probed.host);
+                JSONObject w = probe(probed.socket, helloFrom(context),
+                        (int) Math.max(1, until - System.currentTimeMillis()));
+                tls = w != null && "welcome".equals(w.optString("t")) ? w.optInt("tls_port") : 0;
+            } catch (IOException | JSONException | RuntimeException e) {
+                // no answer: an older receiver, or none; the plain port's own connect says which
+            } finally {
+                if (probed != null) closeQuietly(probed.socket);
+            }
+        }
+        if (tls > 0) {
+            Raced r = null;
+            try {
+                Identity me = Identity.load(context, ALIAS);
+                r = race(context, to, hosts, tls, 4000);
+                // the plain port, if it comes to that, at the address that answered
+                hosts = java.util.Collections.singletonList(r.host);
+                return tlsOver(me, r.socket, r.host, tls, 8000);
+            } catch (IOException | GeneralSecurityException | RuntimeException e) {
+                if (r != null) closeQuietly(r.socket);
+                if (e instanceof RuntimeException) throw (RuntimeException) e;
                 // a VPN that took the TLS port takes the plain one too: no second wait
                 if (pinned || e instanceof LanRoute.InTheWay) {
                     throw e instanceof IOException ? (IOException) e : new IOException(e);
@@ -439,27 +463,149 @@ final class Link implements TvLink {
                 Log.w(LuchService.TAG, "TLS to " + to.name + " failed, the plain port then: " + e);
             }
         }
-        Socket s = new Socket();
-        InetSocketAddress at = Address.socketAddress(to.address, to.port);
-        boolean vpn = LanRoute.bind(context, s, at.getAddress());
+        return new Link(race(context, to, hosts, to.port, 4000).socket, null, null);
+    }
+
+    private static void closeQuietly(Socket s) {
         try {
-            s.connect(at, 4000);
-        } catch (IOException e) {
             s.close();
-            throw LanRoute.explain(context, e, vpn, at.getAddress());
+        } catch (IOException ignored) {
+            // closed already
         }
-        return new Link(s, null, null);
     }
 
-    @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint in hello(), as Identity says
-    private static Link tls(Context context, String host, int port) throws IOException, GeneralSecurityException {
-        return tls(context, host, port, 4000, 8000);
+    // ---- several addresses (PROTOCOL.md 2, RFC 8305) ----
+
+    /** How long the race waits on one address before it starts the next as well. */
+    static final int STAGGER_MS = 250;
+
+    /** A connection the race made, and the address it went to. */
+    static final class Raced {
+        final Socket socket;
+        final String host;
+
+        Raced(Socket socket, String host) {
+            this.socket = socket;
+            this.host = host;
+        }
     }
 
-    private static Link tls(Context context, String host, int port, int connectMs, int readMs)
-            throws IOException, GeneralSecurityException {
-        return tls(Identity.load(context, ALIAS), (s, to) -> LanRoute.bind(context, s, to), context, host, port,
-                connectMs, readMs);
+    /** What a failure to connect is told as (Android: the VPN's, LanRoute.explain); {@code at} null when unknown. */
+    interface Explain {
+        IOException explain(IOException failure, boolean vpn, InetAddress at);
+    }
+
+    /** Told each address that failed, in the order they failed, with why (the log; a test keeps them). */
+    interface Failed {
+        void failed(String host, IOException why);
+    }
+
+    /** {@link #race} for the app: routed past a VPN, a failure explained, each one logged. */
+    private static Raced race(Context context, Luch.Receiver to, java.util.List<String> hosts, int port, int eachMs)
+            throws IOException {
+        return race(hosts, port, (s, at) -> LanRoute.bind(context, s, at),
+                (e, vpn, at) -> LanRoute.explain(context, e, vpn, at), eachMs, STAGGER_MS,
+                (h, why) -> Log.w(LuchService.TAG, to.name + ": " + Address.hostPort(h, port) + " failed, " + why));
+    }
+
+    /**
+     * A TCP connection to one of {@code hosts} (in the order tried, Address.order) on {@code port}, as a race
+     * (PROTOCOL.md 2, RFC 8305): the first at once, each next one when the one before failed or {@code staggerMs}
+     * after it started, whichever is first; the first connection made is kept and the others closed. {@code eachMs}
+     * is the whole race's time: one started later has what is left of it. Each address that failed is told to
+     * {@code failed}. Only when every one failed it throws, a VPN's failure if one was (LanRoute.InTheWay), else the
+     * first address's (explained by {@code explain}, when not null), the others' suppressed in it. Plain Java (JVM
+     * tests, luch-parity).
+     */
+    static Raced race(java.util.List<String> hosts, int port, Route route, Explain explain, int eachMs, int staggerMs,
+                      Failed failed) throws IOException {
+        return race(hosts, java.util.Collections.nCopies(hosts.size(), port), route, explain, eachMs, staggerMs, failed);
+    }
+
+    /** {@link #race} with a port of each address's own ({@code ports}, as many as {@code hosts}). */
+    static Raced race(java.util.List<String> hosts, java.util.List<Integer> ports, Route route, Explain explain,
+                      int eachMs, int staggerMs, Failed failed) throws IOException {
+        int n = hosts.size();
+        if (n == 0) throw new IOException("no address to connect to");
+        Object lock = new Object();
+        Socket[] sockets = new Socket[n];
+        boolean[] over = {false};
+        java.util.concurrent.LinkedBlockingQueue<Object[]> done = new java.util.concurrent.LinkedBlockingQueue<>();
+        IOException[] why = new IOException[n];
+        int next = 0, pending = 0, winner = -1;
+        long nextAt = 0, start = System.nanoTime() / 1_000_000;
+        try {
+            while (true) {
+                long now = System.nanoTime() / 1_000_000;
+                if (next < n && (pending == 0 || now >= nextAt)) {
+                    attempt(next, hosts.get(next), ports.get(next), route, explain, (int) Math.max(1, eachMs - (now - start)),
+                            lock, sockets, over, done);
+                    next++;
+                    pending++;
+                    nextAt = now + staggerMs;
+                    continue;
+                }
+                if (pending == 0) break;
+                Object[] r = next < n ? done.poll(Math.max(1, nextAt - now), java.util.concurrent.TimeUnit.MILLISECONDS)
+                        : done.take();
+                if (r == null) continue;
+                pending--;
+                int i = (Integer) r[0];
+                if (r[1] instanceof Socket) {
+                    winner = i;
+                    break;
+                }
+                why[i] = (IOException) r[1];
+                if (failed != null) failed.failed(hosts.get(i), why[i]);
+                nextAt = System.nanoTime() / 1_000_000;   // a failure starts the next at once
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new java.io.InterruptedIOException("connecting was interrupted");
+        } finally {
+            synchronized (lock) {
+                over[0] = true;
+                for (int i = 0; i < n; i++) if (i != winner && sockets[i] != null) closeQuietly(sockets[i]);
+            }
+        }
+        if (winner >= 0) return new Raced(sockets[winner], hosts.get(winner));
+        IOException first = null;
+        for (IOException e : why) {
+            if (e != null && (first == null || (e instanceof LanRoute.InTheWay && !(first instanceof LanRoute.InTheWay)))) {
+                first = e;
+            }
+        }
+        for (IOException e : why) if (e != null && e != first) first.addSuppressed(e);
+        throw first;
+    }
+
+    private static void attempt(int i, String host, int port, Route route, Explain explain, int eachMs, Object lock,
+                                Socket[] sockets, boolean[] over, java.util.concurrent.BlockingQueue<Object[]> done) {
+        Thread t = new Thread(() -> {
+            Socket s = new Socket();
+            synchronized (lock) {
+                if (over[0]) {
+                    closeQuietly(s);
+                    return;
+                }
+                sockets[i] = s;
+            }
+            InetSocketAddress at = null;
+            boolean vpn = false;
+            try {
+                at = Address.socketAddress(host, port);
+                vpn = route != null && route.bind(s, at.getAddress());
+                s.connect(at, eachMs);
+                done.add(new Object[]{i, s});
+            } catch (IOException | RuntimeException e) {
+                closeQuietly(s);
+                IOException io = e instanceof IOException ? (IOException) e : new IOException(e);
+                if (explain != null) io = explain.explain(io, vpn, at == null ? null : at.getAddress());
+                done.add(new Object[]{i, io});
+            }
+        }, "luch-connect");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** How a socket to a TV is routed before it connects (Android: over the LAN, past a VPN; LanRoute.bind). */
@@ -472,8 +618,28 @@ final class Link implements TvLink {
      * link's peerFp, judged against the pin by the caller. Plain Java but for {@code context}, which only explains a
      * failure (null: as it is): luch-parity drives it with an identity and pins of its own.
      */
-    @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint by the callers
     static Link tls(Identity me, Route route, Context context, String host, int port, int connectMs, int readMs)
+            throws IOException, GeneralSecurityException {
+        Socket raw = new Socket();
+        InetSocketAddress at = Address.socketAddress(host, port);
+        boolean vpn = route.bind(raw, at.getAddress());
+        try {
+            raw.connect(at, connectMs);
+        } catch (IOException e) {
+            raw.close();
+            throw context == null ? e : LanRoute.explain(context, e, vpn, at.getAddress());
+        }
+        try {
+            return tlsOver(me, raw, host, port, readMs);
+        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+            raw.close();
+            throw e;
+        }
+    }
+
+    /** TLS as {@code me} over {@code raw}, connected to {@code host}:{@code port} already (the race's). */
+    @android.annotation.SuppressLint("CustomX509TrustManager")   // pinned by fingerprint by the callers
+    static Link tlsOver(Identity me, Socket raw, String host, int port, int readMs)
             throws IOException, GeneralSecurityException {
         byte[][] seen = new byte[1][];
         TrustManager pin = new Identity.AnyCertificate() {
@@ -486,15 +652,6 @@ final class Link implements TvLink {
         };
         SSLContext ctx = SSLContext.getInstance("TLS");
         ctx.init(new KeyManager[]{Identity.keyManager(me.key, me.cert)}, new TrustManager[]{pin}, null);
-        Socket raw = new Socket();
-        InetSocketAddress at = Address.socketAddress(host, port);
-        boolean vpn = route.bind(raw, at.getAddress());
-        try {
-            raw.connect(at, connectMs);
-        } catch (IOException e) {
-            raw.close();
-            throw context == null ? e : LanRoute.explain(context, e, vpn, at.getAddress());
-        }
         SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(raw, host, port, true);
         s.setSoTimeout(readMs);
         s.startHandshake();
@@ -533,10 +690,15 @@ final class Link implements TvLink {
     static JSONObject query(Me me, Pins pins, Route route, Luch.Receiver to, JSONObject hello, int ms) {
         String pin = pins.get(to.id);
         long until = System.currentTimeMillis() + ms;
+        java.util.List<String> hosts = to.addresses;
         if (pin != null && to.tlsPort > 0) {
             Link l = null;
+            Raced r = null;
             try {
-                l = tls(me.load(), route, null, to.address, to.tlsPort, ms, ms);
+                Identity id = me.load();
+                r = race(hosts, to.tlsPort, route, null, ms, STAGGER_MS, null);
+                hosts = java.util.Collections.singletonList(r.host);   // the plain port at the address that answered
+                l = tlsOver(id, r.socket, r.host, to.tlsPort, ms);
                 if (pin.equals(Pairing.hex(l.peerFp))) {   // not the TV paired with: tell it nothing
                     long left = until - System.currentTimeMillis();
                     if (left > 0) {
@@ -549,16 +711,20 @@ final class Link implements TvLink {
                 // the plain port then
             } finally {
                 if (l != null) l.close();
+                else if (r != null) closeQuietly(r.socket);
             }
         }
         long left = until - System.currentTimeMillis();
         if (left <= 100) return null;
-        try (Socket s = new Socket()) {
-            InetSocketAddress at = Address.socketAddress(to.address, to.port);
-            route.bind(s, at.getAddress());
-            return plainShow(probe(s, at, new JSONObject(hello.toString()), (int) left));
+        Raced r = null;
+        try {
+            r = race(hosts, to.port, route, null, (int) left, STAGGER_MS, null);
+            return plainShow(probe(r.socket, new JSONObject(hello.toString()),
+                    (int) Math.max(1, until - System.currentTimeMillis())));
         } catch (IOException | JSONException | RuntimeException e) {
             return null;
+        } finally {
+            if (r != null) closeQuietly(r.socket);
         }
     }
 
@@ -575,23 +741,21 @@ final class Link implements TvLink {
         return w.put("show", new JSONObject().put("kind", "none".equals(kind) ? "none" : "busy"));
     }
 
-    /** The receiver's TLS port from its welcome to a probe (PROTOCOL.md 1b): 0 for an older one, or none answering. */
-    private static int probeTls(Context context, Luch.Receiver to) {
-        JSONObject w = probe(context, to, 3000);
-        return w != null && "welcome".equals(w.optString("t")) ? w.optInt("tls_port") : 0;
-    }
-
     /**
      * The receiver's answer to a probe hello on its plain port (PROTOCOL.md 1b): it shows nothing and keeps nothing.
-     * Null when it did not answer within {@code ms} in all, connecting and answering together (PROTOCOL.md 4e).
+     * Null when it did not answer within {@code ms} in all, connecting (a race over its addresses) and answering
+     * together (PROTOCOL.md 4e).
      */
     static JSONObject probe(Context context, Luch.Receiver to, int ms) {
-        try (Socket s = new Socket()) {
-            InetSocketAddress at = Address.socketAddress(to.address, to.port);
-            LanRoute.bind(context, s, at.getAddress());
-            return probe(s, at, helloFrom(context), ms);
+        long until = System.currentTimeMillis() + ms;
+        Raced r = null;
+        try {
+            r = race(context, to, to.addresses, to.port, ms);
+            return probe(r.socket, helloFrom(context), (int) Math.max(1, until - System.currentTimeMillis()));
         } catch (IOException | JSONException | RuntimeException e) {
             return null;
+        } finally {
+            if (r != null) closeQuietly(r.socket);
         }
     }
 
@@ -604,11 +768,19 @@ final class Link implements TvLink {
         long until = System.currentTimeMillis() + ms;
         try {
             s.connect(at, ms);
-            long left = until - System.currentTimeMillis();
-            if (left <= 0) return null;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        long left = until - System.currentTimeMillis();
+        return left <= 0 ? null : probe(s, hello, (int) left);
+    }
+
+    /** The probe as above over {@code s}, connected already: the answer within {@code ms}, then bye. */
+    static JSONObject probe(Socket s, JSONObject hello, int ms) {
+        try {
             Link l = new Link(s, null, null);
             l.send(hello.put("v", Luch.VERSION).put("probe", true));
-            JSONObject w = l.next(left);
+            JSONObject w = l.next(ms);
             try {
                 l.send(new JSONObject().put("t", "bye"));
             } catch (IOException ignored) {

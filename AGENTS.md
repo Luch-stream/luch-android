@@ -29,7 +29,11 @@ sides together.
     limits count a peer by (`peerKey`: a global IPv6 by its /64), media only from the control address (`sameSource`).
     `DualStack`: the ports on `::` with IPv4 too. `SenderPath`: per control connection, the way to the links its
     sender serves (4a, 4b); a link-local IPv6 one goes through a relay on loopback (the player and HttpURLConnection
-    take no zone), from the control connection's own address. `Compat.nsdHost`: the pick over NsdManager's addresses.
+    take no zone), from the control connection's own address. `Address.order`: every address of a receiver worth
+    trying, in order (own subnet's IPv4 first, a container bridge's left out; `pick` is its first), kept in
+    `Luch.Receiver.addresses` (`Compat.nsdHosts`); `Link.race` connects to them as RFC 8305 says (250 ms apart, a
+    refusal starts the next at once; `LinkRaceTest`). `Address.announce`: the spec's rule of what a receiver announces
+    (NsdManager picks the interfaces itself here).
   - `Identity` (the TV's certificate, key in the keystore), `Pairing` (the code check), `Gate` (who is paired,
     refusal limits, guest mode; plain logic with a test clock), `PairPrompt` (the card in the corner),
     `MediaCrypt` (sealed frames). On-device: `PairingFlowTest` installs a `Gate` of its own; `TestSender` is a

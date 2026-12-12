@@ -174,7 +174,8 @@ public class CastService extends Service {
     static void start(Context context, Luch.Receiver to, List<Uri> uris, String text, Intent from) {
         CHOSEN.put(to.id, new Ways.Choice(OtherTvs.waysTo(to, Luch.receivers()), picked(context, to.id)));
         Intent i = new Intent(context, CastService.class).putExtra("id", to.id).putExtra("name", to.name)
-                .putExtra("addr", to.address).putExtra("port", to.port).putExtra("tls", to.tlsPort)
+                .putExtra("addr", to.address).putStringArrayListExtra("addrs", new ArrayList<>(to.addresses))
+                .putExtra("port", to.port).putExtra("tls", to.tlsPort)
                 .putExtra(Intent.EXTRA_TEXT, text);
         if (from != null && from.getStringArrayExtra(EXTRA_TYPES) != null) {
             i.putExtra(EXTRA_INDEX, from.getIntExtra(EXTRA_INDEX, 0)).putExtra(EXTRA_PAUSED, from.getBooleanExtra(EXTRA_PAUSED, false))
@@ -390,8 +391,10 @@ public class CastService extends Service {
             }
             return START_NOT_STICKY;
         }
+        List<String> addrs = intent.getStringArrayListExtra("addrs");
+        if (addrs == null || addrs.isEmpty()) addrs = java.util.Collections.singletonList(intent.getStringExtra("addr"));
         Luch.Receiver to = new Luch.Receiver(intent.getStringExtra("id"), intent.getStringExtra("name"), "",
-                intent.getStringExtra("addr"), intent.getIntExtra("port", Luch.PORT), "", intent.getIntExtra("tls", 0));
+                addrs, intent.getIntExtra("port", Luch.PORT), "", intent.getIntExtra("tls", 0));
         List<Uri> uris = new ArrayList<>();
         ClipData clip = intent.getClipData();
         for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
