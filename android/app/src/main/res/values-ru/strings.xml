@@ -326,6 +326,9 @@
     <string name="airplay_code_wrong">Код неверный. Телевизор показал новый.</string>
     <string name="airplay_password_wrong">Пароль неверный.</string>
     <string name="airplay_code_forgotten">Телевизор больше не знает этот телефон (его сбросили или удалили сопряжение на нём): сопрягите заново.</string>
+    <string name="airplay_code_wait">Телевизор ненадолго не принимает попытки после прежних кодов. Вводить нужно код, который сейчас на его экране.</string>
+    <string name="airplay_code_early">%1$s не принимает попытки ещё %2$d с: потом введите код с его экрана снова.</string>
+    <string name="airplay_code_countdown">Телевизор примет код через %d с</string>
     <string name="airplay_password_text">Телевизор просит свой пароль AirPlay из его настроек.</string>
     <string name="airplay_password_hint">Пароль AirPlay</string>
     <string name="cast_airplay_password">Введите пароль AirPlay «%s»</string>

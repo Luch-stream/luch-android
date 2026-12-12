@@ -66,6 +66,16 @@ final class Link implements TvLink {
         }
 
         /**
+         * {@link #airPlayCode(String, boolean, Integer, String)} while the TV still refuses tries for {@code waitMs}
+         * (HomeKit's backoff at pair-setup M2, {@link AirPlayPlay#WAIT}, {@link AirPlayPlay#EARLY}): the code on its
+         * screen stays the one to type, the field stays open and counts the wait down. 0: no wait.
+         */
+        default String airPlayCode(String tvName, boolean password, Integer hint, String why, long waitMs)
+                throws InterruptedException {
+            return airPlayCode(tvName, password, hint, why);
+        }
+
+        /**
          * An AirPlay TV's code asked for by another show is still on its screen, waiting to be typed: nothing new goes
          * to the TV (a new try would put another code there), the same code is asked for again (its window back), and
          * this show waits for that pairing (AirPlayGate, LUCH-6K).

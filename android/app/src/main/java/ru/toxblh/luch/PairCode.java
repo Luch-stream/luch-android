@@ -42,12 +42,15 @@ public class PairCode extends Activity {
         final boolean airPlay, password;
         final Integer hint;
         final String why;
+        /** Until when (SystemClock.elapsedRealtime) the TV refuses tries: the field counts it down; 0 for none. */
+        final long waitEnd;
         volatile PairCode shown;
         /** Its window was asked for (startActivity) and has not ended: no second one for it. */
         volatile boolean windowAsked;
 
-        Ask(CodeAsk q) {
+        Ask(CodeAsk q, long waitMs) {
             this.q = q;
+            waitEnd = waitMs > 0 ? android.os.SystemClock.elapsedRealtime() + waitMs : 0;
             tv = q.tv;
             airPlay = q.airPlay;
             password = q.password;
@@ -68,23 +71,24 @@ public class PairCode extends Activity {
 
     /** The code as typed for {@code tvName}, null when the person gave up or let it be. */
     static String ask(Context context, String tvName) throws InterruptedException {
-        return ask(context, tvName, false, false, null, null);
+        return ask(context, tvName, false, false, null, null, 0);
     }
 
     /**
      * The code an AirPlay TV shows (its digits, cleaned), or its AirPlay password when {@code isPassword}; null when
      * the person gave up. {@code digits}: the hint ("4 digits"), null for "Code from the TV"; {@code reason}: why it is
      * asked again (AirPlayPlay.WRONG_CODE, FORGOTTEN), else null. Nothing goes by itself once enough is typed: only
-     * Pair or Enter send it (a TV locks out after wrong codes).
+     * Pair or Enter send it (a TV locks out after wrong codes). {@code waitMs}: the TV refuses tries that long yet
+     * (AirPlayPlay.WAIT, EARLY): the field stays open and counts it down, the ask lasts that much longer.
      */
-    static String askAirPlay(Context context, String tvName, boolean isPassword, Integer digits, String reason)
-            throws InterruptedException {
-        return ask(context, tvName, true, isPassword, digits, reason);
+    static String askAirPlay(Context context, String tvName, boolean isPassword, Integer digits, String reason,
+                             long waitMs) throws InterruptedException {
+        return ask(context, tvName, true, isPassword, digits, reason, waitMs);
     }
 
-    private static String ask(Context context, String tvName, boolean ap, boolean pw, Integer digits, String reason)
-            throws InterruptedException {
-        Ask a = new Ask(new CodeAsk(tvName, ap, pw, digits, reason));
+    private static String ask(Context context, String tvName, boolean ap, boolean pw, Integer digits, String reason,
+                              long waitMs) throws InterruptedException {
+        Ask a = new Ask(new CodeAsk(tvName, ap, pw, digits, reason), waitMs);
         current = a;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notify(context, a, open);
@@ -95,7 +99,7 @@ public class PairCode extends Activity {
             a.windowAsked = false;   // the notification is the way then
         }
         try {
-            return a.q.await(ap ? AIRPLAY_WAIT_S : WAIT_S);
+            return a.q.await(ap ? AIRPLAY_WAIT_S + (waitMs + 999) / 1000 : WAIT_S);
         } finally {
             if (current == a) current = null;
             ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
@@ -163,7 +167,6 @@ public class PairCode extends Activity {
         }
         Ui.theme(this, false);   // the dialog in the phone's dark or light; the field drawn in the dialog's theme
         boolean ap = a.airPlay, pw = a.password;
-        String why = a.why;
         EditText digits = new EditText(new android.view.ContextThemeWrapper(this, Compat.alertTheme()));
         if (pw) {
             digits.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -188,16 +191,9 @@ public class PairCode extends Activity {
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setPadding(pad, pad / 2, pad, 0);
         box.addView(digits);
-        String text = !ap ? getString(R.string.pair_code_text)
-                : pw ? getString(R.string.airplay_password_text)
-                : getString(R.string.airplay_code_text);
-        if (AirPlayPlay.WRONG_CODE.equals(why)) {
-            text = getString(pw ? R.string.airplay_password_wrong : R.string.airplay_code_wrong) + "\n\n" + text;
-        }
-        else if (AirPlayPlay.FORGOTTEN.equals(why)) text = getString(R.string.airplay_code_forgotten) + "\n\n" + text;
         AlertDialog d = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(getString(R.string.pair_code_title, a.tv))
-                .setMessage(text)
+                .setMessage(text(a))
                 .setView(box)
                 .setPositiveButton(R.string.pair_code_ok, (x, w) -> done(digits.getText().toString()))
                 .setNegativeButton(android.R.string.cancel, (x, w) -> done(null))
@@ -233,6 +229,40 @@ public class PairCode extends Activity {
         });
         dialog = d;
         d.show();
+        if (a.waitEnd > 0) {
+            // the TV's wait counted down in the dialog's words; the field stays open all along
+            android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+            Runnable tick = new Runnable() {
+                @Override
+                public void run() {
+                    if (dialog != d || !d.isShowing()) return;
+                    d.setMessage(text(a));
+                    if (android.os.SystemClock.elapsedRealtime() < a.waitEnd) h.postDelayed(this, 1000);
+                }
+            };
+            h.postDelayed(tick, 1000);
+        }
+    }
+
+    /** The dialog's words: why it is asked (again), what to type, and the TV's wait while it lasts. */
+    private String text(Ask a) {
+        boolean ap = a.airPlay, pw = a.password;
+        String why = a.why;
+        String text = !ap ? getString(R.string.pair_code_text)
+                : pw ? getString(R.string.airplay_password_text)
+                : getString(R.string.airplay_code_text);
+        long left = a.waitEnd == 0 ? 0 : (a.waitEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000;
+        if (AirPlayPlay.WRONG_CODE.equals(why)) {
+            text = getString(pw ? R.string.airplay_password_wrong : R.string.airplay_code_wrong) + "\n\n" + text;
+        } else if (AirPlayPlay.FORGOTTEN.equals(why)) {
+            text = getString(R.string.airplay_code_forgotten) + "\n\n" + text;
+        } else if (AirPlayPlay.EARLY.equals(why) && left > 0) {
+            text = getString(R.string.airplay_code_early, a.tv, (int) left) + "\n\n" + text;
+        } else if (AirPlayPlay.WAIT.equals(why) || AirPlayPlay.EARLY.equals(why)) {
+            text = getString(R.string.airplay_code_wait) + "\n\n" + text;
+        }
+        if (left > 0) text += "\n\n" + getString(R.string.airplay_code_countdown, (int) left);
+        return text;
     }
 
     private AlertDialog dialog;

@@ -160,22 +160,29 @@ public class AirPlayGateTest {
         }
     }
 
+    /**
+     * The lockout is heard at M1, which goes only with a code typed: after the wrong code a new code is shown and asked
+     * for (nothing to throttle at /pair-pin-start), the code typed meets the lockout (here longer than a code is kept
+     * through: 200 s), and nothing more goes to the TV until its time is over.
+     */
     @Test
     public void aLockedOutTvGetsNothingUntilItsTimeAndSaysHowLong() throws Exception {
         try (FakeTvs.AirPlay2 tv = new FakeTvs.AirPlay2()) {
             tv.code = "4821";
-            tv.lockAfterWrong = 2;
+            tv.lockAfterWrong = 200;
             OtherTv t = tv.tv();
             Person p = new Person();
             p.typed.add("0000");
+            p.typed.add("4821");
             Object e = new Show(t, p).end();
             assertTrue(String.valueOf(e), e instanceof Link.Failure);
             Link.Failure f = (Link.Failure) e;
-            // the try after the wrong code: the TV said at M2 that it is locked out, no code asked
+            // the code typed after the wrong one: the TV said at M2 that it is locked out
             assertEquals("airplay_locked", f.code);
-            assertTrue(f.getMessage(), f.getMessage().contains("try again in 2 s"));
-            assertEquals(2, f.said.optLong("retry_s"));
-            assertEquals(1, p.asked.size());
+            assertTrue(f.getMessage(), f.getMessage().contains("try again in 4 min"));
+            assertTrue(f.said.toString(), f.said.optLong("retry_s") > 190);
+            assertEquals(java.util.Arrays.asList("code|null", "code|" + AirPlayPlay.WRONG_CODE), p.asked);
+            assertEquals("2 2 1", tv.shown.size() + " " + tv.setupM1s.get() + " " + tv.wrong);
             int sent = tv.log.size();
             for (int i = 0; i < 10; i++) {
                 Person q = new Person();
@@ -188,7 +195,9 @@ public class AirPlayGateTest {
             }
             assertEquals("nothing went to the TV while it was locked out", sent, tv.log.size());
             assertEquals("one wrong code in all", 1, tv.wrong);
-            Thread.sleep(2100);
+            // its time over (the phone's clock and the TV's moved on)
+            AirPlayGate.clock = () -> AirPlayGate.MONOTONIC.now() + 201_000;
+            tv.lockedUntil = 0;
             Person later = new Person();
             later.typed.add("4821");
             assertEquals("ok", new Show(t, later).end());

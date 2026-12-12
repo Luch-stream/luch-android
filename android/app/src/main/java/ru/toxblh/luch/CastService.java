@@ -1895,9 +1895,15 @@ public class CastService extends Service {
 
         @Override
         public String airPlayCode(String tvName, boolean password, Integer hint, String why) throws InterruptedException {
+            return airPlayCode(tvName, password, hint, why, 0);
+        }
+
+        @Override
+        public String airPlayCode(String tvName, boolean password, Integer hint, String why, long waitMs)
+                throws InterruptedException {
             status = service.getString(password ? R.string.cast_airplay_password : R.string.cast_code, to.name);
             post(status);
-            String c = PairCode.askAirPlay(service, to.name, password, hint, why);
+            String c = PairCode.askAirPlay(service, to.name, password, hint, why, waitMs);
             status = service.getString(R.string.cast_connecting, to.name);
             post(status);
             return c;

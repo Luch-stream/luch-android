@@ -128,7 +128,7 @@ final class AirPlayGate {
     }
 
     /**
-     * The TV shows its code (pair-setup M1/M2 done), or asks for its password: it waits to be typed. A TV that showed a
+     * The TV shows its code (/pair-pin-start done; pair-setup once it is typed), or asks for its password: it waits to be typed. A TV that showed a
      * code is asked for it straight away next time.
      */
     static void codeShown(Try t, boolean password) {
@@ -137,7 +137,7 @@ final class AirPlayGate {
             if (!password) showedCode.add(t.id);
         }
         say.line(t.name + ": AirPlay pairing: " + (password ? "its password asked for (pair-setup M1/M2 done)"
-                : "it shows a code (pair-setup M1/M2 done)") + ", waiting for it to be typed");
+                : "it shows a code (pair-setup once it is typed)") + ", waiting for it to be typed");
     }
 
     /** The code waits no more: typed (and now checked), given up, its time up, or taken away by the TV. */

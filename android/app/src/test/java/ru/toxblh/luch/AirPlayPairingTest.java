@@ -159,21 +159,42 @@ public class AirPlayPairingTest {
         }
     }
 
+    /**
+     * A TV that locks out after a wrong code (here saying no delay: 60 s) says so at M2 of the next code typed: that code
+     * stays on its screen and is asked for again with the wait; nobody typing it then, the show ends, and the next one
+     * sends the TV nothing until the wait is over.
+     */
     @Test
-    public void aTvThatLocksOutIsNotAskedAgain() throws Exception {
+    public void aTvThatLocksOutSaysSoWhenTheNextCodeIsTyped() throws Exception {
         try (FakeTvs.AirPlay2 tv = new FakeTvs.AirPlay2()) {
             tv.triesBeforeLockout = 1;
-            Person person = new Person("9999", "1234", "1234");
+            Person person = new Person("9999", "1234");
             OtherLink l = OtherLink.open(tv.tv());
             try {
                 l.hello(new JSONObject(), "x", null, person);
                 fail("locked out");
+            } catch (Link.Refused r) {
+                assertEquals("cancelled", r.reason);
+            }
+            assertEquals(java.util.Arrays.asList("Living room TV|code|4|null", "Living room TV|code|4|wrong",
+                    "Living room TV|code|4|wait"), person.asked);
+            assertEquals("one wrong code", 1, tv.wrong);
+            assertNull(AirPlayPlay.pairings.get(tv.tv().id));
+            l.close();
+            int sent = tv.log.size();
+            Person next = new Person("1234");
+            OtherLink m = OtherLink.open(tv.tv());
+            try {
+                m.hello(new JSONObject(), "x", null, next);
+                fail("locked out");
             } catch (Link.Failure f) {
                 assertEquals("airplay_locked", f.code);
             }
-            assertEquals("one wrong code, then nothing more is typed", 1, person.asked.size());
-            assertNull(AirPlayPlay.pairings.get(tv.tv().id));
-            l.close();
+            assertTrue(next.asked.isEmpty());
+            assertEquals("nothing sent in its wait", sent, tv.log.size());
+            m.close();
+        } finally {
+            AirPlayGate.reset();
         }
     }
 

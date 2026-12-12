@@ -329,6 +329,9 @@
     <string name="airplay_code_wrong">That code was wrong. The TV shows a new one now.</string>
     <string name="airplay_password_wrong">That password was wrong.</string>
     <string name="airplay_code_forgotten">The TV no longer knows this phone (it was reset, or the pairing was removed there): pair again.</string>
+    <string name="airplay_code_wait">The TV refuses tries for a short while after earlier codes. The code on its screen stays the one to type.</string>
+    <string name="airplay_code_early">%1$s refuses tries for %2$d s yet: then type the code on its screen again.</string>
+    <string name="airplay_code_countdown">The TV takes the code in %d s</string>
     <string name="airplay_password_text">This TV asks for its AirPlay password, set in its own settings.</string>
     <string name="airplay_password_hint">AirPlay password</string>
     <string name="cast_airplay_password">Type the AirPlay password of “%s”</string>

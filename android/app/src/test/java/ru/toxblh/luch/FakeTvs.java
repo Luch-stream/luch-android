@@ -613,7 +613,23 @@ final class FakeTvs {
          * pair-setup M1 for this many seconds after it is answered with error 3 and this retry delay; 0 for none.
          */
         volatile int lockAfterWrong;
+        /** Until when (System.currentTimeMillis) its pair-setup M1 is answered with the backoff and what is left. */
         volatile long lockedUntil;
+        /**
+         * A transient pair-setup is checked against its code, not refused with 470 (an LG): M3 with the fixed code is a
+         * wrong code, counted (and throttled) as one.
+         */
+        volatile boolean transientIsATry;
+        /**
+         * HomeKit's throttle as an LG keeps it (the luchd 0.7.3 field log): each code shown (/pair-pin-start) and each
+         * wrong code is a try; after the nth since the last pairing, M1 is answered with a backoff for 2^(n-1) s (1, 2,
+         * 4, 8...). A pairing done starts it over. As luchd's fake Config::lg.
+         */
+        volatile boolean throttle;
+        /** Tries counted since the last pairing ({@link #throttle}). */
+        volatile int tries;
+        /** The manufacturer its /info says (an LG's "LG Electronics"), null for none. */
+        volatile String manufacturer;
         /** Each pair-setup M1 (a code one or transient), each transient one. */
         final java.util.concurrent.atomic.AtomicInteger setupM1s = new java.util.concurrent.atomic.AtomicInteger(),
                 transientM1s = new java.util.concurrent.atomic.AtomicInteger();
@@ -638,6 +654,30 @@ final class FakeTvs {
 
         AirPlay2() throws IOException {
             super(new ServerSocket(0, 8, InetAddress.getLoopbackAddress()));
+        }
+
+        /**
+         * An LG webOS TV with AirPlay 2 (a 50UK6550PLD, as the field reports show it), as luchd's fake Config::lg:
+         * "pair once" in its status flags (0x244) and no PIN bit, {@code code} shown on /pair-pin-start, a transient try
+         * taken as a wrong code, HomeKit's doubling throttle; {@code lockedS}: it refuses tries that long from the start.
+         */
+        static AirPlay2 lg(String code, Integer lockedS) throws IOException {
+            AirPlay2 tv = new AirPlay2();
+            tv.code = code;
+            tv.flags = 0x244;
+            tv.features |= 1L << 26 | 1L << 51;   // another maker's TV (AirPlay's TV SDK)
+            tv.manufacturer = "LG Electronics";
+            tv.transientIsATry = true;
+            tv.throttle = true;
+            if (lockedS != null) tv.lockedUntil = System.currentTimeMillis() + lockedS * 1000L;
+            return tv;
+        }
+
+        /** A try counted by a throttling TV ({@link #throttle}): M1 waits 2^(n-1) s after the nth. */
+        private synchronized void throttled() {
+            tries++;
+            long until = System.currentTimeMillis() + (1000L << Math.min(tries - 1, 16));
+            lockedUntil = Math.max(lockedUntil, until);
         }
 
         OtherTv tv() {
@@ -774,10 +814,15 @@ final class FakeTvs {
                     d.put("deviceID", deviceId);
                     d.put("statusFlags", flags);
                     d.put("features", features);
+                    if (manufacturer != null) d.put("manufacturer", manufacturer);
                     body = BPlist.encodeAny(d);
                 } else if ("/pair-pin-start".equals(path)) {
-                    if (pinStartAnswer == 200) shown.add(code());
-                    else code = pinStartAnswer;
+                    if (pinStartAnswer == 200) {
+                        shown.add(code());
+                        if (throttle) throttled();
+                    } else {
+                        code = pinStartAnswer;
+                    }
                 } else if ("/pair-setup".equals(path)) {
                     java.util.List<Tlv8.Item> items = Tlv8.read(r.body);
                     byte[] st = Tlv8.get(items, Tlv8.STATE);
@@ -787,15 +832,23 @@ final class FakeTvs {
                         boolean tr = f != null && f[0] == Tlv8.TRANSIENT;
                         setupM1s.incrementAndGet();
                         if (tr) transientM1s.incrementAndGet();
-                        if (lockAfterWrong > 0 && System.currentTimeMillis() < lockedUntil) {
+                        long left = lockedUntil - System.currentTimeMillis();
+                        if (left > 0) {
+                            // its retry delay: what is left of the lockout, in whole seconds
                             locked = true;
                             body = Tlv8.write(Tlv8.item(Tlv8.STATE, 2), Tlv8.item(Tlv8.ERROR, Tlv8.ERR_BACKOFF),
-                                    Tlv8.item(Tlv8.RETRY_DELAY, lockAfterWrong));
-                        } else if (tr && ((flags & 0x8) != 0 || refuseTransient)) {
+                                    Tlv8.item(Tlv8.RETRY_DELAY, (int) Math.max(1, (left + 999) / 1000)));
+                        } else if (tr && !transientIsATry && ((flags & 0x8) != 0 || refuseTransient)) {
                             code = 470;   // a code first
                         } else {
-                            setup = new HapDevice.SetupServer(HapDevice.ascii(password != null ? password : shownLast()),
-                                    id, seed);
+                            if (tr && transientIsATry) {
+                                // the flag not heard: an ordinary pair-setup with its own code
+                                List<Tlv8.Item> rest = new ArrayList<>();
+                                for (Tlv8.Item it : items) if (it.type != Tlv8.FLAGS) rest.add(it);
+                                r.body = Tlv8.write(rest.toArray(new Tlv8.Item[0]));
+                            }
+                            setup = new HapDevice.SetupServer(HapDevice.ascii(password != null ? password
+                                    : transientIsATry && shown.isEmpty() ? this.code : shownLast()), id, seed);
                             if (wrong >= triesBeforeLockout) setup.refuseWith = Tlv8.ERR_BACKOFF;
                         }
                     }
@@ -805,6 +858,7 @@ final class FakeTvs {
                         byte[] ost = Tlv8.get(out, Tlv8.STATE);
                         if (Tlv8.get(out, Tlv8.ERROR) != null && ost != null && ost[0] == 4) {
                             wrong++;
+                            if (throttle) throttled();
                             if (lockAfterWrong > 0) lockedUntil = System.currentTimeMillis() + lockAfterWrong * 1000L;
                         }
                         if (setup.transientOnly && setup.key != null && ost != null && ost[0] == 4
@@ -815,6 +869,7 @@ final class FakeTvs {
                         if (setup.paired != null && ost != null && ost[0] == 6) {
                             known.add(setup.paired);
                             wrong = 0;
+                            tries = 0;
                         }
                     }
                 } else if ("/pair-verify".equals(path)) {

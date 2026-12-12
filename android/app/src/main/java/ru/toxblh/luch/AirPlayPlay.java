@@ -37,6 +37,11 @@ import java.util.UUID;
 final class AirPlayPlay implements OtherLink.Player {
     /** Why a code is asked again: the last one was wrong; the TV forgot this phone's pairing. */
     static final String WRONG_CODE = "wrong", FORGOTTEN = "forgotten";
+    /**
+     * Why the same code is asked for again: the TV refuses tries for a while yet (HomeKit's backoff at M2), the code on
+     * its screen is checked after that; the code was typed before that wait was over (kept, nothing sent).
+     */
+    static final String WAIT = "wait", EARLY = "early";
     /** How many codes are asked for one show before giving up (each wrong one may count towards the TV's lockout). */
     static final int CODE_TRIES = 3;
     /** The client type of the remote-control stream (Apple's, from the receivers' own code: pyatv, dart_cast). */
@@ -125,6 +130,7 @@ final class AirPlayPlay implements OtherLink.Player {
                 info = d;
                 long flags = d.get("statusFlags") instanceof Number ? ((Number) d.get("statusFlags")).longValue() : tv.statusFlags;
                 if ((flags & OtherTv.SF_BUSY) != 0) throw new Link.Failure("busy", "it is busy playing for another device");
+                long features = d.get("features") instanceof Number ? ((Number) d.get("features")).longValue() : tv.features;
                 Hap.Pairing kept = why == null ? store.get(tv.id) : null;
                 if (kept != null) {
                     try {
@@ -152,8 +158,13 @@ final class AirPlayPlay implements OtherLink.Player {
                     continue;
                 }
                 // a TV that showed a code in this run is asked for it straight away: a transient pairing tried first
-                // would fail there anyway, and it may count as a wrong code
-                if ((flags & OtherTv.SF_PIN) != 0 || why != null || AirPlayGate.showedCode(tv.id)) {
+                // would fail there anyway, and it may count as a wrong code. "Pair once" (0x200: an LG's 0x244, an
+                // Apple TV for other people's devices) means pairing is needed, as OwnTone and pyatv read it: a
+                // transient try is checked against the code by such a TV and counted as a wrong one (LG field report,
+                // luchd 0.7.3), so its code straight away too, on another maker's TV (feature bit 26 or 51). An Apple
+                // device saying it (a Mac's 0x204) takes a transient pairing when it allows anyone: that goes first
+                boolean pairOnce = (flags & OtherTv.SF_ONE_TIME_PAIRING) != 0 && OtherTv.thirdParty(features);
+                if ((flags & OtherTv.SF_PIN) != 0 || pairOnce || why != null || AirPlayGate.showedCode(tv.id)) {
                     c.close();
                     pairWithCode(ui, false, why);
                     why = null;
@@ -173,6 +184,7 @@ final class AirPlayPlay implements OtherLink.Player {
                         pairWithCode(ui, true, null);
                         continue;
                     }
+                    // an Apple device that wants to be paired once (an Apple TV, a Mac for its own user) may show a code
                     boolean code = "code_first".equals(refused.code) || (flags & OtherTv.SF_ONE_TIME_PAIRING) != 0
                             && "not_allowed".equals(refused.code);
                     if (!code) throw refused;
@@ -229,42 +241,61 @@ final class AirPlayPlay implements OtherLink.Player {
         }
     }
 
+    /** The longest backoff at M2 the phone waits out by itself before M1 again, the code typed (as luchd's). */
+    static final long FINISH_WAITS_MS = 15_000;
     /**
-     * Pair-setup with the code the TV shows (asked to show it by {@code /pair-pin-start}) or its password, typed by the
-     * person; asked again with why after a wrong one, never after the TV locked new tries out. The pairing is kept.
+     * The longest backoff a code on the TV's screen is kept through: it is asked for again with the wait, M1 on the same
+     * connection once it is typed after it. A longer one is the lockout (AirPlayGate.lock).
+     */
+    static final long KEEP_CODE_FOR_MS = 120_000;
+
+    private static final String ALLOW_EVERYONE = "it refused this phone: allow AirPlay from everyone on the same "
+            + "network in its AirPlay settings";
+
+    /**
+     * Pair-setup with the code the TV shows or its password, typed by the person; asked again with why after a wrong
+     * one, never after the TV locked new tries out. The pairing is kept. A code: {@code /pair-pin-start} only, and
+     * pair-setup M1 to M6 on that connection once it is typed, as Apple's senders and pyatv ({@code start_pairing},
+     * {@code finish_pairing}) do: an LG counts each code it shows as a try and throttles M1 after it (HomeKit's backoff:
+     * 1 s, then 2, 4, 8...), so an M1 sent at once met that backoff every time while the code stayed on its screen.
      */
     private void pairWithCode(Link.Ui ui, boolean password, String why) throws IOException {
         AirPlayGate.Try t = gate;
         for (int tries = 0; tries < CODE_TRIES; tries++) {
             AirPlayConn c = AirPlayConn.open(tv.address, tv.port);
             try {
-                byte[] m2;
-                try {
-                    if (!password) {
-                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: asking it to show a code");
-                        AirPlayConn.Message r = c.request("POST", "/pair-pin-start", HKP3, null, null);
-                        if (r.code() == 401) {
-                            // it asks for its AirPlay password now (its settings changed): that is what is typed
-                            AirPlayGate.say.line(tv.name + ": AirPlay pairing: it asks for its password instead");
-                            AirPlayGate.asksPassword(tv.id);
-                            password = true;
-                            tries--;
-                            continue;
-                        }
-                        if (r.code() != 200) throw new IOException("it answered the request to show a code with " + r.code());
-                    } else {
-                        AirPlayGate.say.line(tv.name + ": AirPlay pairing with its password (pair-setup M1)");
+                byte[] m2 = null, code;
+                if (!password) {
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: asking it to show a code");
+                    AirPlayConn.Message r = c.request("POST", "/pair-pin-start", HKP3, null, null);
+                    if (r.code() == 401) {
+                        // it asks for its AirPlay password now (its settings changed): that is what is typed
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it asks for its password instead");
+                        AirPlayGate.asksPassword(tv.id);
+                        password = true;
+                        tries--;
+                        continue;
                     }
-                    m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
-                    // a TV that refuses at once (busy, locked out: LUCH-5J) says so at M2, before anything is typed
-                    Hap.refused(m2);
-                } catch (Hap.Refusal r) {
-                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (" + r.getMessage() + ")");
-                    throw refusal(tv, r);
+                    // a Mac allowing only its own user, a TV set to its Home only
+                    if (r.code() == 403) throw new Link.Failure("not_allowed", ALLOW_EVERYONE);
+                    if (r.code() != 200) throw new IOException("it answered the request to show a code with " + r.code());
+                    if (t != null) AirPlayGate.codeShown(t, false);
+                    String[] typed = new String[1];
+                    m2 = codeTyped(ui, c, why, t, typed);
+                    code = typed[0].getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                } else {
+                    try {
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing with its password (pair-setup M1)");
+                        m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
+                        // a TV that refuses at once (busy, locked out: LUCH-5J) says so at M2, before anything is typed
+                        Hap.refused(m2);
+                    } catch (Hap.Refusal r) {
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (" + r.getMessage() + ")");
+                        throw refusal(tv, r);
+                    }
+                    if (t != null) AirPlayGate.codeShown(t, true);
+                    code = askWatching(ui, c, true, why, t, 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 }
-                if (t != null) AirPlayGate.codeShown(t, password);
-                String typed = askWatching(ui, c, password, why, t);
-                byte[] code = typed.getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + (password ? "password" : "code") + " typed ("
                         + code.length + " characters), sending M3");
                 try {
@@ -288,6 +319,84 @@ final class AirPlayPlay implements OtherLink.Player {
         throw new Link.Failure("airplay_wrong_code", "the code was wrong " + CODE_TRIES + " times");
     }
 
+    /**
+     * The code shown ({@code /pair-pin-start} done on {@code c}) asked for, and pair-setup M1 sent with it typed: M2
+     * ready for M3, the code in {@code typed[0]}. A backoff at M2 up to {@link #FINISH_WAITS_MS} is waited out and M1
+     * goes again on the same connection (no new code: the one on the screen stays valid); up to
+     * {@link #KEEP_CODE_FOR_MS} the same code is asked for again with the wait ({@link #WAIT}), a code typed while more
+     * than {@link #FINISH_WAITS_MS} of it is left is kept and asked for again ({@link #EARLY}), nothing sent; longer, or
+     * the connection gone, the lockout. An ask ended while the TV still refuses tries leaves its lockout in AirPlayGate.
+     */
+    private byte[] codeTyped(Link.Ui ui, AirPlayConn c, String why, AirPlayGate.Try t, String[] typed) throws IOException {
+        long waitUntil = 0;
+        while (true) {
+            long left = waitUntil - AirPlayGate.MONOTONIC.now();
+            String code;
+            try {
+                code = askWatching(ui, c, false, why, t, Math.max(0, left));
+            } catch (IOException over) {
+                left = waitUntil - AirPlayGate.MONOTONIC.now();
+                if (left > 0) AirPlayGate.lock(tv.id, tv.name, left);   // nothing to it until then, from any show
+                throw over;
+            }
+            left = waitUntil - AirPlayGate.MONOTONIC.now();
+            if (left > FINISH_WAITS_MS) {
+                AirPlayGate.say.line(tv.name + ": AirPlay pairing: a code typed while the TV refuses tries: not sent yet ("
+                        + tv.name + " refuses tries for " + AirPlayGate.words(left)
+                        + ": then type the code on its screen again)");
+                if (t != null) AirPlayGate.codeShown(t, false);
+                why = EARLY;
+                continue;
+            }
+            if (left > 0) pause(left);
+            boolean waited = false;
+            while (true) {
+                AirPlayGate.say.line(tv.name + ": AirPlay pairing: pair-setup M1 for the code typed");
+                byte[] m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
+                Long d = Hap.lockout(m2);
+                if (d == null) {
+                    try {
+                        Hap.refused(m2);
+                    } catch (Hap.Refusal r) {
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (" + r.getMessage() + ")");
+                        throw refusal(tv, r);
+                    }
+                    typed[0] = code;
+                    return m2;
+                }
+                boolean open = !c.peerClosed(1);
+                if (!waited && d <= FINISH_WAITS_MS && open) {
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refuses tries for " + AirPlayGate.words(d)
+                            + ": M1 again after that, same code");
+                    waited = true;
+                    pause(d);
+                    continue;
+                }
+                if (d <= KEEP_CODE_FOR_MS && open) {
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refuses tries for " + AirPlayGate.words(d)
+                            + ": the code is kept for then");
+                    waitUntil = AirPlayGate.MONOTONIC.now() + d;
+                    if (t != null) AirPlayGate.codeShown(t, false);
+                    why = WAIT;
+                    break;
+                }
+                AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (it refuses new tries for "
+                        + AirPlayGate.words(d) + ")");
+                throw refusal(tv, new Hap.Refusal(Tlv8.ERR_BACKOFF, d));
+            }
+        }
+    }
+
+    /** Waits {@code ms}; a stopped show (interrupted) gives up. */
+    private static void pause(long ms) throws IOException {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Link.Refused("cancelled", "interrupted", 0);
+        }
+    }
+
     /** How often pair-setup's connection is looked at while the code waits: the TV closing it takes the code away. */
     static volatile int watchMs = 500;
 
@@ -295,8 +404,8 @@ final class AirPlayPlay implements OtherLink.Player {
      * {@link #ask}, while a watcher looks at pair-setup's connection {@code c}: the TV closing it (its code taken away)
      * ends the ask ({@code airplay_code_gone}). The code waits no more when this returns.
      */
-    private String askWatching(Link.Ui ui, AirPlayConn c, boolean password, String why, AirPlayGate.Try t)
-            throws IOException {
+    private String askWatching(Link.Ui ui, AirPlayConn c, boolean password, String why, AirPlayGate.Try t,
+                               long waitMs) throws IOException {
         Thread asking = Thread.currentThread();
         final Object lock = new Object();
         final boolean[] gone = {false}, done = {false};
@@ -319,7 +428,7 @@ final class AirPlayPlay implements OtherLink.Player {
         watch.start();
         boolean taken = false;
         try {
-            String typed = ask(ui, password, why);
+            String typed = ask(ui, password, why, waitMs);
             taken = true;
             if (t != null) AirPlayGate.codeOver(t, "the code typed goes to the TV");
             return typed;
@@ -361,10 +470,10 @@ final class AirPlayPlay implements OtherLink.Player {
     }
 
     /** The code (cleaned) or password the person typed; a show nobody typed one for is cancelled, said as nothing. */
-    private String ask(Link.Ui ui, boolean password, String why) throws IOException {
+    private String ask(Link.Ui ui, boolean password, String why, long waitMs) throws IOException {
         String typed;
         try {
-            typed = ui == null ? null : ui.airPlayCode(tv.name, password, password ? null : tv.codeHint(), why);
+            typed = ui == null ? null : ui.airPlayCode(tv.name, password, password ? null : tv.codeHint(), why, waitMs);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Link.Refused("cancelled", "interrupted", 0);

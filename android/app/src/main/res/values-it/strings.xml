@@ -327,6 +327,9 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="airplay_code_wrong">Il codice era sbagliato. Ora la TV ne mostra uno nuovo.</string>
     <string name="airplay_password_wrong">La password era sbagliata.</string>
     <string name="airplay_code_forgotten">La TV non conosce più questo telefono (è stata ripristinata o l’associazione è stata rimossa): associa di nuovo.</string>
+    <string name="airplay_code_wait">La TV rifiuta i tentativi per poco dopo i codici precedenti. Il codice da digitare resta quello sul suo schermo.</string>
+    <string name="airplay_code_early">%1$s rifiuta i tentativi ancora per %2$d s: poi digita di nuovo il codice sul suo schermo.</string>
+    <string name="airplay_code_countdown">La TV accetta il codice tra %d s</string>
     <string name="airplay_password_text">Questa TV chiede la sua password AirPlay, impostata nelle sue impostazioni.</string>
     <string name="airplay_password_hint">Password AirPlay</string>
     <string name="cast_airplay_password">Digita la password AirPlay di “%s”</string>
