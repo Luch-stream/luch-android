@@ -72,6 +72,61 @@ public class WaysTest {
         assertEquals("luch", Ways.chosen(ways, "airplay").key); // picked once, gone since
     }
 
+    /**
+     * A show takes the way picked by hand when that way does it, else the TV's best way that does (as the Mac's
+     * WayPicks and luchd's pick): AirPlay picked on a Luch TV plays videos, its photos go by Luch when that AirPlay
+     * shows none, and the phone's screen always goes by Luch (no way but Luch's shows it from the phone).
+     */
+    @Test
+    public void aShowTakesThePickedWayWhenItDoesIt() {
+        Ways.Way luch = way("luch");
+        Ways.Way oldAirPlay = new Ways.Way("airplay", "airplay:1", Collections.singletonList("media"));
+        Ways.Way pairedAirPlay = new Ways.Way("airplay", "airplay:2", Arrays.asList("media", "photo"));
+        Ways.Way dlna = new Ways.Way("dlna", "dlna:1", Arrays.asList("media", "photo", "volume"));
+        List<Ways.Way> tv = Arrays.asList(luch, oldAirPlay);
+        assertEquals("luch", Ways.forShow(tv, null, "media").key);
+        assertEquals("airplay", Ways.forShow(tv, "airplay", "media").key);
+        assertEquals("luch", Ways.forShow(tv, "airplay", "photo").key);
+        assertEquals("luch", Ways.forShow(tv, "airplay", "mirror").key);
+        assertEquals("luch", Ways.forShow(tv, "airplay", "apps").key);
+        assertEquals("airplay", Ways.forShow(Arrays.asList(luch, pairedAirPlay), "airplay", "photo").key);
+        assertEquals("luch", Ways.forShow(tv, "luch", "media").key);
+        // a TV without Luch: photos picked on an old-way AirPlay go by its DLNA; with no way that does it, the pick
+        List<Ways.Way> noLuch = Arrays.asList(dlna, oldAirPlay);
+        assertEquals("airplay", Ways.forShow(noLuch, "airplay", "media").key);
+        assertEquals("dlna", Ways.forShow(noLuch, "airplay", "photo").key);
+        assertEquals("airplay", Ways.forShow(Collections.singletonList(oldAirPlay), "airplay", "photo").key);
+        assertEquals("dlna", Ways.forShow(noLuch, null, "media").key);
+    }
+
+    /** What a TV's row offers: what any of its ways does (Luch's screen when AirPlay was picked for its videos). */
+    @Test
+    public void aRowOffersWhatAnyOfItsWaysDoes() {
+        Ways.Way oldAirPlay = new Ways.Way("airplay", "airplay:1", Collections.singletonList("media"));
+        assertTrue(Ways.canAny(Arrays.asList(way("luch"), oldAirPlay)).contains("mirror"));
+        assertFalse(Ways.canAny(Collections.singletonList(oldAirPlay)).contains("mirror"));
+        assertFalse(Ways.canAny(Collections.singletonList(oldAirPlay)).contains("photo"));
+    }
+
+    /**
+     * Honest lines on the phone: an AirPlay way here plays videos and video links (photos too on a paired TV that
+     * shows them), never the phone's screen; DLNA's says no screen too. Not the computers' "this computer's sound".
+     */
+    @Test
+    public void aWayThatDoesNotMirrorHereSaysWhatItDoes() {
+        assertEquals(R.string.way_airplay_line_no_mirror_media,
+                Ways.line(new Ways.Way("airplay", "airplay:1", Collections.singletonList("media"))));
+        assertEquals(R.string.way_airplay_line_no_mirror_photo,
+                Ways.line(new Ways.Way("airplay", "airplay:2", Arrays.asList("media", "photo"))));
+        assertEquals(R.string.way_airplay_line_no_mirror,
+                Ways.line(new Ways.Way("airplay", "airplay:3", Arrays.asList("audio", "volume"))));
+        assertEquals(R.string.way_airplay_line, Ways.line(way("airplay")));
+        assertEquals(R.string.way_dlna_line_no_mirror,
+                Ways.line(new Ways.Way("dlna", "dlna:1", Arrays.asList("media", "photo", "volume"))));
+        assertEquals(R.string.way_cast_line_no_mirror,
+                Ways.line(new Ways.Way("cast", "cast:1", Arrays.asList("media", "photo", "volume"))));
+    }
+
     @Test
     public void everyWayAndBadgeHasItsWordsInEveryLanguageAndItsIcons() throws Exception {
         for (String dir : new String[] {"values", "values-ru", "values-it", "values-uk"}) {
@@ -83,7 +138,8 @@ public class WaysTest {
             }
             for (String b : Ways.BADGES) assertTrue(dir + " " + b, xml.contains("name=\"badge_" + b + "_name\">"));
             for (String k : new String[] {"auto", "other_ways", "ways", "way_cast_line_no_mirror",
-                    "way_airplay_line_no_mirror"}) {
+                    "way_airplay_line_no_mirror",
+                    "way_airplay_line_no_mirror_media", "way_airplay_line_no_mirror_photo", "way_dlna_line_no_mirror"}) {
                 assertTrue(dir + " " + k, xml.contains("name=\"" + (k.startsWith("way_") ? k : "ways_" + k) + "\">"));
             }
         }

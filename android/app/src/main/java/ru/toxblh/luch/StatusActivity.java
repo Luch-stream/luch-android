@@ -2575,8 +2575,9 @@ public class StatusActivity extends Activity {
         });
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(44), dp(40));
         pp.rightMargin = dp(8);
-        // Only where its way plays files: a TV's browser shows the screen and plays the sound, no photos.
-        List<String> can = Ways.chosen(Ways.forReceiver(r), pickedWay(r.id)).can;
+        // Only where a way plays files: a TV's browser shows the screen and plays the sound, no photos. Any of its ways:
+        // a show takes the one picked when it does that, else the best that does (Luch's screen beside its AirPlay).
+        List<String> can = Ways.canAny(Ways.forReceiver(r));
         if (can.contains("media") || can.contains("photo")) row.addView(photos, pp);
         TextView go = Ui.text(this, getString(R.string.tv_show_screen), 14, receivingNow ? Ui.MUTED : Ui.ON_AMBER, true);
         go.setGravity(Gravity.CENTER);

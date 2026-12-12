@@ -15,10 +15,13 @@
     <string name="way_airplay_name">AirPlay</string>
     <string name="way_airplay_line">Apple TV, многие ТВ Samsung/LG/Roku: экран ~250 мс, видео</string>
     <string name="way_airplay_line_no_mirror">HomePod, колонки AirPlay, ТВ с AirPlay 1: звук этого компьютера</string>
+    <string name="way_airplay_line_no_mirror_photo">Apple TV, многие ТВ Samsung/LG/Roku: видео, ссылки на видео и фото; без экрана телефона</string>
+    <string name="way_airplay_line_no_mirror_media">ТВ с AirPlay 1 (XGIMI и другие): только видео и ссылки на видео, без фото; без экрана телефона</string>
     <string name="way_browser_name">Браузер ТВ</string>
     <string name="way_browser_line">Браузер самого ТВ открывает страницу Луча: экран ~150–400 мс, ничего не ставить</string>
     <string name="way_dlna_name">DLNA</string>
     <string name="way_dlna_line">Почти любой умный ТВ: только видео и фото; экран — с опозданием в секунды</string>
+    <string name="way_dlna_line_no_mirror">Почти любой умный ТВ: только видео и фото; без экрана телефона</string>
     <string name="badge_fast_name">Малая задержка</string>
     <string name="badge_fast_hint">Годится для игр, мыши и пера</string>
     <string name="badge_mirror_name">Показ экрана</string>

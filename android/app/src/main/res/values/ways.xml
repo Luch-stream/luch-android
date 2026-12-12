@@ -15,10 +15,14 @@
     <string name="way_airplay_name">AirPlay</string>
     <string name="way_airplay_line">Apple TV, many Samsung/LG/Roku TVs: screen ~250 ms, videos</string>
     <string name="way_airplay_line_no_mirror">HomePod, AirPlay speakers, TVs with AirPlay 1: this computer\'s sound</string>
+    <!-- The phone's own: an AirPlay TV that shows no screen from a phone, with photos (a paired TV that shows them) or without (AirPlay 1's /play). -->
+    <string name="way_airplay_line_no_mirror_photo">Apple TV, many Samsung/LG/Roku TVs: videos, video links and photos; no screen from the phone</string>
+    <string name="way_airplay_line_no_mirror_media">TVs with AirPlay 1 (XGIMI and others): videos and video links only, no photos; no screen from the phone</string>
     <string name="way_browser_name">TV browser</string>
     <string name="way_browser_line">The TV\'s own browser opens Luch\'s page: screen ~150–400 ms, nothing to install</string>
     <string name="way_dlna_name">DLNA</string>
     <string name="way_dlna_line">Almost any smart TV: videos and photos only; the screen comes seconds late</string>
+    <string name="way_dlna_line_no_mirror">Almost any smart TV: videos and photos only; no screen from the phone</string>
     <string name="badge_fast_name">Low delay</string>
     <string name="badge_fast_hint">Fit for games, a mouse and a pen</string>
     <string name="badge_mirror_name">Shows the screen</string>

@@ -11,7 +11,9 @@ import java.util.Map;
 /**
  * The TVs without Luch the phone found (OtherDiscovery), and how they are listed: the ways at one address are one TV
  * with several ways, best first; a TV that also runs Luch is listed once, as Luch (its receiver does everything the
- * others do, faster). As luchd's {@code tv::group}. Plain Java: the registry, the grouping and the choice of a way.
+ * others do, faster), its other ways kept as its ways beside Luch ({@link #beside}: "Other ways…" offers them, Luch
+ * stays the automatic one). As luchd's {@code tv::group}. Plain Java: the registry, the grouping and the choice of a
+ * way.
  */
 final class OtherTvs {
     /**
@@ -65,30 +67,57 @@ final class OtherTvs {
      * IPv4 sighting), none at an address a Luch receiver ({@code luch}) has. In the order first found.
      */
     static List<Row> rows(List<OtherTv> found, List<Luch.Receiver> luch) {
+        // addresses compared as addresses: spelling and a link-local zone left out
+        List<String> luchAt = new ArrayList<>();
+        for (Luch.Receiver r : luch) luchAt.add(key(r.address));
+        List<Row> out = new ArrayList<>();
+        for (Map.Entry<String, List<OtherTv>> e : byAddress(found).entrySet()) {
+            if (luchAt.contains(e.getKey())) continue;
+            List<OtherTv> ways = e.getValue();
+            OtherTv first = ways.get(0);
+            sort(ways);
+            out.add(new Row(ways, first));
+        }
+        return out;
+    }
+
+    /**
+     * The ways {@code found} at the address of Luch receiver {@code r}: its TV's AirPlay, Cast and DLNA, best first,
+     * each once; empty when it has none. Luch's row lists them after Luch's own way (Ways.forReceiver), as the Mac's
+     * and luchd's groups do (luch-parity spec/ways.json).
+     */
+    static List<OtherTv> beside(Luch.Receiver r, List<OtherTv> found) {
+        List<OtherTv> ways = byAddress(found).get(key(r.address));
+        if (ways == null) return Collections.emptyList();
+        sort(ways);
+        return Collections.unmodifiableList(ways);
+    }
+
+    /** As above, from what the phone found now. */
+    static List<OtherTv> beside(Luch.Receiver r) {
+        return beside(r, found());
+    }
+
+    /** {@code found} by address (as {@link #key}), each way once, a device seen on IPv6 and IPv4 kept by its IPv4. */
+    private static Map<String, List<OtherTv>> byAddress(List<OtherTv> found) {
         Map<String, OtherTv> byId = new LinkedHashMap<>();
         for (OtherTv t : found) {
             OtherTv seen = byId.get(t.id);
             if (seen == null || (!ipv4(seen.address) && ipv4(t.address))) byId.put(t.id, t);
         }
-        // addresses compared as addresses: spelling and a link-local zone left out
-        List<String> luchAt = new ArrayList<>();
-        for (Luch.Receiver r : luch) luchAt.add(key(r.address));
         Map<String, List<OtherTv>> byAddress = new LinkedHashMap<>();
         for (OtherTv t : byId.values()) {
-            if (luchAt.contains(key(t.address))) continue;
             List<OtherTv> ways = byAddress.get(key(t.address));
             if (ways == null) byAddress.put(key(t.address), ways = new ArrayList<>());
             boolean sameWay = false;
             for (OtherTv w : ways) sameWay |= w.way.equals(t.way);
             if (!sameWay) ways.add(t);
         }
-        List<Row> out = new ArrayList<>();
-        for (List<OtherTv> ways : byAddress.values()) {
-            OtherTv first = ways.get(0);
-            Collections.sort(ways, (a, b) -> ORDER.indexOf(a.way) - ORDER.indexOf(b.way));
-            out.add(new Row(ways, first));
-        }
-        return out;
+        return byAddress;
+    }
+
+    private static void sort(List<OtherTv> ways) {
+        Collections.sort(ways, (a, b) -> ORDER.indexOf(a.way) - ORDER.indexOf(b.way));
     }
 
     private static String key(String address) {
@@ -257,10 +286,28 @@ final class OtherTvs {
         return out;
     }
 
-    /** The way a show to row {@code id} takes now ({@code picked}: chosen by hand in "Other ways…"), or null. */
-    static OtherTv chosen(String id, String picked, List<Luch.Receiver> luch) {
-        Row r = row(id, luch);
-        return r == null ? null : r.way(picked);
+    /**
+     * The ways to TV {@code to} other than Luch's own, now: its row's for a TV without Luch (empty when it is gone), the
+     * ones at its address for a Luch receiver ({@link #beside}).
+     */
+    static List<OtherTv> waysTo(Luch.Receiver to, List<Luch.Receiver> luch) {
+        if (!isOther(to.id)) return beside(to);
+        Row r = row(to.id, luch);
+        return r == null ? Collections.<OtherTv>emptyList() : r.ways;
+    }
+
+    /**
+     * The way a show of {@code need} (Ways.forShow) takes to {@code to}, whose ways other than Luch's are {@code ways}
+     * ({@link #waysTo}), {@code picked} by hand in "Other ways…" (or null): null for Luch's own (a Luch receiver whose
+     * pick does not do it, or none picked), or a TV without Luch that has no way left.
+     */
+    static OtherTv forShow(Luch.Receiver to, List<OtherTv> ways, String picked, String need) {
+        List<Ways.Way> all = new ArrayList<>();
+        if (isOther(to.id)) for (OtherTv t : ways) all.add(t.asWay());
+        else all = Ways.ofLuch(to, ways);
+        Ways.Way w = all.isEmpty() ? null : Ways.forShow(all, picked, need);
+        if (w != null) for (OtherTv t : ways) if (t.id.equals(w.id)) return t;
+        return null;
     }
 
     /** The row whose id (any of its ways' ids) is {@code id} now, or null. */

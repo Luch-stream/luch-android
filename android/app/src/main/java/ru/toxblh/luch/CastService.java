@@ -157,18 +157,16 @@ public class CastService extends Service {
     }
 
     /**
-     * The way to each TV without Luch a show was started for, taken when it starts: the look that found it may stop
-     * (and forget it) before the service runs.
+     * The ways to each TV a show was started for other than Luch's own (a TV without Luch: its ways; a Luch receiver:
+     * its TV's ways beside Luch), and the way picked by hand for it, taken when it starts: the look that found them may
+     * stop (and forget them) before the service runs. Which of them the show takes is known once its plan is
+     * (OtherTvs.forShow).
      */
-    private static final java.util.Map<String, OtherTv> CHOSEN = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, Ways.Choice> CHOSEN = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** As above; {@code from}: the share's intent, whose gallery extras (if any) go along. */
     static void start(Context context, Luch.Receiver to, List<Uri> uris, String text, Intent from) {
-        if (OtherTvs.isOther(to.id)) {
-            OtherTv way = OtherTvs.chosen(to.id, context.getSharedPreferences("luch", MODE_PRIVATE)
-                    .getString("way_" + to.id, null), Luch.receivers());
-            if (way != null) CHOSEN.put(to.id, way);
-        }
+        CHOSEN.put(to.id, new Ways.Choice(OtherTvs.waysTo(to, Luch.receivers()), picked(context, to.id)));
         Intent i = new Intent(context, CastService.class).putExtra("id", to.id).putExtra("name", to.name)
                 .putExtra("addr", to.address).putExtra("port", to.port).putExtra("tls", to.tlsPort)
                 .putExtra(Intent.EXTRA_TEXT, text);
@@ -183,6 +181,11 @@ public class CastService extends Service {
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);   // the share gave this app the files; the service gets them too
         }
         Compat.startForegroundService(context, i);
+    }
+
+    /** The way picked by hand for TV {@code id} in "Other ways…" (StatusActivity), or null for the automatic one. */
+    static String picked(Context context, String id) {
+        return context.getSharedPreferences("luch", MODE_PRIVATE).getString("way_" + id, null);
     }
 
     /** The share screen gave up waiting (Cancel), or the gallery's Stop. */
@@ -212,12 +215,9 @@ public class CastService extends Service {
     static boolean move(Context context, Luch.Receiver to) {
         Session s = current;
         if (s == null || movable(s.to.id) == null || s.to.id.equals(to.id)) return false;
-        OtherTv other = null;
-        if (OtherTvs.isOther(to.id)) {
-            other = OtherTvs.chosen(to.id, context.getSharedPreferences("luch", MODE_PRIVATE)
-                    .getString("way_" + to.id, null), Luch.receivers());
-            if (other == null) return false;
-        }
+        // a video: the way picked by hand when it plays one, else the best (Luch's own on a Luch receiver)
+        OtherTv other = OtherTvs.forShow(to, OtherTvs.waysTo(to, Luch.receivers()), picked(context, to.id), "media");
+        if (other == null && OtherTvs.isOther(to.id)) return false;
         // what plays now, as the gallery last changed it: the new TV gets the same thing
         List<Uri> uris;
         List<SharePlan.Shared> shared;
@@ -393,7 +393,7 @@ public class CastService extends Service {
         }
         if (s != null) s.stop();
         Session next = new Session(this, to, uris, intent.getStringExtra(Intent.EXTRA_TEXT));
-        next.other = CHOSEN.remove(to.id);
+        next.choice = CHOSEN.remove(to.id);
         next.isOther = OtherTvs.isOther(to.id);
         if (intent.getStringArrayExtra(EXTRA_TYPES) != null) {
             next.shared = describe(this, uris, intent);
@@ -793,9 +793,15 @@ public class CastService extends Service {
         private final String text;
         private final Handler main = new Handler(Looper.getMainLooper());
         private volatile TvLink link;
-        /** A TV without Luch: the way to it (null when it was lost before the show began), spoken to by OtherLink. */
+        /**
+         * The way the show takes other than Luch's, spoken to by OtherLink: a TV without Luch's (null when it was lost
+         * before the show began), or the way picked by hand beside a Luch receiver; null for Luch's own.
+         */
         OtherTv other;
+        /** Whether the show goes by {@link #other}: a TV without Luch, or a way picked beside Luch that does it. */
         boolean isOther;
+        /** The ways taken when the show was started, from which the plan picks {@link #other} (null: a move's). */
+        Ways.Choice choice;
         private ShareServer server;
         private volatile boolean ended, showing;
         private volatile SharePlan plan;
@@ -1090,6 +1096,12 @@ public class CastService extends Service {
                 if (plan.kind == SharePlan.Kind.NOTHING || plan.kind == SharePlan.Kind.MIRROR) {
                     fail(problem(plan.problem), false);
                     return;
+                }
+                if (choice != null) {
+                    // which way: the one picked by hand when it does this, else the best that does (Ways.forShow)
+                    String need = plan.kind == SharePlan.Kind.YOUTUBE ? "apps" : plan.mode();
+                    other = OtherTvs.forShow(to, choice.ways, choice.picked, need);
+                    isOther = OtherTvs.isOther(to.id) || other != null;
                 }
                 if (isOther && other == null) {
                     fail(service.getString(R.string.cast_other_gone, to.name), false);

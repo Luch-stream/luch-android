@@ -113,6 +113,75 @@ public class OtherTvsTest {
         assertEquals("dlna:abc-2", withLuch.get(0).receiver.id);
     }
 
+    /**
+     * A TV that runs Luch keeps its other ways (luch-parity spec/ways.json): the row stays Luch's, and its AirPlay,
+     * Cast and DLNA found at the same address are its ways beside Luch, best first, each once.
+     */
+    @Test
+    public void aLuchReceiversTvKeepsItsOtherWays() {
+        OtherTv cast = OtherTv.cast(txt("id", "c1", "fn", "Living room TV"), "x", "192.168.1.40", 8009);
+        OtherTv dlna = OtherTv.dlna("http://192.168.1.40:9197/d.xml", DESCRIPTION);
+        OtherTv air = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000);
+        OtherTv air6 = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "fe80::1", 7000);
+        OtherTv bedroom = OtherTv.dlna("http://192.168.1.50:9197/d.xml", DESCRIPTION.replace("abc-1", "abc-2"));
+        Luch.Receiver luch = new Luch.Receiver("r1", "Living room TV", "", "192.168.1.40", Luch.PORT, "");
+        List<OtherTv> found = Arrays.asList(air, air6, dlna, bedroom, cast);
+        List<OtherTv> beside = OtherTvs.beside(luch, found);
+        assertEquals(3, beside.size());
+        assertEquals(Arrays.asList("cast", "dlna", "airplay"),
+                Arrays.asList(beside.get(0).way, beside.get(1).way, beside.get(2).way));
+        // still one row for the TV: Luch's (the others' list has the bedroom alone)
+        assertEquals(1, OtherTvs.rows(found, Collections.singletonList(luch)).size());
+        // the ways as the TV's "ways" list shows them: Luch first, then the others; Luch is the automatic one
+        List<Ways.Way> ways = Ways.ofLuch(luch, beside);
+        assertEquals(Arrays.asList("luch", "cast", "dlna", "airplay"),
+                Arrays.asList(ways.get(0).key, ways.get(1).key, ways.get(2).key, ways.get(3).key));
+        assertEquals("r1", ways.get(0).id);
+        assertEquals("airplay:aa:bb:cc:00:11:22", ways.get(3).id);
+        assertEquals("luch", Ways.chosen(ways, null).key);
+        assertEquals("airplay", Ways.chosen(ways, "airplay").key);
+        // a receiver with nothing else at its address has Luch alone
+        Luch.Receiver alone = new Luch.Receiver("r2", "Kitchen TV", "", "192.168.1.60", Luch.PORT, "");
+        assertTrue(OtherTvs.beside(alone, found).isEmpty());
+        assertEquals(1, Ways.ofLuch(alone, OtherTvs.beside(alone, found)).size());
+        // the AirPlay seen on IPv6 too is kept by its IPv4 sighting: nothing beside a receiver at that IPv6 address
+        Luch.Receiver six = new Luch.Receiver("r6", "Living room TV", "", "fe80::1%wlan0", Luch.PORT, "");
+        assertTrue(OtherTvs.beside(six, found).isEmpty());
+        // a TV on IPv6 alone, its address compared as an address (the zone left out)
+        OtherTv cast6 = OtherTv.cast(txt("id", "c6", "fn", "Study TV"), "x", "FE80::0:2", 8009);
+        Luch.Receiver study = new Luch.Receiver("r7", "Study TV", "", "fe80::2%wlan0", Luch.PORT, "");
+        assertEquals("cast", OtherTvs.beside(study, Collections.singletonList(cast6)).get(0).way);
+    }
+
+    /**
+     * The way a show takes to a TV (CastService): on a Luch receiver, Luch unless a way beside it was picked and does
+     * the show (an old-way AirPlay plays videos, shows no photos); on a TV without Luch, the pick when it does it.
+     */
+    @Test
+    public void aShowGoesByThePickBesideLuchWhenThePickDoesIt() {
+        OtherTv air = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000);
+        OtherTv dlna = OtherTv.dlna("http://192.168.1.40:9197/d.xml", DESCRIPTION);
+        Luch.Receiver luch = new Luch.Receiver("r1", "Living room TV", "", "192.168.1.40", Luch.PORT, "");
+        List<OtherTv> beside = OtherTvs.beside(luch, Arrays.asList(air, dlna));
+        assertNull(OtherTvs.forShow(luch, beside, null, "media"));
+        assertNull(OtherTvs.forShow(luch, beside, "luch", "media"));
+        assertEquals("airplay", OtherTvs.forShow(luch, beside, "airplay", "media").way);
+        assertNull(OtherTvs.forShow(luch, beside, "airplay", "photo"));
+        assertEquals("dlna", OtherTvs.forShow(luch, beside, "dlna", "photo").way);
+        assertNull(OtherTvs.forShow(luch, beside, "airplay", "apps"));
+        assertNull(OtherTvs.forShow(luch, Collections.<OtherTv>emptyList(), "airplay", "media"));
+        // a TV without Luch, known by its AirPlay's id
+        Luch.Receiver tv = air.receiver();
+        List<OtherTv> ways = OtherTvs.rows(Arrays.asList(air, dlna), Collections.<Luch.Receiver>emptyList()).get(0).ways;
+        assertEquals("dlna", OtherTvs.forShow(tv, ways, null, "media").way);
+        assertEquals("airplay", OtherTvs.forShow(tv, ways, "airplay", "media").way);
+        assertEquals("dlna", OtherTvs.forShow(tv, ways, "airplay", "photo").way);
+        assertNull(OtherTvs.forShow(tv, Collections.<OtherTv>emptyList(), "airplay", "media"));
+    }
+
     /** An IPv6 address is compared as an address: a Luch receiver at its link-local one with a zone hides the TV. */
     @Test
     public void aLuchReceiverOverIpv6HidesTheTv() {

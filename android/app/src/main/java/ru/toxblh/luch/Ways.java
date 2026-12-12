@@ -10,8 +10,9 @@ import java.util.List;
  * How a TV is reached ("the way") and what that way can do, as every Luch app shows it (luch-linux
  * assets/transports: the icons, the words in res/values/ways.xml). A row shows the way it will use and small badges;
  * "Other ways…" lists each way to that TV with one line on what it is. The phone shows its screen on Luch receivers
- * (and a browser with Luch's web receiver), and plays videos and photos on Cast, DLNA and AirPlay TVs (OtherTvs);
- * the rest is here so the list reads the same as on the computers. Plain Java.
+ * (and a browser with Luch's web receiver), and plays videos and photos on Cast, DLNA and AirPlay TVs (OtherTvs),
+ * those of a TV that runs Luch too (picked by hand there: Luch is the automatic way); the rest is here so the list
+ * reads the same as on the computers. Plain Java.
  */
 final class Ways {
     /** The ways, best first (luch-linux docs/other-tvs.md). */
@@ -34,6 +35,17 @@ final class Ways {
             this.key = key;
             this.id = id;
             this.can = can;
+        }
+    }
+
+    /** The ways to a TV other than Luch's own a show may take, and the one picked by hand (null: automatic). */
+    static final class Choice {
+        final List<OtherTv> ways;
+        final String picked;
+
+        Choice(List<OtherTv> ways, String picked) {
+            this.ways = ways;
+            this.picked = picked;
         }
     }
 
@@ -77,8 +89,9 @@ final class Ways {
     }
 
     /**
-     * The ways to a receiver the phone found: Luch's own, or the browser for a web receiver; for a TV without Luch
-     * (OtherTvs) the ways the phone found to it, as the phone uses them.
+     * The ways to a receiver the phone found: Luch's own, then the TV's other ways found at its address (OtherTvs
+     * .beside), or the browser for a web receiver; for a TV without Luch (OtherTvs) the ways the phone found to it, as
+     * the phone uses them.
      */
     static List<Way> forReceiver(Luch.Receiver r) {
         if (OtherTvs.isOther(r.id)) {
@@ -88,8 +101,16 @@ final class Ways {
             String way = r.id.substring(0, r.id.indexOf(':'));
             return Collections.singletonList(new Way(way, r.id, Collections.<String>emptyList()));
         }
-        String key = of("luch", r.id, null);
-        return Collections.singletonList(new Way(key, r.id, can(key)));
+        if ("browser".equals(of("luch", r.id, null))) return Collections.singletonList(new Way("browser", r.id, can("browser")));
+        return ofLuch(r, OtherTvs.beside(r));
+    }
+
+    /** A Luch receiver's ways: Luch's own first, then {@code beside} (its TV's other ways, best first) as the phone uses them. */
+    static List<Way> ofLuch(Luch.Receiver r, List<OtherTv> beside) {
+        List<Way> out = new ArrayList<>();
+        out.add(new Way("luch", r.id, can("luch")));
+        for (OtherTv t : beside) out.add(t.asWay());
+        return out;
     }
 
     /**
@@ -113,6 +134,31 @@ final class Ways {
         Way best = null;
         for (Way w : ways) if (best == null || rank(w) < rank(best)) best = w;
         return best;
+    }
+
+    /**
+     * The way a show of {@code need} (a plan's mode: "media", "photo", "doc", "mirror"; "apps" for a YouTube link)
+     * takes: the one picked by hand when it does that, else the best way that does (as the Mac's WayPicks and luchd's
+     * pick: AirPlay picked on a Luch TV plays its videos, the photos it shows none of go by Luch); when no way does it,
+     * the one it would take, whose failure says why.
+     */
+    static Way forShow(List<Way> ways, String picked, String need) {
+        if (picked != null) for (Way w : ways) if (w.key.equals(picked) && takes(w, need)) return w;
+        Way best = null;
+        for (Way w : ways) if (takes(w, need) && (best == null || rank(w) < rank(best))) best = w;
+        return best != null ? best : chosen(ways, picked);
+    }
+
+    /** Whether way {@code w} does {@code need} (null: anything). */
+    static boolean takes(Way w, String need) {
+        return need == null || w.can.contains(need);
+    }
+
+    /** What any of a TV's ways does: what its row offers (its screen by Luch when AirPlay was picked for its videos). */
+    static List<String> canAny(List<Way> ways) {
+        List<String> out = new ArrayList<>();
+        for (Way w : ways) for (String c : w.can) if (!out.contains(c)) out.add(c);
+        return out;
     }
 
     /**
@@ -163,8 +209,20 @@ final class Ways {
         }
     }
 
+    /**
+     * The way's one line. One that cannot show the phone's screen says what it does here: Cast its videos and photos;
+     * AirPlay its videos and video links, photos too where the TV shows them (a paired TV, PUT /photo; an AirPlay 1
+     * TV such as XGIMI's takes /play alone), the computers' "this computer's sound" only for a speaker; DLNA its
+     * videos and photos (the phone sends no screen to it).
+     */
     static int line(Way w) {
-        if (saysNoMirror(w)) return "cast".equals(w.key) ? R.string.way_cast_line_no_mirror : R.string.way_airplay_line_no_mirror;
+        if ("dlna".equals(w.key)) return R.string.way_dlna_line_no_mirror;
+        if (saysNoMirror(w)) {
+            if ("cast".equals(w.key)) return R.string.way_cast_line_no_mirror;
+            if (w.can.contains("photo")) return R.string.way_airplay_line_no_mirror_photo;
+            if (w.can.contains("media")) return R.string.way_airplay_line_no_mirror_media;
+            return R.string.way_airplay_line_no_mirror;
+        }
         switch (w.key) {
             case "luch": return R.string.way_luch_line;
             case "cast": return R.string.way_cast_line;

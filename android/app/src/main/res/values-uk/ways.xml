@@ -15,10 +15,13 @@
     <string name="way_airplay_name">AirPlay</string>
     <string name="way_airplay_line">Apple TV, багато ТБ Samsung/LG/Roku: екран ~250 мс, відео</string>
     <string name="way_airplay_line_no_mirror">HomePod, колонки AirPlay, ТБ з AirPlay 1: звук цього комп’ютера</string>
+    <string name="way_airplay_line_no_mirror_photo">Apple TV, багато ТБ Samsung/LG/Roku: відео, посилання на відео й фото; без екрана телефона</string>
+    <string name="way_airplay_line_no_mirror_media">ТБ з AirPlay 1 (XGIMI та інші): тільки відео й посилання на відео, без фото; без екрана телефона</string>
     <string name="way_browser_name">Браузер ТБ</string>
     <string name="way_browser_line">Браузер самого ТБ відкриває сторінку Luch: екран ~150–400 мс, нічого встановлювати не треба</string>
     <string name="way_dlna_name">DLNA</string>
     <string name="way_dlna_line">Майже будь-який смарт-ТБ: тільки відео й фото; екран — із затримкою в кілька секунд</string>
+    <string name="way_dlna_line_no_mirror">Майже будь-який смарт-ТБ: тільки відео й фото; без екрана телефона</string>
     <string name="badge_fast_name">Мала затримка</string>
     <string name="badge_fast_hint">Годиться для ігор, миші та пера</string>
     <string name="badge_mirror_name">Показ екрана</string>
