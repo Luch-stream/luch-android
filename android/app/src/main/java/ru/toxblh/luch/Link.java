@@ -432,10 +432,12 @@ final class Link implements TvLink {
         int tls = to.tlsPort;
         if (tls <= 0) {
             Raced probed = null;
+            long until = System.currentTimeMillis() + 3000;   // connecting and answering together
             try {
                 probed = race(context, to, hosts, to.port, 3000);
                 hosts = java.util.Collections.singletonList(probed.host);
-                JSONObject w = probe(probed.socket, helloFrom(context), 3000);
+                JSONObject w = probe(probed.socket, helloFrom(context),
+                        (int) Math.max(1, until - System.currentTimeMillis()));
                 tls = w != null && "welcome".equals(w.optString("t")) ? w.optInt("tls_port") : 0;
             } catch (IOException | JSONException | RuntimeException e) {
                 // no answer: an older receiver, or none; the plain port's own connect says which
@@ -451,8 +453,9 @@ final class Link implements TvLink {
                 // the plain port, if it comes to that, at the address that answered
                 hosts = java.util.Collections.singletonList(r.host);
                 return tlsOver(me, r.socket, r.host, tls, 8000);
-            } catch (IOException | GeneralSecurityException e) {
+            } catch (IOException | GeneralSecurityException | RuntimeException e) {
                 if (r != null) closeQuietly(r.socket);
+                if (e instanceof RuntimeException) throw (RuntimeException) e;
                 // a VPN that took the TLS port takes the plain one too: no second wait
                 if (pinned || e instanceof LanRoute.InTheWay) {
                     throw e instanceof IOException ? (IOException) e : new IOException(e);
@@ -508,9 +511,11 @@ final class Link implements TvLink {
     /**
      * A TCP connection to one of {@code hosts} (in the order tried, Address.order) on {@code port}, as a race
      * (PROTOCOL.md 2, RFC 8305): the first at once, each next one when the one before failed or {@code staggerMs}
-     * after it started, whichever is first; the first connection made is kept and the others closed. Each address
-     * that failed is told to {@code failed}. Only when every one failed it throws, the first address's failure
-     * (explained by {@code explain}, when not null) with the others' suppressed in it. Plain Java (JVM tests, luch-parity).
+     * after it started, whichever is first; the first connection made is kept and the others closed. {@code eachMs}
+     * is the whole race's time: one started later has what is left of it. Each address that failed is told to
+     * {@code failed}. Only when every one failed it throws, a VPN's failure if one was (LanRoute.InTheWay), else the
+     * first address's (explained by {@code explain}, when not null), the others' suppressed in it. Plain Java (JVM
+     * tests, luch-parity).
      */
     static Raced race(java.util.List<String> hosts, int port, Route route, Explain explain, int eachMs, int staggerMs,
                       Failed failed) throws IOException {
@@ -528,12 +533,13 @@ final class Link implements TvLink {
         java.util.concurrent.LinkedBlockingQueue<Object[]> done = new java.util.concurrent.LinkedBlockingQueue<>();
         IOException[] why = new IOException[n];
         int next = 0, pending = 0, winner = -1;
-        long nextAt = 0;
+        long nextAt = 0, start = System.nanoTime() / 1_000_000;
         try {
             while (true) {
                 long now = System.nanoTime() / 1_000_000;
                 if (next < n && (pending == 0 || now >= nextAt)) {
-                    attempt(next, hosts.get(next), ports.get(next), route, explain, eachMs, lock, sockets, over, done);
+                    attempt(next, hosts.get(next), ports.get(next), route, explain, (int) Math.max(1, eachMs - (now - start)),
+                            lock, sockets, over, done);
                     next++;
                     pending++;
                     nextAt = now + staggerMs;
@@ -565,10 +571,11 @@ final class Link implements TvLink {
         if (winner >= 0) return new Raced(sockets[winner], hosts.get(winner));
         IOException first = null;
         for (IOException e : why) {
-            if (e == null) continue;
-            if (first == null) first = e;
-            else if (e != first) first.addSuppressed(e);
+            if (e != null && (first == null || (e instanceof LanRoute.InTheWay && !(first instanceof LanRoute.InTheWay)))) {
+                first = e;
+            }
         }
+        for (IOException e : why) if (e != null && e != first) first.addSuppressed(e);
         throw first;
     }
 

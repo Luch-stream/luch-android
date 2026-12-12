@@ -251,7 +251,8 @@ public class LuchService extends Service {
         // addresses itself, and an app cannot name the interfaces (setNetwork, Android 13+, takes one Network, and the
         // service would then have to follow every network change by hand). That holds the rule here: the control
         // ports listen on both families (DualStack, SenderPathTest), so no address it publishes refuses, and an
-        // Android TV has no container or VM bridges for it to publish on. Senders race what they find (Link.race).
+        // Android TV has no container or VM bridges for it to publish on. Which interfaces (a VPN's, Wi-Fi Direct's)
+        // stays the system's choice, not the rule's by index: senders leave those out and race the rest (Link.race).
         registration = new NsdManager.RegistrationListener() {
             @Override
             public void onServiceRegistered(NsdServiceInfo s) {
