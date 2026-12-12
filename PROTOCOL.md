@@ -59,7 +59,8 @@ sender   → {"t":"bye"}
   that starts with one of them): `tun`, `tap`, `wg`, `ppp`, `ipsec`, `utun`, `gif`, `stf`, `tailscale`, `zt`,
   `nordlynx`, `proton`, `docker`, `br-`, `veth`, `virbr`, `lxc`, `podman`, `vmnet`, `vboxnet`, `awdl`, `llw`,
   `anpi`, `rmnet`, `r_rmnet`, `rev_rmnet`, `v4-`, `clat`, `ccmni`, `pdp`, `seth_lte`, `wwan`, `epdg`, `dummy`, `sit`,
-  `ip6tnl`.
+  `ip6tnl`, and the bridges of Kubernetes, LXD and Incus: `cni`, `flannel`, `cali`, `cilium`, `kube-`, `vxlan`,
+  `weave`, `lxdbr`, `incusbr`.
   Windows has no such names; there an adapter is swept when it is up and of none of the types loopback (24),
   tunnel (131), PPP (23), virtual (53, WireGuard's and Wintun's) or mobile broadband (243, 244), and it has a
   gateway, is Wi-Fi (71) or holds 192.168.137.1 (Internet Connection Sharing's own address). Sockets are bound to
@@ -193,8 +194,28 @@ route:
 - **Connections**: every service found comes with the interface it was found on. All sockets to that peer, TCP and
   UDP, are bound to that interface (`SO_BINDTODEVICE`, or bind to that interface's IPv4 address before
   `connect`). Never let the kernel pick the source address by the default route.
-- **Which of the peer's addresses** (mDNS resolves a host to all of them, spec/addresses.json in luch-parity
-  `pick`): an IPv4 address on a LAN interface first, outside 169.254/16; else a global or unique-local IPv6 address
+- **What a receiver announces** (spec/addresses.json `announce`): only addresses it listens on (an IPv4-only
+  listener announces no AAAA record), and only on its LAN interfaces: up, not loopback, not by name in 1b's list
+  (Docker's `docker0` and `br-…`, `veth…`, libvirt's `virbr…`, Podman's, Kubernetes' bridges, VPN tunnels; Apple's
+  peer-to-peer Wi-Fi with its IPv6 link-local address alone, last). A VPN that is the only network is announced
+  on. The interface with the default route first. Where the platform's responder publishes the host's addresses
+  itself (Avahi, mDNSResponder, Windows' DNS-SD, Android's NsdManager), the service is registered on each such
+  interface by its index rather than on all of them. A receiver may let the person choose the interface; one
+  chosen that is gone or has no address is as if none was chosen.
+- **Every address worth trying, in order** (spec/addresses.json `order`): a sender keeps all of a receiver's
+  addresses that mDNS resolved, not one: IPv4 on one of its own LAN subnets first; then other IPv4 outside
+  169.254/16; then global or unique-local IPv6; then IPv6 link-local, with the scope of the interface it was heard
+  on; IPv4 link-local last. It leaves out what was heard on an interface that is not a LAN, and an address whose
+  most specific subnet among its own is that of its own container or VM bridge (`docker0`'s 172.17.0.0/16 is on
+  every Docker host: such an address would go into this computer's own bridge).
+- **A race over them** (spec/addresses.json `fallback`, RFC 8305): the first at once, each next when the one
+  before failed or 250 ms after it started, whichever is first; the first TCP connection made is kept, the
+  others closed. One address that refuses (a receiver's IPv6 address where it listens on IPv4 alone, the link-local
+  address of its Docker bridge it announced) never drops the receiver: each failure is logged with its reason, and
+  the receiver is given up only when every address failed. TLS and the hello go over the connection kept; the
+  media goes to its address (section 4).
+- **Which of the peer's addresses comes first** (mDNS resolves a host to all of them, spec/addresses.json in
+  luch-parity `pick`, the first of `order` without the sender's own subnets): an IPv4 address on a LAN interface first, outside 169.254/16; else a global or unique-local IPv6 address
   (not `fe80::/10`); else an IPv6 link-local one, always with the scope id of the interface it was found on
   (`fe80::1%en0`: without it the address means no interface); an IPv4 link-local address (169.254/16) last. A
   service found on several interfaces is reached on the LAN one when it has a usable address there. The media goes
