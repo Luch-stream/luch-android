@@ -183,15 +183,21 @@ final class AirPlayGate {
 
     /** The failure of a TV that refuses new tries for {@code ms} more: its words, and {@code retry_s} for the screen. */
     static Link.Failure locked(long ms) {
+        return locked(ms, null);
+    }
+
+    /** The lockout said at the pairing {@code step} (its words "... (M2): try again in 4 min"), null when none is known. */
+    static Link.Failure locked(long ms, String step) {
         long s = Math.max(1, (ms + 999) / 1000);
         JSONObject said = new JSONObject();
         try {
             said.put("retry_s", s);
+            if (step != null) said.put("step", step);
         } catch (JSONException impossible) {
             // a number always goes
         }
-        return new Link.Failure("airplay_locked",
-                "it refuses new tries for a while after wrong codes: try again in " + words(ms), said);
+        return new Link.Failure("airplay_locked", "it refuses new tries for a while after wrong codes"
+                + (step == null ? "" : " (" + step + ")") + ": try again in " + words(ms), said);
     }
 
     /** A wait as a person hears it: "45 s", "2 min". */

@@ -151,7 +151,7 @@ public class AirPlayPairingTest {
             Person person = new Person("9999", "1234");
             OtherLink l = OtherLink.open(tv.tv());
             l.hello(new JSONObject(), "x", null, person);
-            assertEquals(java.util.Arrays.asList("Living room TV|code|4|null", "Living room TV|code|4|wrong"), person.asked);
+            assertEquals(java.util.Arrays.asList("Living room TV|code|4|null", "Living room TV|code|4|wrong (M4)"), person.asked);
             // each try asked the TV to show its code again
             assertEquals(2, tv.shown.size());
             assertEquals(1, tv.known.size());
@@ -176,7 +176,7 @@ public class AirPlayPairingTest {
             } catch (Link.Refused r) {
                 assertEquals("cancelled", r.reason);
             }
-            assertEquals(java.util.Arrays.asList("Living room TV|code|4|null", "Living room TV|code|4|wrong",
+            assertEquals(java.util.Arrays.asList("Living room TV|code|4|null", "Living room TV|code|4|wrong (M4)",
                     "Living room TV|code|4|wait"), person.asked);
             assertEquals("one wrong code", 1, tv.wrong);
             assertNull(AirPlayPlay.pairings.get(tv.tv().id));

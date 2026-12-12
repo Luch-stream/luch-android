@@ -41,6 +41,19 @@ final class HapDevice {
         }
     }
 
+    /**
+     * A step a fake TV gets wrong, by its name in luch-parity's {@code pair_step} rows (as luchd's hap::device::Fault):
+     * "pin_start" (/pair-pin-start answered 500), "m2_busy" / "m2_unavailable" (M2 with error 7 / 6), "m4_bad_proof",
+     * "m6_bad_signature" (what a local LG test receiver on LG's AirPlay SDK sent), "m6_no_identifier",
+     * "m6_undecryptable", "v2_bad_signature", "v4_refused"; and the phone's own: "m6_no_signature", "m6_short_key",
+     * "v2_undecryptable" (its V2 sealed with another key), "pin_start_drop" / "m4_drop" (the connection closed, no
+     * answer: FakeTvs.AirPlay2); null for none.
+     */
+    static final java.util.Set<String> FAULTS = new java.util.HashSet<>(Arrays.asList("pin_start", "m2_busy",
+            "m2_unavailable", "m4_bad_proof", "m6_bad_signature", "m6_no_identifier", "m6_undecryptable",
+            "v2_bad_signature", "v4_refused", "m6_no_signature", "m6_short_key", "v2_undecryptable", "pin_start_drop",
+            "m4_drop"));
+
     /** A controller that paired: its id and long-term key. */
     static final class Controller {
         final byte[] id, key;
@@ -62,6 +75,8 @@ final class HapDevice {
         byte[] key;
         boolean transientOnly;
         Controller paired;
+        /** The step it gets wrong ({@link #FAULTS}), null for none. */
+        String fault;
 
         SetupServer(byte[] code, byte[] id, byte[] seed) {
             this.code = code;
@@ -76,6 +91,10 @@ final class HapDevice {
             int st = state == null ? 0 : state[0];
             if (st == 1) {
                 if (refuseWith != 0) return Tlv8.write(Tlv8.item(Tlv8.STATE, 2), Tlv8.item(Tlv8.ERROR, refuseWith));
+                if ("m2_busy".equals(fault) || "m2_unavailable".equals(fault)) {
+                    return Tlv8.write(Tlv8.item(Tlv8.STATE, 2), Tlv8.item(Tlv8.ERROR,
+                            "m2_busy".equals(fault) ? Tlv8.ERR_BUSY : Tlv8.ERR_UNAVAILABLE));
+                }
                 byte[] f = Tlv8.get(items, Tlv8.FLAGS);
                 transientOnly = f != null && f.length == 1 && f[0] == Tlv8.TRANSIENT;
                 byte[] salt = fixedSalt != null ? fixedSalt : Hap.random(16);
@@ -89,7 +108,8 @@ final class HapDevice {
                     return Tlv8.write(Tlv8.item(Tlv8.STATE, 4), Tlv8.item(Tlv8.ERROR, Tlv8.ERR_AUTHENTICATION));
                 }
                 key = ok[0];
-                return Tlv8.write(Tlv8.item(Tlv8.STATE, 4), Tlv8.item(Tlv8.PROOF, ok[1]));
+                return Tlv8.write(Tlv8.item(Tlv8.STATE, 4), Tlv8.item(Tlv8.PROOF,
+                        "m4_bad_proof".equals(fault) ? Hap.random(64) : ok[1]));
             }
             if (st == 5) {
                 byte[] sk = Hap.derive("Pair-Setup-Encrypt-Salt", "Pair-Setup-Encrypt-Info", key);
@@ -102,9 +122,20 @@ final class HapDevice {
                 }
                 byte[] ax = Hap.derive("Pair-Setup-Accessory-Sign-Salt", "Pair-Setup-Accessory-Sign-Info", key);
                 byte[] pk = Hap.seedPublic(seed);
-                byte[] sig = Hap.sign(seed, ax, id, pk);
-                byte[] sealed = Hap.seal(sk, Hap.label("PS-Msg06"), new byte[0], Tlv8.write(
-                        Tlv8.item(Tlv8.IDENTIFIER, id), Tlv8.item(Tlv8.PUBLIC_KEY, pk), Tlv8.item(Tlv8.SIGNATURE, sig)));
+                // a signature over other bytes: the key and identifier right, the signature not
+                byte[] sig = "m6_bad_signature".equals(fault) ? Hap.sign(seed, ascii("not what M6 signs"))
+                        : Hap.sign(seed, ax, id, pk);
+                byte[] identity = "m6_no_identifier".equals(fault)
+                        ? Tlv8.write(Tlv8.item(Tlv8.PUBLIC_KEY, pk), Tlv8.item(Tlv8.SIGNATURE, sig))
+                        : "m6_no_signature".equals(fault)
+                        ? Tlv8.write(Tlv8.item(Tlv8.IDENTIFIER, id), Tlv8.item(Tlv8.PUBLIC_KEY, pk))
+                        : "m6_short_key".equals(fault)
+                        ? Tlv8.write(Tlv8.item(Tlv8.IDENTIFIER, id), Tlv8.item(Tlv8.PUBLIC_KEY, Arrays.copyOf(pk, 16)),
+                        Tlv8.item(Tlv8.SIGNATURE, sig))
+                        : Tlv8.write(Tlv8.item(Tlv8.IDENTIFIER, id), Tlv8.item(Tlv8.PUBLIC_KEY, pk),
+                        Tlv8.item(Tlv8.SIGNATURE, sig));
+                byte[] sealed = Hap.seal("m6_undecryptable".equals(fault) ? Hap.random(32) : sk, Hap.label("PS-Msg06"),
+                        new byte[0], identity);
                 paired = new Controller(cid, cpk);
                 return Tlv8.write(Tlv8.item(Tlv8.STATE, 6), Tlv8.item(Tlv8.ENCRYPTED_DATA, sealed));
             }
@@ -119,6 +150,8 @@ final class HapDevice {
         byte[] fixedPriv;
         private byte[] theirs, ours, shared;
         byte[] secret;
+        /** The step it gets wrong ({@link #FAULTS}: "v2_bad_signature", "v2_undecryptable", "v4_refused"), null for none. */
+        String fault;
 
         VerifyServer(byte[] id, byte[] seed) {
             this.id = id;
@@ -135,8 +168,9 @@ final class HapDevice {
                 ours = Hap.x25519Public(priv);
                 shared = Hap.x25519(priv, theirs);
                 byte[] sk = Hap.derive("Pair-Verify-Encrypt-Salt", "Pair-Verify-Encrypt-Info", shared);
-                byte[] sig = Hap.sign(seed, ours, id, theirs);
-                byte[] sealed = Hap.seal(sk, Hap.label("PV-Msg02"), new byte[0],
+                byte[] sig = Hap.sign("v2_bad_signature".equals(fault) ? Hap.random(32) : seed, ours, id, theirs);
+                byte[] sealed = Hap.seal("v2_undecryptable".equals(fault) ? Hap.random(32) : sk, Hap.label("PV-Msg02"),
+                        new byte[0],
                         Tlv8.write(Tlv8.item(Tlv8.IDENTIFIER, id), Tlv8.item(Tlv8.SIGNATURE, sig)));
                 return Tlv8.write(Tlv8.item(Tlv8.STATE, 2), Tlv8.item(Tlv8.PUBLIC_KEY, ours),
                         Tlv8.item(Tlv8.ENCRYPTED_DATA, sealed));
@@ -147,7 +181,8 @@ final class HapDevice {
                         Tlv8.get(items, Tlv8.ENCRYPTED_DATA)));
                 byte[] cid = Tlv8.get(inner, Tlv8.IDENTIFIER), sig = Tlv8.get(inner, Tlv8.SIGNATURE);
                 for (Controller c : known) {
-                    if (Arrays.equals(c.id, cid) && Hap.verifySignature(c.key, sig, theirs, cid, ours)) {
+                    if (!"v4_refused".equals(fault) && Arrays.equals(c.id, cid)
+                            && Hap.verifySignature(c.key, sig, theirs, cid, ours)) {
                         secret = shared;
                         return Tlv8.write(Tlv8.item(Tlv8.STATE, 4));
                     }

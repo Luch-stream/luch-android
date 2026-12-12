@@ -77,7 +77,7 @@ public class PairCode extends Activity {
     /**
      * The code an AirPlay TV shows (its digits, cleaned), or its AirPlay password when {@code isPassword}; null when
      * the person gave up. {@code digits}: the hint ("4 digits"), null for "Code from the TV"; {@code reason}: why it is
-     * asked again (AirPlayPlay.WRONG_CODE, FORGOTTEN), else null. Nothing goes by itself once enough is typed: only
+     * asked again (AirPlayPlay.wrongAt, FORGOTTEN), else null. Nothing goes by itself once enough is typed: only
      * Pair or Enter send it (a TV locks out after wrong codes). {@code waitMs}: the TV refuses tries that long yet
      * (AirPlayPlay.WAIT, EARLY): the field stays open and counts it down, the ask lasts that much longer.
      */
@@ -252,8 +252,10 @@ public class PairCode extends Activity {
                 : pw ? getString(R.string.airplay_password_text)
                 : getString(R.string.airplay_code_text);
         long left = a.waitEnd == 0 ? 0 : (a.waitEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000;
-        if (AirPlayPlay.WRONG_CODE.equals(why)) {
-            text = getString(pw ? R.string.airplay_password_wrong : R.string.airplay_code_wrong) + "\n\n" + text;
+        String wrongAt = AirPlayPlay.wrongStep(why);
+        if (wrongAt != null) {
+            // the step the TV said it was wrong at (M4, as a rule)
+            text = getString(pw ? R.string.airplay_password_wrong : R.string.airplay_code_wrong, wrongAt) + "\n\n" + text;
         } else if (AirPlayPlay.FORGOTTEN.equals(why)) {
             text = getString(R.string.airplay_code_forgotten) + "\n\n" + text;
         } else if (AirPlayPlay.EARLY.equals(why) && left > 0) {
