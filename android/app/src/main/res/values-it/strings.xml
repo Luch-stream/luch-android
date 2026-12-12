@@ -345,6 +345,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="pair_step_proof">La TV non ha confermato il codice (%s). Riprova: mostrerà un nuovo codice.</string>
     <string name="pair_step_last">La TV non si è confermata all’ultimo passo (%s). Riprova: mostrerà un nuovo codice.</string>
     <string name="pair_step_verify">La TV non riconosce più questo telefono (%s). Collegati di nuovo: mostrerà un nuovo codice.</string>
+    <string name="pair_step_generic">La TV ha interrotto la connessione al passo %s. Riprova: mostrerà un nuovo codice.</string>
     <string name="cast_airplay_code_gone">“%s” non mostra più quel codice. Avvia di nuovo la trasmissione per averne uno nuovo.</string>
     <string name="cast_airplay_wrong_code">Il codice per “%s” è stato sbagliato tre volte (M4). Riprova con il codice mostrato dalla TV.</string>
     <string name="setting_airplay_paired">TV AirPlay associate (%d)</string>

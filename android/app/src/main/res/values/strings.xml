@@ -347,6 +347,7 @@
     <string name="pair_step_proof">The TV did not confirm the code (%s). Try again: it will show a new code.</string>
     <string name="pair_step_last">The TV did not confirm itself at the last step (%s). Try again: it will show a new code.</string>
     <string name="pair_step_verify">The TV no longer recognises this phone (%s). Connect again: it will show a new code.</string>
+    <string name="pair_step_generic">The TV ended the connection at step %s. Try again: it will show a new code.</string>
     <string name="cast_airplay_code_gone">“%s” no longer shows that code. Start showing on it again for a new one.</string>
     <string name="cast_airplay_wrong_code">The code for “%s” was wrong three times (M4). Try again with the code the TV shows.</string>
     <string name="setting_airplay_paired">AirPlay TVs paired (%d)</string>

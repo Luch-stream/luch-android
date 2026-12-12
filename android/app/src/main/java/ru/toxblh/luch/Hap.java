@@ -300,19 +300,32 @@ final class Hap {
      */
     static final String PIN_START = "pin-start", M2 = "M2", M4 = "M4", M6 = "M6", V2 = "V2", V4 = "V4";
     private static final java.util.regex.Pattern STEP =
-            java.util.regex.Pattern.compile("\\((pin-start|M[1-6]|V[1-4])\\)");
+            java.util.regex.Pattern.compile("\\((pin-start|M2|M4|M6|V2|V4)\\)");
 
-    /** {@code words} with the step it happened at, "... (M6)"; words that name a step already stay as they are. */
+    private static final java.util.regex.Pattern ENDS_WITH_STEP =
+            java.util.regex.Pattern.compile("\\((pin-start|M2|M4|M6|V2|V4)\\)$");
+
+    /** {@code words} with the step it happened at, "... (M6)"; words that end with a step already stay as they are. */
     static String at(String words, String step) {
         String w = words == null ? "it failed" : words;
-        return stepIn(w) != null ? w : w + " (" + step + ")";
+        return ENDS_WITH_STEP.matcher(w).find() ? w : w + " (" + step + ")";
     }
 
-    /** The step a failure's words name ("(M6)", "(pin-start)"), else null. */
+    /** Whether {@code words} end with a step already (as {@link #at} leaves them). */
+    static boolean endsWithStep(String words) {
+        return words != null && ENDS_WITH_STEP.matcher(words).find();
+    }
+
+    /**
+     * The step a failure's words name ("(M6)", "(pin-start)"), else null: the last such mark, since the step is said
+     * last (a TV whose own name holds "(M2)" does not supply it).
+     */
     static String stepIn(String words) {
         if (words == null) return null;
         java.util.regex.Matcher m = STEP.matcher(words);
-        return m.find() ? m.group(1) : null;
+        String last = null;
+        while (m.find()) last = m.group(1);
+        return last;
     }
 
     /** The TV refused, with HAP's error code ({@code Tlv8.ERR_*}); its words say why (with its step, when one is known). */

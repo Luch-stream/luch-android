@@ -804,6 +804,12 @@ public class CastService extends Service {
          * before the show began), or the way picked by hand beside a Luch receiver; null for Luch's own.
          */
         volatile OtherTv other;
+
+        /** A show by AirPlay: its failures may be a pairing step's (PairWords). */
+        boolean airPlay() {
+            OtherTv o = other;
+            return o != null && OtherTv.AIRPLAY.equals(o.way);
+        }
         /** Whether the show goes by {@link #other}: a TV without Luch, or a way picked beside Luch that does it. */
         volatile boolean isOther;
         /** The ways taken when the show was started, from which the plan picks {@link #other} (null: a move's). */
@@ -1219,7 +1225,7 @@ public class CastService extends Service {
                 int text = failureText(f.code);
                 long retry = f.said == null ? 0 : f.said.optLong("retry_s", 0);
                 String step = f.said == null ? "" : f.said.optString("step", "");
-                PairWords pw = PairWords.of(f.getMessage());
+                PairWords pw = airPlay() ? PairWords.of(f.getMessage()) : null;
                 if ("airplay_locked".equals(f.code) && retry > 0) {
                     // how long the TV said it refuses new codes (LUCH-5J): nothing goes to it until then; the step
                     // that said it, when one did
@@ -1249,7 +1255,7 @@ public class CastService extends Service {
                 } else if (!ended) {
                     Log.i(TAG, "cast to " + other.way + " failed: " + e);
                 }
-                PairWords pw = isOther ? PairWords.of(e.getMessage()) : null;
+                PairWords pw = airPlay() ? PairWords.of(e.getMessage()) : null;
                 fail(ended ? null : pw != null ? service.getString(pw.text(), pw.step)
                         : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
             }

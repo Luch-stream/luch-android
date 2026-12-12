@@ -154,6 +154,43 @@ public class AirPlayStepTest {
         }
     }
 
+    /** RTSP 453 while pairing is the TV busy playing, said as that with its step; HomeKit's error 7 is busy pairing. */
+    @Test
+    public void a453WhilePairingIsBusyPlayingWithItsStep() throws Exception {
+        try (FakeTvs.AirPlay2 tv = lg(null, null)) {
+            tv.busyAtVerify = true;
+            Object end = show(tv, "6476");
+            assertTrue(String.valueOf(end), end instanceof Link.Failure);
+            assertEquals("busy", ((Link.Failure) end).code);
+            assertEquals("busy: it is busy playing for another device (V4)", ((Exception) end).getMessage());
+            assertNull("its own words", PairWords.of(((Exception) end).getMessage()));
+        }
+    }
+
+    /** A refusal of the request to show a code (403: a TV for its Home only) keeps its words, with "(pin-start)". */
+    @Test
+    public void aRefusedCodeKeepsTheAllowEveryoneWordsWithPinStart() throws Exception {
+        try (FakeTvs.AirPlay2 tv = lg(null, null)) {
+            tv.pinStartAnswer = 403;
+            Object end = show(tv, "6476");
+            assertTrue(String.valueOf(end), end instanceof Link.Failure);
+            String w = ((Exception) end).getMessage();
+            assertTrue(w, w.contains("allow AirPlay from everyone") && w.endsWith("(pin-start)"));
+            assertNull("its own words", PairWords.of(w));
+        }
+    }
+
+    /** The step is the last mark in the words, only one of the six: a TV's own name cannot supply it. */
+    @Test
+    public void theStepIsTheLastMarkAndOnlyOneOfTheSix() {
+        assertEquals("M6", Hap.stepIn("Den (M2) TV: the TV did not confirm itself at the last step: it sent no key (M6)"));
+        assertNull(Hap.stepIn("the TV answered out of turn (not M3)"));
+        assertNull(Hap.stepIn("it broke (M3)"));
+        assertEquals("the TV answered out of turn (not M6) (M6)", Hap.at("the TV answered out of turn (not M6)", "M6"));
+        assertEquals("a (M2) b (M6)", Hap.at("a (M2) b", "M6"));
+        assertEquals("x (M4)", Hap.at("x (M4)", "M6"));
+    }
+
     /** The person's words for each step's failure, matched on the English words every sender says. */
     @Test
     public void thePersonsWordsForEachStep() {
@@ -176,6 +213,13 @@ public class AirPlayStepTest {
         assertNull(PairWords.of("the code or password is wrong (M4)"));
         assertNull(PairWords.of("airplay_locked: it refuses new tries for a while after wrong codes (M2): try again in 4 min"));
         assertNull(PairWords.of("it does not answer"));
+        assertNull("not a code shown", PairWords.of("not_allowed: it refused this phone: allow AirPlay from everyone on "
+                + "the same network in its AirPlay settings (pin-start)"));
+        assertNull(PairWords.of("busy: it is busy playing for another device (M2)"));
+        PairWords g = PairWords.of("the TV answered out of turn (not M6) (M6)");
+        assertEquals("GENERIC", g.kind.name());
+        assertEquals("M6", g.step);
+        assertEquals(R.string.pair_step_generic, g.text());
         assertEquals(R.string.pair_step_last,
                 PairWords.of("the TV did not confirm itself at the last step: its answer did not open (M6)").text());
     }

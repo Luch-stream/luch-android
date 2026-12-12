@@ -345,6 +345,7 @@
     <string name="pair_step_proof">ТБ не підтвердив код (%s). Спробуйте знову: він покаже новий код.</string>
     <string name="pair_step_last">ТБ не підтвердив себе на останньому кроці (%s). Спробуйте знову: він покаже новий код.</string>
     <string name="pair_step_verify">ТБ більше не впізнає цей телефон (%s). Підключіться знову: він покаже новий код.</string>
+    <string name="pair_step_generic">ТБ перервав підключення на кроці %s. Спробуйте знову: він покаже новий код.</string>
     <string name="cast_airplay_code_gone">«%s» більше не показує цей код. Почніть показ знову, щоб отримати новий.</string>
     <string name="cast_airplay_wrong_code">Код для «%s» тричі виявився неправильним (M4). Спробуйте знову з кодом з екрана телевізора.</string>
     <string name="setting_airplay_paired">Сполучені телевізори AirPlay (%d)</string>

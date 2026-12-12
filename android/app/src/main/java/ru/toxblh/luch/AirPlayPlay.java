@@ -242,7 +242,7 @@ final class AirPlayPlay implements OtherLink.Player {
      */
     static IOException at(IOException e, String step) {
         if (e instanceof Link.Refused) return e;
-        if (Hap.stepIn(e.getMessage()) != null) return e;
+        if (Hap.endsWithStep(e.getMessage())) return e;
         if (e instanceof Hap.Refusal) return ((Hap.Refusal) e).at(step);
         if (e instanceof Hap.Unpaired) return new Hap.Unpaired(Hap.at(e.getMessage(), step));
         if (e instanceof Link.Failure) {
