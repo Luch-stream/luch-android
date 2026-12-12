@@ -46,7 +46,8 @@ final class LanSweep {
     /** Names that are never a LAN with a TV on it (PROTOCOL.md 1b, one list on every platform). */
     static final String[] NOT_A_LAN = {"tun", "tap", "wg", "ppp", "ipsec", "utun", "gif", "stf", "tailscale", "zt",
             "nordlynx", "proton", "docker", "br-", "veth", "virbr", "lxc", "podman", "vmnet", "vboxnet", "awdl", "llw",
-            "anpi", "rmnet", "r_rmnet", "rev_rmnet", "v4-", "clat", "ccmni", "pdp", "seth_lte", "wwan", "epdg", "dummy", "sit", "ip6tnl"};
+            "anpi", "rmnet", "r_rmnet", "rev_rmnet", "v4-", "clat", "ccmni", "pdp", "seth_lte", "wwan", "epdg", "dummy", "sit", "ip6tnl",
+            "cni", "flannel", "cali", "cilium", "kube-", "vxlan", "weave", "lxdbr", "incusbr"};
     /** At most this many addresses per interface: the /22 around ours. */
     static final int MAX_HOSTS = 1024;
     /** Connections in flight (the protocol allows at most 128; an old head unit is better off with fewer threads). */

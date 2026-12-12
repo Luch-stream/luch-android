@@ -81,7 +81,13 @@ final class Luch {
         final String id;
         final String name;
         final String model;
+        /** The first of {@link #addresses}: where it is said to be, what a show's links and logs name. */
         final String address;
+        /**
+         * Every address of it worth trying, in the order tried (Address.order, PROTOCOL.md 2): the connect races them
+         * (Link.race), so one that refuses never drops the receiver. Never empty: {@link #address} alone at least.
+         */
+        final java.util.List<String> addresses;
         final int port;
         final String codecs;
         /** Its TLS port from the TXT record ("tls", PROTOCOL.md 1a), 0 when it said none. */
@@ -92,10 +98,17 @@ final class Luch {
         }
 
         Receiver(String id, String name, String model, String address, int port, String codecs, int tlsPort) {
+            this(id, name, model, java.util.Collections.singletonList(address), port, codecs, tlsPort);
+        }
+
+        /** {@code addresses} in the order tried, not empty. */
+        Receiver(String id, String name, String model, java.util.List<String> addresses, int port, String codecs,
+                 int tlsPort) {
             this.id = id;
             this.name = name;
             this.model = model;
-            this.address = address;
+            this.address = addresses.get(0);
+            this.addresses = java.util.Collections.unmodifiableList(new java.util.ArrayList<>(addresses));
             this.port = port;
             this.codecs = codecs;
             this.tlsPort = tlsPort;
@@ -107,12 +120,12 @@ final class Luch {
             Receiver r = (Receiver) o;
             return port == r.port && tlsPort == r.tlsPort && java.util.Objects.equals(id, r.id)
                     && java.util.Objects.equals(name, r.name) && java.util.Objects.equals(model, r.model)
-                    && java.util.Objects.equals(address, r.address) && java.util.Objects.equals(codecs, r.codecs);
+                    && addresses.equals(r.addresses) && java.util.Objects.equals(codecs, r.codecs);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(id, name, model, address, port, codecs, tlsPort);
+            return java.util.Objects.hash(id, name, model, addresses, port, codecs, tlsPort);
         }
     }
 

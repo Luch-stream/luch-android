@@ -149,4 +149,16 @@ public class LanSweepTest {
         Luch.receiverGone("Car");
         assertTrue(Luch.receivers().isEmpty());
     }
+
+    /** The names that are no LAN, as luch-parity's spec/sweep.json has them (copied into the test resources). */
+    @Test
+    public void notALanAsTheSpec() throws Exception {
+        org.json.JSONArray want = new org.json.JSONObject(ReportFilesTest.resource("/parity/not_a_lan.json"))
+                .getJSONArray("not_a_lan");
+        assertEquals(want.toString(), new org.json.JSONArray(Arrays.asList(LanSweep.NOT_A_LAN)).toString());
+        assertTrue(Address.notALan("cni0"));
+        assertTrue(Address.notALan("incusbr0"));
+        assertFalse(Address.notALan("wlan0"));
+    }
 }
+

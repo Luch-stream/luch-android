@@ -247,6 +247,11 @@ public class LuchService extends Service {
         info.setAttribute("dec", String.join(",", shortCodecs()));
         // "v" is the plain port's version, which every sender speaks; "tls" is where v1 with pairing is (PROTOCOL.md 1).
         if (ControlServer.tlsPort > 0) info.setAttribute("tls", String.valueOf(ControlServer.tlsPort));
+        // What it announces (PROTOCOL.md 2, Address.announce): NsdManager's responder publishes the device's own
+        // addresses itself, and an app cannot name the interfaces (setNetwork, Android 13+, takes one Network, and the
+        // service would then have to follow every network change by hand). That holds the rule here: the control
+        // ports listen on both families (DualStack, SenderPathTest), so no address it publishes refuses, and an
+        // Android TV has no container or VM bridges for it to publish on. Senders race what they find (Link.race).
         registration = new NsdManager.RegistrationListener() {
             @Override
             public void onServiceRegistered(NsdServiceInfo s) {
@@ -385,7 +390,8 @@ public class LuchService extends Service {
                 Map<String, byte[]> txt = s.getAttributes();
                 String id = text(txt, "id", s.getServiceName());
                 String name = text(txt, "name", s.getServiceName());
-                String host = Compat.nsdHost(LuchService.this, s);   // IPv4 first, IPv6 with its zone (PROTOCOL.md 2)
+                java.util.List<String> hosts = Compat.nsdHosts(LuchService.this, s);   // in the order tried (PROTOCOL.md 2)
+                String host = hosts.isEmpty() ? "" : hosts.get(0);
                 if (host.isEmpty()) {
                     // only through a VPN or with no address: not a peer on this LAN (PROTOCOL.md 2)
                     Log.i(TAG, "found with no LAN address, left out: " + name);
@@ -394,8 +400,8 @@ public class LuchService extends Service {
                     Luch.nearby(s.getServiceName(), new Luch.Peer(id, name, host, ScreenAsk.port(text(txt, "ask", "")),
                             Luch.Peer.asksScreen(text(txt, "asks", ""))));
                 } else if (!id.equals(Luch.id(LuchService.this))) {
-                    Log.i(TAG, "receiver nearby: " + name + " " + host + ":" + s.getPort() + " id=" + id);
-                    Luch.receiver(s.getServiceName(), new Luch.Receiver(id, name, text(txt, "model", ""), host,
+                    Log.i(TAG, "receiver nearby: " + name + " " + hosts + " port " + s.getPort() + " id=" + id);
+                    Luch.receiver(s.getServiceName(), new Luch.Receiver(id, name, text(txt, "model", ""), hosts,
                             s.getPort(), text(txt, "dec", ""), number(text(txt, "tls", ""))));
                 }
                 main.post(() -> {
