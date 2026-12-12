@@ -1,0 +1,1 @@
+AirPlay pairing works with LG TVs on LG's AirPlay SDK, and a failed pairing says which step it stopped at. Receivers with several addresses (OBS, Docker, IPv6) are reached by the one that answers. A VPN in the way is told on screen. A TV with Luch also lists its AirPlay, Cast and DLNA.
