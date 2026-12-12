@@ -810,6 +810,14 @@ public class CastService extends Service {
             OtherTv o = other;
             return o != null && OtherTv.AIRPLAY.equals(o.way);
         }
+
+        /** The link is up (hello done): a failure after it is the show's, never a pairing step's. */
+        private volatile boolean linked;
+
+        /** A failure's words as an AirPlay pairing step's (PairWords), or null: none, or it is no pairing's. */
+        private PairWords pairWords(String words) {
+            return airPlay() && !linked ? PairWords.of(words) : null;
+        }
         /** Whether the show goes by {@link #other}: a TV without Luch, or a way picked beside Luch that does it. */
         volatile boolean isOther;
         /** The ways taken when the show was started, from which the plan picks {@link #other} (null: a move's). */
@@ -1141,6 +1149,7 @@ public class CastService extends Service {
                         : shared != null ? Link.helloFrom(service, "photo", "media", "show")
                         : Link.helloFrom(service, mode, "show"),
                         to.id, Link.pins(service), this);
+                linked = true;
                 heardVolume(welcome.optJSONObject("volume"));
                 SharePlan.Problem p = plan.check(welcome);
                 if (p != SharePlan.Problem.NONE) {
@@ -1225,7 +1234,9 @@ public class CastService extends Service {
                 int text = failureText(f.code);
                 long retry = f.said == null ? 0 : f.said.optLong("retry_s", 0);
                 String step = f.said == null ? "" : f.said.optString("step", "");
-                PairWords pw = airPlay() ? PairWords.of(f.getMessage()) : null;
+                PairWords pw = pairWords(f.getMessage());
+                // the AirPlay pairing step a busy TV or a wrong code was said at
+                String at = airPlay() && !linked ? Hap.stepIn(f.getMessage()) : null;
                 if ("airplay_locked".equals(f.code) && retry > 0) {
                     // how long the TV said it refuses new codes (LUCH-5J): nothing goes to it until then; the step
                     // that said it, when one did
@@ -1238,6 +1249,10 @@ public class CastService extends Service {
                 } else if (pw != null) {
                     // an AirPlay pairing step that failed: what it means, with its step (as every sender names it)
                     fail(service.getString(pw.text(), pw.step), false);
+                } else if ("airplay_wrong_code".equals(f.code)) {
+                    fail(service.getString(R.string.cast_airplay_wrong_code, to.name, at != null ? at : Hap.M4), false);
+                } else if ("busy".equals(f.code) && at != null) {
+                    fail(service.getString(R.string.cast_busy_at, to.name, at), false);
                 } else {
                     fail(text != 0 ? service.getString(text, to.name) : service.getString(R.string.cast_failed, f.getMessage()),
                             false);
@@ -1255,7 +1270,7 @@ public class CastService extends Service {
                 } else if (!ended) {
                     Log.i(TAG, "cast to " + other.way + " failed: " + e);
                 }
-                PairWords pw = airPlay() ? PairWords.of(e.getMessage()) : null;
+                PairWords pw = pairWords(e.getMessage());
                 fail(ended ? null : pw != null ? service.getString(pw.text(), pw.step)
                         : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
             }

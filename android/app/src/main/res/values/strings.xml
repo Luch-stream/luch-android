@@ -276,6 +276,7 @@
     <string name="cast_play">Play</string>
     <string name="cast_youtube">Playing in YouTube on “%s”</string>
     <string name="cast_busy">“%s” is showing something else and was not let go</string>
+    <string name="cast_busy_at">“%1$s” is showing something else and was not let go (%2$s)</string>
     <string name="cast_failed">Could not show it: %s</string>
     <string name="cast_not_converted">This phone could not convert it for the TV, so it goes as it is: %s</string>
     <string name="cast_screen_not_shown">The TV did not open the player. Open Luch on the TV: the show opens by itself (it waits a minute). To have it open without this: on the TV, Luch → Settings → “%s”.</string>
@@ -326,8 +327,8 @@
     <string name="airplay_code_text">Type the code the TV shows. Next time it lets this phone in without asking.</string>
     <string name="airplay_code_hint_digits">%d digits</string>
     <string name="airplay_code_hint_tv">Code from the TV</string>
-    <string name="airplay_code_wrong">That code was wrong (M4). The TV shows a new one now.</string>
-    <string name="airplay_password_wrong">That password was wrong.</string>
+    <string name="airplay_code_wrong">That code was wrong (%s). The TV shows a new one now.</string>
+    <string name="airplay_password_wrong">That password was wrong (%s).</string>
     <string name="airplay_code_forgotten">The TV no longer knows this phone (it was reset, or the pairing was removed there): pair again.</string>
     <string name="airplay_code_wait">The TV refuses tries for a short while after earlier codes. The code on its screen stays the one to type.</string>
     <string name="airplay_code_early">%1$s refuses tries for %2$d s yet: then type the code on its screen again.</string>
@@ -349,7 +350,7 @@
     <string name="pair_step_verify">The TV no longer recognises this phone (%s). Connect again: it will show a new code.</string>
     <string name="pair_step_generic">The TV ended the connection at step %s. Try again: it will show a new code.</string>
     <string name="cast_airplay_code_gone">“%s” no longer shows that code. Start showing on it again for a new one.</string>
-    <string name="cast_airplay_wrong_code">The code for “%s” was wrong three times (M4). Try again with the code the TV shows.</string>
+    <string name="cast_airplay_wrong_code">The code for “%1$s” was wrong three times (%2$s). Try again with the code the TV shows.</string>
     <string name="setting_airplay_paired">AirPlay TVs paired (%d)</string>
     <string name="airplay_forget_title">Forget an AirPlay TV</string>
     <string name="airplay_forget_one">Forget “%s”? Next time the TV asks for its code again.</string>

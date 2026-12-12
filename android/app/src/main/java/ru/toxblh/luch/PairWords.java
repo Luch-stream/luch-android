@@ -19,6 +19,27 @@ final class PairWords {
     }
 
     /**
+     * Words said as they are, never as a step's (as luchd keeps them): a refusal that says what to do, a wrong code, the
+     * lockout, a TV busy playing, a pairing for one session (no code shown: none comes after it).
+     */
+    static final String[] OWN = {"code or password is wrong", "the code was wrong", "refuses new tries", "Anyone on the Same Network",
+            "allow AirPlay", "lets only the people of its Apple Home", "asks for a code first",
+            "does not take the fixed code", "cannot take more paired devices", "busy playing for another device",
+            AirPlayPlay.ONE_SESSION};
+
+    /**
+     * A kept pairing the TV would not take at pair-verify (Hap.Unpaired's words, AirPlayPlay.linkGated's last): only
+     * these say the TV no longer knows this phone; any other failure at V2/V4 (a timeout, a reset) is said as it is.
+     */
+    static final String[] UNPAIRED = {"the TV's answer did not open", "another device answers at this address",
+            "the TV is not the one paired with", "the TV refused this phone's key", "did not take this phone's pairing"};
+
+    static boolean unpaired(String words) {
+        for (String u : UNPAIRED) if (words.contains(u)) return true;
+        return false;
+    }
+
+    /**
      * The kind of {@code words}, or null for words that are no named pairing step (said as they are): a wrong code and
      * the lockout keep their own words, and so do a refusal's own (a 403's "allow AirPlay for everyone", a 453's "busy
      * playing"). Only for words surely of an AirPlay pairing (CastService asks only for an AirPlay TV's show).
@@ -27,15 +48,17 @@ final class PairWords {
         String step = Hap.stepIn(words);
         if (step == null) return null;
         Kind k;
-        if (words.contains("wrong") || words.contains("refuses new tries")) return null;   // their own words
-        if (words.contains("allow AirPlay") || words.contains("busy playing")) return null;   // their own words
+        for (String own : OWN) if (words.contains(own)) return null;   // their own words, as written
         if ("pin-start".equals(step) && words.contains("did not show a code")) k = Kind.PIN_START;
         else if (words.contains("busy pairing with another device")) k = Kind.BUSY;
         else if (words.contains("does not pair now")) k = Kind.UNAVAILABLE;
         else if (words.contains("did not start the pairing")) k = Kind.START;
         else if (words.contains("could not prove it knows the code")) k = Kind.PROOF;
         else if (words.contains("did not confirm itself at the last step")) k = Kind.LAST_STEP;
-        else if (step.startsWith("V")) k = Kind.VERIFY;
+        else if (step.startsWith("V")) {
+            if (!unpaired(words)) return null;
+            k = Kind.VERIFY;
+        }
         else k = Kind.GENERIC;
         return new PairWords(k, step);
     }

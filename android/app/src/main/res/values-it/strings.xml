@@ -274,6 +274,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_play">Riproduci</string>
     <string name="cast_youtube">In riproduzione su YouTube su “%s”</string>
     <string name="cast_busy">“%s” sta mostrando altro e non è stato liberato</string>
+    <string name="cast_busy_at">“%1$s” sta mostrando altro e non è stato liberato (%2$s)</string>
     <string name="cast_failed">Impossibile mostrarlo: %s</string>
     <string name="cast_not_converted">Il telefono non è riuscito a convertirlo per la TV, inviato così com\'è: %s</string>
     <string name="cast_screen_not_shown">La TV non ha aperto il lettore. Apri Luch sulla TV: il contenuto si aprirà da solo (attende un minuto). Per farlo aprire senza questo passaggio: sulla TV, Luch → Impostazioni → «%s».</string>
@@ -324,8 +325,8 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="airplay_code_text">Digita il codice mostrato dalla TV. La prossima volta farà entrare questo telefono senza chiedere.</string>
     <string name="airplay_code_hint_digits">%d cifre</string>
     <string name="airplay_code_hint_tv">Codice dalla TV</string>
-    <string name="airplay_code_wrong">Il codice era sbagliato (M4). Ora la TV ne mostra uno nuovo.</string>
-    <string name="airplay_password_wrong">La password era sbagliata.</string>
+    <string name="airplay_code_wrong">Il codice era sbagliato (%s). Ora la TV ne mostra uno nuovo.</string>
+    <string name="airplay_password_wrong">La password era sbagliata (%s).</string>
     <string name="airplay_code_forgotten">La TV non conosce più questo telefono (è stata ripristinata o l’associazione è stata rimossa): associa di nuovo.</string>
     <string name="airplay_code_wait">La TV rifiuta i tentativi per poco dopo i codici precedenti. Il codice da digitare resta quello sul suo schermo.</string>
     <string name="airplay_code_early">%1$s rifiuta i tentativi ancora per %2$d s: poi digita di nuovo il codice sul suo schermo.</string>
@@ -347,7 +348,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="pair_step_verify">La TV non riconosce più questo telefono (%s). Collegati di nuovo: mostrerà un nuovo codice.</string>
     <string name="pair_step_generic">La TV ha interrotto la connessione al passo %s. Riprova: mostrerà un nuovo codice.</string>
     <string name="cast_airplay_code_gone">“%s” non mostra più quel codice. Avvia di nuovo la trasmissione per averne uno nuovo.</string>
-    <string name="cast_airplay_wrong_code">Il codice per “%s” è stato sbagliato tre volte (M4). Riprova con il codice mostrato dalla TV.</string>
+    <string name="cast_airplay_wrong_code">Il codice per “%1$s” è stato sbagliato tre volte (%2$s). Riprova con il codice mostrato dalla TV.</string>
     <string name="setting_airplay_paired">TV AirPlay associate (%d)</string>
     <string name="airplay_forget_title">Dimentica una TV AirPlay</string>
     <string name="airplay_forget_one">Dimenticare “%s”? La prossima volta la TV chiederà di nuovo il codice.</string>

@@ -181,7 +181,7 @@ public class AirPlayGateTest {
             assertEquals("airplay_locked", f.code);
             assertTrue(f.getMessage(), f.getMessage().contains("try again in 4 min"));
             assertTrue(f.said.toString(), f.said.optLong("retry_s") > 190);
-            assertEquals(java.util.Arrays.asList("code|null", "code|" + AirPlayPlay.WRONG_CODE), p.asked);
+            assertEquals(java.util.Arrays.asList("code|null", "code|" + AirPlayPlay.wrongAt(Hap.M4)), p.asked);
             assertEquals("2 2 1", tv.shown.size() + " " + tv.setupM1s.get() + " " + tv.wrong);
             int sent = tv.log.size();
             for (int i = 0; i < 10; i++) {

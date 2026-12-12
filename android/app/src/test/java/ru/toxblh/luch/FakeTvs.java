@@ -646,6 +646,8 @@ final class FakeTvs {
         volatile String fault;
         /** Answers pair-verify's M3 with 453 (busy) while set. */
         volatile boolean busyAtVerify;
+        /** Answers that step's request with 453 (busy playing): "pin-start", "M2" (pair-setup M1), "V2" (pair-verify M1). */
+        volatile String busyAt;
         /** What came with each PUT /photo (its bytes, content type, X-Apple-AssetKey), and how it answers one. */
         final List<byte[]> photos = Collections.synchronizedList(new ArrayList<>());
         volatile String photoType, assetKey, photoTransition;
@@ -673,6 +675,16 @@ final class FakeTvs {
             tv.throttle = true;
             if (lockedS != null) tv.lockedUntil = System.currentTimeMillis() + lockedS * 1000L;
             return tv;
+        }
+
+        /** Whether a pairing request's TLV8 body is at {@code state} (M1, M3...). */
+        static boolean isState(byte[] body, int state) {
+            try {
+                byte[] st = Tlv8.get(Tlv8.read(body), Tlv8.STATE);
+                return st != null && st.length == 1 && st[0] == state;
+            } catch (IOException | RuntimeException notTlv) {
+                return false;
+            }
         }
 
         /** A retry delay as HomeKit's TLV8 integer: little-endian, as few bytes as it takes. */
@@ -827,6 +839,14 @@ final class FakeTvs {
                     d.put("features", features);
                     if (manufacturer != null) d.put("manufacturer", manufacturer);
                     body = BPlist.encodeAny(d);
+                } else if ("/pair-pin-start".equals(path) && "pin_start_drop".equals(fault)
+                        || "/pair-setup".equals(path) && "m4_drop".equals(fault) && isState(r.body, 3)) {
+                    s.close();   // no answer: the connection closed at that step
+                    return;
+                } else if ("/pair-pin-start".equals(path) && "pin-start".equals(busyAt)
+                        || "/pair-setup".equals(path) && "M2".equals(busyAt) && isState(r.body, 1)
+                        || "/pair-verify".equals(path) && "V2".equals(busyAt) && isState(r.body, 1)) {
+                    code = 453;
                 } else if ("/pair-pin-start".equals(path) && "pin_start".equals(fault)) {
                     code = 500;
                 } else if ("/pair-pin-start".equals(path)) {

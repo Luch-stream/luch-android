@@ -274,6 +274,7 @@
     <string name="cast_play">Відтворити</string>
     <string name="cast_youtube">Відтворюється в YouTube на «%s»</string>
     <string name="cast_busy">«%s» показує інше, і зупинити це не дозволили</string>
+    <string name="cast_busy_at">«%1$s» показує інше, і зупинити це не дозволили (%2$s)</string>
     <string name="cast_failed">Не вдалося показати: %s</string>
     <string name="cast_not_converted">Телефон не зміг перекодувати відео для ТБ, надіслано як є: %s</string>
     <string name="cast_screen_not_shown">ТБ не відкрив плеєр. Відкрийте Luch на ТБ — показ відкриється сам (чекає хвилину). Щоб відкривалося без цього: на ТБ Luch → Налаштування → «%s».</string>
@@ -324,8 +325,8 @@
     <string name="airplay_code_text">Введіть код з екрана телевізора. Наступного разу він пустить цей телефон без питань.</string>
     <string name="airplay_code_hint_digits">%d цифри</string>
     <string name="airplay_code_hint_tv">Код з телевізора</string>
-    <string name="airplay_code_wrong">Код неправильний (M4). Телевізор показав новий.</string>
-    <string name="airplay_password_wrong">Пароль неправильний.</string>
+    <string name="airplay_code_wrong">Код неправильний (%s). Телевізор показав новий.</string>
+    <string name="airplay_password_wrong">Пароль неправильний (%s).</string>
     <string name="airplay_code_forgotten">Телевізор більше не знає цей телефон (його скинули або видалили сполучення на ньому): сполучіть знову.</string>
     <string name="airplay_code_wait">Телевізор ненадовго не приймає спроби після попередніх кодів. Вводити треба код, який зараз на його екрані.</string>
     <string name="airplay_code_early">%1$s не приймає спроби ще %2$d с: потім введіть код з його екрана знову.</string>
@@ -347,7 +348,7 @@
     <string name="pair_step_verify">ТБ більше не впізнає цей телефон (%s). Підключіться знову: він покаже новий код.</string>
     <string name="pair_step_generic">ТБ перервав підключення на кроці %s. Спробуйте знову: він покаже новий код.</string>
     <string name="cast_airplay_code_gone">«%s» більше не показує цей код. Почніть показ знову, щоб отримати новий.</string>
-    <string name="cast_airplay_wrong_code">Код для «%s» тричі виявився неправильним (M4). Спробуйте знову з кодом з екрана телевізора.</string>
+    <string name="cast_airplay_wrong_code">Код для «%1$s» тричі виявився неправильним (%2$s). Спробуйте знову з кодом з екрана телевізора.</string>
     <string name="setting_airplay_paired">Сполучені телевізори AirPlay (%d)</string>
     <string name="airplay_forget_title">Забути телевізор AirPlay</string>
     <string name="airplay_forget_one">Забути «%s»? Наступного разу телевізор знову попросить код.</string>
