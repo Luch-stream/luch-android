@@ -1,0 +1,18 @@
+# The statistical sound tests: the receiver's playout, its clocks and the calibration through simulated networks and
+# rooms (ru.toxblh.luch.sync's tests). CI runs them when a change touches what they test (the paths below, for
+# dorny/paths-filter in build.yml), on every v* tag, and when a run is started by hand with "heavy tests" ticked;
+# otherwise they are skipped: the unit job always runs with -PluchSkipHeavy (app/build.gradle), the heavy job
+# runs them alone.
+heavy:
+  - .github/heavy-tests.yml
+  - .github/workflows/build.yml
+  - android/app/build.gradle
+  - android/build.gradle
+  - android/settings.gradle
+  - android/gradle/**
+  - android/app/src/main/java/ru/toxblh/luch/sync/**
+  - android/app/src/test/java/ru/toxblh/luch/sync/**
+  - android/app/src/main/java/ru/toxblh/luch/AudioOut.java
+  - android/app/src/main/java/ru/toxblh/luch/AudioRed.java
+  - android/app/src/main/java/ru/toxblh/luch/Calibration.java
+  - android/app/src/main/cpp/**

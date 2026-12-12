@@ -8,11 +8,77 @@ on:
   pull_request:
   # A build by hand (Actions → Build → Run workflow), as after changing this file; it publishes nothing.
   workflow_dispatch:
+    inputs:
+      heavy:
+        description: Run the statistical sound tests whatever changed (.github/heavy-tests.yml)
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # for the release on a v* tag
+  pull-requests: read
+
+# A newer push to a branch or pull request stops the run of the push before it; main's and a tag's runs always finish.
+concurrency:
+  group: build-${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && github.run_id || github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # Whether this change runs the statistical sound tests: a v* tag, a run by hand that asks, or a change to their
+  # paths (.github/heavy-tests.yml).
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      heavy: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.heavy == true || steps.filter.outputs.heavy == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v3
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        id: filter
+        with:
+          filters: .github/heavy-tests.yml
+
+  # The JVM unit tests (app/src/test), beside the build; the statistical sound tests are heavy's.
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "cmake;3.22.1" >/dev/null || true
+      - name: Unit tests
+        run: ./gradlew --no-daemon -PluchSkipHeavy testFdroidDebugUnitTest
+
+  # The statistical sound tests (ru.toxblh.luch.sync), on a runner of their own, when the change is theirs (changes).
+  heavy:
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: NDK and CMake
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "cmake;3.22.1" >/dev/null || true
+      - name: The statistical sound tests
+        run: ./gradlew --no-daemon testFdroidDebugUnitTest --tests 'ru.toxblh.luch.sync.*'
+
   # The protocol's schemas (protocol/README.md): they take their own examples and refuse the wrong ones, and what this
   # receiver sends validates against them.
   protocol:

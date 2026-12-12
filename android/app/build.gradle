@@ -223,3 +223,11 @@ dependencies {
     // What the receiver sends checked against protocol/schema (WelcomeSchemaTest): a draft 2020-12 validator.
     testImplementation 'com.networknt:json-schema-validator:1.5.9'
 }
+
+// CI skips the statistical sound tests (the playout, the clocks and the calibration: ru.toxblh.luch.sync) when a change
+// does not touch what they test: -PluchSkipHeavy (.github/heavy-tests.yml says which paths run them).
+tasks.withType(Test).configureEach {
+    if (project.hasProperty('luchSkipHeavy')) {
+        filter { excludeTestsMatching 'ru.toxblh.luch.sync.*' }
+    }
+}
