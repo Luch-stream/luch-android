@@ -1,0 +1,1 @@
+AirPlay TVs that show a code are no longer asked again every second: Luch waits for the code, says when a locked TV can be tried again, and Cancel works. Fixed: a crash on cancelling "ask a computer for its screen".
