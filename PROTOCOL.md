@@ -199,9 +199,12 @@ route:
   (Docker's `docker0` and `br-…`, `veth…`, libvirt's `virbr…`, Podman's, Kubernetes' bridges, VPN tunnels; Apple's
   peer-to-peer Wi-Fi with its IPv6 link-local address alone, last). A VPN that is the only network is announced
   on. The interface with the default route first. Where the platform's responder publishes the host's addresses
-  itself (Avahi, mDNSResponder, Windows' DNS-SD, Android's NsdManager), the service is registered on each such
-  interface by its index rather than on all of them. A receiver may let the person choose the interface; one
-  chosen that is gone or has no address is as if none was chosen.
+  itself (Avahi, mDNSResponder, Windows' DNS-SD), the service is registered on each such interface by its index
+  rather than on all of them, and the host's records there are the interface's own (a receiver listening on one
+  family alone may still have the other's published by such a responder: the senders' race covers it). Android's
+  NsdManager names no interface: there the receiver listens on both families on every address, so that nothing it
+  announces refuses. A receiver may let the person choose the interface; one chosen that is gone or has no address
+  is as if none was chosen.
 - **Every address worth trying, in order** (spec/addresses.json `order`): a sender keeps all of a receiver's
   addresses that mDNS resolved, not one: IPv4 on one of its own LAN subnets first; then other IPv4 outside
   169.254/16; then global or unique-local IPv6; then IPv6 link-local, with the scope of the interface it was heard
