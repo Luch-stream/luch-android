@@ -642,6 +642,8 @@ final class FakeTvs {
         volatile String contentLocation, mediaType, streamIdHeader, insertedUuid, seekUuid;
         volatile double rate;
         volatile byte[] secretSeen;
+        /** A pairing step it gets wrong (HapDevice.FAULTS: the pair_step rows' names), null for none. */
+        volatile String fault;
         /** Answers pair-verify's M3 with 453 (busy) while set. */
         volatile boolean busyAtVerify;
         /** What came with each PUT /photo (its bytes, content type, X-Apple-AssetKey), and how it answers one. */
@@ -825,6 +827,8 @@ final class FakeTvs {
                     d.put("features", features);
                     if (manufacturer != null) d.put("manufacturer", manufacturer);
                     body = BPlist.encodeAny(d);
+                } else if ("/pair-pin-start".equals(path) && "pin_start".equals(fault)) {
+                    code = 500;
                 } else if ("/pair-pin-start".equals(path)) {
                     if (pinStartAnswer == 200) {
                         shown.add(code());
@@ -859,6 +863,7 @@ final class FakeTvs {
                             setup = new HapDevice.SetupServer(HapDevice.ascii(password != null ? password
                                     : transientIsATry && shown.isEmpty() ? this.code : shownLast()), id, seed);
                             if (wrong >= triesBeforeLockout) setup.refuseWith = Tlv8.ERR_BACKOFF;
+                            setup.fault = fault;
                         }
                     }
                     if (code == 200 && !locked) {
@@ -883,7 +888,10 @@ final class FakeTvs {
                     }
                 } else if ("/pair-verify".equals(path)) {
                     byte[] st = Tlv8.get(Tlv8.read(r.body), Tlv8.STATE);
-                    if (st != null && st[0] == 1) verify = new HapDevice.VerifyServer(id, seed);
+                    if (st != null && st[0] == 1) {
+                        verify = new HapDevice.VerifyServer(id, seed);
+                        verify.fault = fault;
+                    }
                     if (busyAtVerify && st != null && st[0] == 3) {
                         code = 453;
                         body = new byte[0];

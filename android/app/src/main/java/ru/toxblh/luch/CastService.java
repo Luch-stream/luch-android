@@ -1218,10 +1218,20 @@ public class CastService extends Service {
             } catch (Link.Failure f) {
                 int text = failureText(f.code);
                 long retry = f.said == null ? 0 : f.said.optLong("retry_s", 0);
+                String step = f.said == null ? "" : f.said.optString("step", "");
+                PairWords pw = PairWords.of(f.getMessage());
                 if ("airplay_locked".equals(f.code) && retry > 0) {
-                    // how long the TV said it refuses new codes (LUCH-5J): nothing goes to it until then
-                    fail(retry < 90 ? service.getString(R.string.cast_airplay_locked_s, to.name, (int) retry)
-                            : service.getString(R.string.cast_airplay_locked_min, to.name, (int) ((retry + 59) / 60)), false);
+                    // how long the TV said it refuses new codes (LUCH-5J): nothing goes to it until then; the step
+                    // that said it, when one did
+                    int m = (int) ((retry + 59) / 60);
+                    fail(step.isEmpty()
+                            ? (retry < 90 ? service.getString(R.string.cast_airplay_locked_s, to.name, (int) retry)
+                            : service.getString(R.string.cast_airplay_locked_min, to.name, m))
+                            : (retry < 90 ? service.getString(R.string.cast_airplay_locked_s_at, to.name, (int) retry, step)
+                            : service.getString(R.string.cast_airplay_locked_min_at, to.name, m, step)), false);
+                } else if (pw != null) {
+                    // an AirPlay pairing step that failed: what it means, with its step (as every sender names it)
+                    fail(service.getString(pw.text(), pw.step), false);
                 } else {
                     fail(text != 0 ? service.getString(text, to.name) : service.getString(R.string.cast_failed, f.getMessage()),
                             false);
@@ -1239,7 +1249,9 @@ public class CastService extends Service {
                 } else if (!ended) {
                     Log.i(TAG, "cast to " + other.way + " failed: " + e);
                 }
-                fail(ended ? null : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
+                PairWords pw = isOther ? PairWords.of(e.getMessage()) : null;
+                fail(ended ? null : pw != null ? service.getString(pw.text(), pw.step)
+                        : service.getString(R.string.cast_failed, String.valueOf(e.getMessage())), false);
             }
         }
 

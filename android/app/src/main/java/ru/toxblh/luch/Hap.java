@@ -290,7 +290,32 @@ final class Hap {
         }
     }
 
-    /** The TV refused, with HAP's error code ({@code Tlv8.ERR_*}); its words say why. */
+    // ---------- the steps a pairing fails at ----------
+
+    /**
+     * The steps of pair-setup and pair-verify a failure is named by, as every sender names them in its words and its
+     * log (luch-parity pair_codes.json, its {@code pair_step} rows): the TV's answer that said no, or never came.
+     * {@code /pair-pin-start}; pair-setup M1/M2 (the start: salt and key, or backoff, busy, unavailable), M3/M4 (the
+     * code), M5/M6 (the identities); pair-verify V1/V2 (the TV proves it is the one paired with), V3/V4 (our proof).
+     */
+    static final String PIN_START = "pin-start", M2 = "M2", M4 = "M4", M6 = "M6", V2 = "V2", V4 = "V4";
+    private static final java.util.regex.Pattern STEP =
+            java.util.regex.Pattern.compile("\\((pin-start|M[1-6]|V[1-4])\\)");
+
+    /** {@code words} with the step it happened at, "... (M6)"; words that name a step already stay as they are. */
+    static String at(String words, String step) {
+        String w = words == null ? "it failed" : words;
+        return stepIn(w) != null ? w : w + " (" + step + ")";
+    }
+
+    /** The step a failure's words name ("(M6)", "(pin-start)"), else null. */
+    static String stepIn(String words) {
+        if (words == null) return null;
+        java.util.regex.Matcher m = STEP.matcher(words);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** The TV refused, with HAP's error code ({@code Tlv8.ERR_*}); its words say why (with its step, when one is known). */
     static final class Refusal extends IOException {
         final int code;
         /** How long it refuses new tries ({@link #lockedOut}): its retry delay, else {@link #LOCKED_FOR_MS}; else 0. */
@@ -301,9 +326,22 @@ final class Hap {
         }
 
         Refusal(int code, long lockedMs) {
-            super(words(code));
+            this(code, lockedMs, null);
+        }
+
+        private Refusal(int code, long lockedMs, String step) {
+            super(step == null ? words(code) : Hap.at(words(code), step));
             this.code = code;
             this.lockedMs = lockedMs;
+            this.step = step;
+        }
+
+        /** The step it came at, null when not known. */
+        final String step;
+
+        /** The same refusal, said at {@code step}. */
+        Refusal at(String step) {
+            return this.step != null ? this : new Refusal(code, lockedMs, step);
         }
 
         static String words(int code) {
@@ -313,7 +351,7 @@ final class Hap {
                 case Tlv8.ERR_MAX_TRIES: return "it refuses new tries for a while after wrong codes";
                 case Tlv8.ERR_MAX_PEERS: return "it cannot take more paired devices";
                 case Tlv8.ERR_UNAVAILABLE: return "it does not pair now";
-                case Tlv8.ERR_BUSY: return "it is pairing with another device";
+                case Tlv8.ERR_BUSY: return "it is busy pairing with another device";
                 default: return "it refused to pair";
             }
         }
@@ -405,7 +443,9 @@ final class Hap {
         /** {@code aPriv}: SRP's private number (32 random bytes; given by the tests for a fixed transcript). */
         Setup(byte[] m2, byte[] code, byte[] aPriv) throws IOException {
             List<Tlv8.Item> items = expect(m2, 2);
-            byte[] salt = need(items, Tlv8.SALT, "salt"), b = need(items, Tlv8.PUBLIC_KEY, "key");
+            byte[] salt = Tlv8.get(items, Tlv8.SALT), b = Tlv8.get(items, Tlv8.PUBLIC_KEY);
+            if (salt == null) throw new IOException("the TV did not start the pairing: it sent no salt");
+            if (b == null) throw new IOException("the TV did not start the pairing: it sent no key");
             srp = new Srp.Client(Srp.group3072(), USER, code, salt, b, aPriv);
             m3 = Tlv8.write(Tlv8.item(Tlv8.STATE, 3), Tlv8.item(Tlv8.PUBLIC_KEY, srp.aPub),
                     Tlv8.item(Tlv8.PROOF, srp.m1));
@@ -419,7 +459,7 @@ final class Hap {
         byte[] m4(byte[] m4) throws IOException {
             List<Tlv8.Item> items = expect(m4, 4);
             if (!srp.check(Tlv8.get(items, Tlv8.PROOF))) {
-                throw new IOException("the TV could not prove the code: not the TV it claims to be");
+                throw new IOException("the TV could not prove it knows the code");
             }
             return srp.key.clone();
         }
@@ -437,17 +477,44 @@ final class Hap {
                     Tlv8.item(Tlv8.ENCRYPTED_DATA, seal(sk, label("PS-Msg05"), new byte[0], inner)));
         }
 
-        /** M6: the TV's long-term identity, its signature checked: the pairing to keep. */
+        /** Why M6's signature did not check out (for a warning in the log), null when it did or M6 has not come. */
+        String m6Warning;
+
+        /**
+         * M6: the TV's long-term identity, the pairing to keep. A signature over it that does not match the key it sent
+         * is a warning ({@link #m6Warning}), and the pairing is kept all the same.
+         * <p>
+         * Interop with LG's AirPlay SDK ("AirPlay;2.3.1-f.1", statusFlags 0x244): a TV on it took the code (M4 proved
+         * it) and then sent an M6 whose Ed25519 signature did not verify against the key it sent with it. pyatv, which
+         * pairs with those TVs, does not verify M6 at all ({@code hap_srp.py} step4: "TODO: verify signature here").
+         * Nothing is lost by going on: M6 is sealed with the key of the SRP exchange the code just proved, so it can only
+         * come from the TV that knows the code; and every later session's pair-verify checks the TV's signature with the
+         * key kept here (strict, as pyatv's {@code verify1}), so a wrong key fails there, at V2, and is paired again.
+         * What M6 must have: a seal that opens, the TV's identifier and its key (as luchd's hap.rs Setup::m6).
+         */
         Pairing m6(byte[] m6, Identity us) throws IOException {
             List<Tlv8.Item> items = expect(m6, 6);
             byte[] sk = derive("Pair-Setup-Encrypt-Salt", "Pair-Setup-Encrypt-Info", srp.key);
-            List<Tlv8.Item> inner = Tlv8.read(open(sk, label("PS-Msg06"), new byte[0],
-                    need(items, Tlv8.ENCRYPTED_DATA, "identity")));
-            byte[] id = need(inner, Tlv8.IDENTIFIER, "id"), ltpk = need(inner, Tlv8.PUBLIC_KEY, "key");
-            byte[] sig = need(inner, Tlv8.SIGNATURE, "signature");
-            if (ltpk.length != 32) throw new IOException("the TV sent no key");
+            byte[] sealed = Tlv8.get(items, Tlv8.ENCRYPTED_DATA);
+            if (sealed == null) throw new IOException("the TV did not confirm itself at the last step: it sent nothing sealed");
+            byte[] opened;
+            try {
+                opened = open(sk, label("PS-Msg06"), new byte[0], sealed);
+            } catch (IOException wrongKey) {
+                throw new IOException("the TV did not confirm itself at the last step: its answer did not open");
+            }
+            List<Tlv8.Item> inner = Tlv8.read(opened);
+            byte[] id = Tlv8.get(inner, Tlv8.IDENTIFIER), ltpk = Tlv8.get(inner, Tlv8.PUBLIC_KEY);
+            if (id == null || id.length == 0) {
+                throw new IOException("the TV did not confirm itself at the last step: it sent no identifier");
+            }
+            if (ltpk == null || ltpk.length != 32) {
+                throw new IOException("the TV did not confirm itself at the last step: it sent no key");
+            }
+            byte[] sig = Tlv8.get(inner, Tlv8.SIGNATURE);
             byte[] x = derive("Pair-Setup-Accessory-Sign-Salt", "Pair-Setup-Accessory-Sign-Info", srp.key);
-            if (!verifySignature(ltpk, sig, x, id, ltpk)) throw new IOException("the TV's signature is wrong");
+            m6Warning = sig == null ? "the TV sent no signature"
+                    : verifySignature(ltpk, sig, x, id, ltpk) ? null : "the TV's signature does not match its key";
             return new Pairing(us.id, us.seed, id, ltpk);
         }
     }
@@ -475,12 +542,20 @@ final class Hap {
             byte[] theirs = need(items, Tlv8.PUBLIC_KEY, "key");
             byte[] shared = x25519(priv, theirs);
             byte[] sk = derive("Pair-Verify-Encrypt-Salt", "Pair-Verify-Encrypt-Info", shared);
-            List<Tlv8.Item> inner = Tlv8.read(open(sk, label("PV-Msg02"), new byte[0],
-                    need(items, Tlv8.ENCRYPTED_DATA, "identity")));
-            byte[] id = need(inner, Tlv8.IDENTIFIER, "id"), sig = need(inner, Tlv8.SIGNATURE, "signature");
-            if (!MessageDigest.isEqual(id, p.theirId)) {
-                throw new Unpaired("another TV answers at this address");
+            byte[] theirSealed = need(items, Tlv8.ENCRYPTED_DATA, "thing sealed");
+            byte[] opened;
+            try {
+                opened = open(sk, label("PV-Msg02"), new byte[0], theirSealed);
+            } catch (IOException wrongKey) {
+                throw new Unpaired("the TV's answer did not open");
             }
+            List<Tlv8.Item> inner = Tlv8.read(opened);
+            byte[] id = need(inner, Tlv8.IDENTIFIER, "identifier"), sig = need(inner, Tlv8.SIGNATURE, "signature");
+            if (!MessageDigest.isEqual(id, p.theirId)) {
+                throw new Unpaired("another device answers at this address");
+            }
+            // strict, unlike M6 (Setup.m6): this is the check that the TV is the one paired with, and pyatv makes it
+            // too (verify1: "signature error")
             if (!verifySignature(p.theirKey, sig, theirs, id, pub)) {
                 throw new Unpaired("the TV is not the one paired with");
             }
@@ -495,7 +570,7 @@ final class Hap {
             try {
                 expect(m4, 4);
             } catch (Refusal r) {
-                throw new Unpaired("it no longer knows this phone");
+                throw new Unpaired("the TV refused this phone's key");
             }
         }
     }

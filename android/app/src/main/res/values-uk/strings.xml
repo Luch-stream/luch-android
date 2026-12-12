@@ -324,7 +324,7 @@
     <string name="airplay_code_text">Введіть код з екрана телевізора. Наступного разу він пустить цей телефон без питань.</string>
     <string name="airplay_code_hint_digits">%d цифри</string>
     <string name="airplay_code_hint_tv">Код з телевізора</string>
-    <string name="airplay_code_wrong">Код неправильний. Телевізор показав новий.</string>
+    <string name="airplay_code_wrong">Код неправильний (M4). Телевізор показав новий.</string>
     <string name="airplay_password_wrong">Пароль неправильний.</string>
     <string name="airplay_code_forgotten">Телевізор більше не знає цей телефон (його скинули або видалили сполучення на ньому): сполучіть знову.</string>
     <string name="airplay_code_wait">Телевізор ненадовго не приймає спроби після попередніх кодів. Вводити треба код, який зараз на його екрані.</string>
@@ -336,8 +336,17 @@
     <string name="cast_airplay_locked">«%s» якийсь час не приймає коди після неправильних. Зачекайте кілька хвилин і спробуйте знову.</string>
     <string name="cast_airplay_locked_s">«%1$s» якийсь час не приймає коди після неправильних. Спробуйте знову через %2$d с.</string>
     <string name="cast_airplay_locked_min">«%1$s» якийсь час не приймає коди після неправильних. Спробуйте знову через %2$d хв.</string>
+    <string name="cast_airplay_locked_s_at">«%1$s» якийсь час не приймає коди після неправильних (%3$s). Спробуйте знову через %2$d с.</string>
+    <string name="cast_airplay_locked_min_at">«%1$s» якийсь час не приймає коди після неправильних (%3$s). Спробуйте знову через %2$d хв.</string>
+    <string name="pair_step_pin_start">ТБ не показав код (%s). Спробуйте знову.</string>
+    <string name="pair_step_busy">ТБ зараз підключає інший пристрій (%s). Зачекайте трохи й спробуйте знову.</string>
+    <string name="pair_step_unavailable">ТБ зараз не приймає нових підключень (%s). Спробуйте пізніше.</string>
+    <string name="pair_step_start">ТБ не почав підключення (%s). Спробуйте знову.</string>
+    <string name="pair_step_proof">ТБ не підтвердив код (%s). Спробуйте знову: він покаже новий код.</string>
+    <string name="pair_step_last">ТБ не підтвердив себе на останньому кроці (%s). Спробуйте знову: він покаже новий код.</string>
+    <string name="pair_step_verify">ТБ більше не впізнає цей телефон (%s). Підключіться знову: він покаже новий код.</string>
     <string name="cast_airplay_code_gone">«%s» більше не показує цей код. Почніть показ знову, щоб отримати новий.</string>
-    <string name="cast_airplay_wrong_code">Код для «%s» тричі виявився неправильним. Спробуйте знову з кодом з екрана телевізора.</string>
+    <string name="cast_airplay_wrong_code">Код для «%s» тричі виявився неправильним (M4). Спробуйте знову з кодом з екрана телевізора.</string>
     <string name="setting_airplay_paired">Сполучені телевізори AirPlay (%d)</string>
     <string name="airplay_forget_title">Забути телевізор AirPlay</string>
     <string name="airplay_forget_one">Забути «%s»? Наступного разу телевізор знову попросить код.</string>

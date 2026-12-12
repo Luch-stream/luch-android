@@ -212,32 +212,68 @@ final class AirPlayPlay implements OtherLink.Player {
         }
     }
 
-    private static byte[] verify(AirPlayConn c, Hap.Pairing p) throws IOException {
+    /** Pair-verify with a kept pairing, V1 to V4; a failure with its step (strict: pyatv's verify1 checks it too). */
+    private byte[] verify(AirPlayConn c, Hap.Pairing p) throws IOException {
         Hap.Verify v = new Hap.Verify();
-        byte[][] m3 = v.m3(postTlv(c, "/pair-verify", v.m1, HKP3), p);
-        byte[] m4;
+        String step = Hap.V2;
         try {
-            m4 = postTlv(c, "/pair-verify", m3[0], HKP3);
-        } catch (Link.Failure refused) {
-            // busy stays busy; a TV that will not have this pairing any more wants a new one
-            if ("busy".equals(refused.code)) throw refused;
-            throw new Hap.Unpaired(refused.getMessage());
+            byte[][] m3 = v.m3(postTlv(c, "/pair-verify", v.m1, HKP3), p);
+            step = Hap.V4;
+            byte[] m4;
+            try {
+                m4 = postTlv(c, "/pair-verify", m3[0], HKP3);
+            } catch (Link.Failure refused) {
+                // busy stays busy; a TV that will not have this pairing any more wants a new one
+                if ("busy".equals(refused.code)) throw refused;
+                throw new Hap.Unpaired(refused.detail != null ? refused.detail : refused.getMessage());
+            }
+            Hap.Verify.m4(m4);
+            return m3[1];
+        } catch (IOException e) {
+            IOException named = at(e, step);
+            AirPlayGate.say.line(tv.name + ": AirPlay pairing: pair-verify: " + named.getMessage());
+            throw named;
         }
-        Hap.Verify.m4(m4);
-        return m3[1];
+    }
+
+    /**
+     * {@code e} with the pairing step it happened at in its words ("... (M6)"), its kind kept: a refusal stays one (a
+     * lockout, busy), a kept pairing the TV no longer takes stays {@link Hap.Unpaired}, the person's cancel as it is.
+     */
+    static IOException at(IOException e, String step) {
+        if (e instanceof Link.Refused) return e;
+        if (Hap.stepIn(e.getMessage()) != null) return e;
+        if (e instanceof Hap.Refusal) return ((Hap.Refusal) e).at(step);
+        if (e instanceof Hap.Unpaired) return new Hap.Unpaired(Hap.at(e.getMessage(), step));
+        if (e instanceof Link.Failure) {
+            Link.Failure f = (Link.Failure) e;
+            return new Link.Failure(f.code, Hap.at(f.detail != null ? f.detail : f.code, step), f.said);
+        }
+        return new IOException(Hap.at(e.getMessage(), step), e);
     }
 
     /** Transient pair-setup: the session's secret. HKP 4 as Apple's senders use with Apple's TVs; another maker's takes 3. */
     private byte[] transientPairing(AirPlayConn c) throws IOException {
         Map<String, String> hkp = Collections.singletonMap("X-Apple-HKP",
                 OtherTv.thirdParty(tv.features) ? "3" : "4");
+        String step = Hap.M2;
         try {
             Hap.Setup s = new Hap.Setup(postTlv(c, "/pair-setup", Hap.setupM1(true), hkp), Hap.TRANSIENT_CODE);
+            step = Hap.M4;
             return s.m4(postTlv(c, "/pair-setup", s.m3, hkp));
-        } catch (Hap.Refusal r) {
+        } catch (Hap.Refusal plain) {
+            Hap.Refusal r = plain.at(step);
+            AirPlayGate.say.line(tv.name + ": AirPlay pairing (for this session): " + r.getMessage());
             // it does not take the fixed code of a pairing for one session: it wants its own; any other refusal is said
             if (r.code == Tlv8.ERR_AUTHENTICATION) throw new Link.Failure("code_first", r.getMessage());
             throw refusal(tv, r);
+        } catch (Link.Refused cancelled) {
+            throw cancelled;
+        } catch (IOException e) {
+            // a code first, its password, busy, not allowed keep their kind (Link.Failure's code), named by step
+            IOException named = at(e, step);
+            AirPlayGate.say.line(tv.name + ": AirPlay pairing (for this session): " + named.getMessage());
+            throw named;
         }
     }
 
@@ -277,8 +313,17 @@ final class AirPlayPlay implements OtherLink.Player {
                         continue;
                     }
                     // a Mac allowing only its own user, a TV set to its Home only
-                    if (r.code() == 403) throw new Link.Failure("not_allowed", ALLOW_EVERYONE);
-                    if (r.code() != 200) throw new IOException("it answered the request to show a code with " + r.code());
+                    if (r.code() == 403) {
+                        Link.Failure f = new Link.Failure("not_allowed", Hap.at(ALLOW_EVERYONE, Hap.PIN_START));
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + f.detail);
+                        throw f;
+                    }
+                    if (r.code() != 200) {
+                        String w = Hap.at("the TV did not show a code: it answered the request to show a code with "
+                                + r.code(), Hap.PIN_START);
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + w);
+                        throw new IOException(w);
+                    }
                     if (t != null) AirPlayGate.codeShown(t, false);
                     String[] typed = new String[1];
                     m2 = codeTyped(ui, c, why, t, typed);
@@ -289,34 +334,58 @@ final class AirPlayPlay implements OtherLink.Player {
                         m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
                         // a TV that refuses at once (busy, locked out: LUCH-5J) says so at M2, before anything is typed
                         Hap.refused(m2);
-                    } catch (Hap.Refusal r) {
-                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (" + r.getMessage() + ")");
+                    } catch (Hap.Refusal plain) {
+                        Hap.Refusal r = plain.at(Hap.M2);
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup: " + r.getMessage());
                         throw refusal(tv, r);
+                    } catch (Link.Refused cancelled) {
+                        throw cancelled;
+                    } catch (IOException e) {
+                        IOException named = at(e, Hap.M2);
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + named.getMessage());
+                        throw named;
                     }
                     if (t != null) AirPlayGate.codeShown(t, true);
                     code = askWatching(ui, c, true, why, t, 0).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 }
                 AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + (password ? "password" : "code") + " typed ("
                         + code.length + " characters), sending M3");
+                String step = Hap.M2;
                 try {
                     Hap.Setup s = new Hap.Setup(m2, code);
+                    step = Hap.M4;
                     s.m4(postTlv(c, "/pair-setup", s.m3, HKP3));
                     AirPlayGate.say.line(tv.name + ": AirPlay pairing: M4: the code is right, sending our identity (M5)");
                     Hap.Identity us = pairings.identity();
+                    step = Hap.M6;
                     Hap.Pairing p = s.m6(postTlv(c, "/pair-setup", s.m5(us), HKP3), us);
                     pairings.put(tv.id, tv.name, p);
-                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: M6: paired");
+                    if (s.m6Warning != null) {
+                        // kept all the same (Hap.Setup.m6: LG's AirPlay SDK; pyatv does not verify M6)
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: M6: warning: " + s.m6Warning
+                                + "; paired all the same, as pyatv pairs with LG's AirPlay SDK (pair-verify checks the"
+                                + " TV with this key next time)");
+                    } else {
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: M6: paired");
+                    }
                     return;
-                } catch (Hap.Refusal r) {
-                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: M4: " + r.getMessage());
+                } catch (Hap.Refusal plain) {
+                    Hap.Refusal r = plain.at(step);
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + step + ": " + r.getMessage());
                     if (r.code != Tlv8.ERR_AUTHENTICATION) throw refusal(tv, r);
                     why = WRONG_CODE;
+                } catch (Link.Refused cancelled) {
+                    throw cancelled;
+                } catch (IOException e) {
+                    IOException named = at(e, step);
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + step + ": " + named.getMessage());
+                    throw named;
                 }
             } finally {
                 c.close();
             }
         }
-        throw new Link.Failure("airplay_wrong_code", "the code was wrong " + CODE_TRIES + " times");
+        throw new Link.Failure("airplay_wrong_code", "the code was wrong " + CODE_TRIES + " times (M4)");
     }
 
     /**
@@ -353,13 +422,23 @@ final class AirPlayPlay implements OtherLink.Player {
             boolean waited = left > 0;
             while (true) {
                 AirPlayGate.say.line(tv.name + ": AirPlay pairing: pair-setup M1 for the code typed");
-                byte[] m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
+                byte[] m2;
+                try {
+                    m2 = postTlv(c, "/pair-setup", Hap.setupM1(false), HKP3);
+                } catch (Link.Refused cancelled) {
+                    throw cancelled;
+                } catch (IOException e) {
+                    IOException named = at(e, Hap.M2);
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: " + named.getMessage());
+                    throw named;
+                }
                 Long d = Hap.lockout(m2);
                 if (d == null) {
                     try {
                         Hap.refused(m2);
-                    } catch (Hap.Refusal r) {
-                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (" + r.getMessage() + ")");
+                    } catch (Hap.Refusal plain) {
+                        Hap.Refusal r = plain.at(Hap.M2);
+                        AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup: " + r.getMessage());
                         throw refusal(tv, r);
                     }
                     typed[0] = code;
@@ -367,23 +446,23 @@ final class AirPlayPlay implements OtherLink.Player {
                 }
                 boolean open = !c.peerClosed(1);
                 if (!waited && d <= FINISH_WAITS_MS && open) {
-                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refuses tries for " + AirPlayGate.words(d)
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: M2: it refuses tries for " + AirPlayGate.words(d)
                             + ": M1 again after that, same code");
                     waited = true;
                     pause(d + RETRY_PAD_MS);
                     continue;
                 }
                 if (d <= KEEP_CODE_FOR_MS && open) {
-                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refuses tries for " + AirPlayGate.words(d)
+                    AirPlayGate.say.line(tv.name + ": AirPlay pairing: M2: it refuses tries for " + AirPlayGate.words(d)
                             + ": the code is kept for then");
                     waitUntil = AirPlayGate.MONOTONIC.now() + d;
                     if (t != null) AirPlayGate.codeShown(t, false);
                     why = WAIT;
                     break;
                 }
-                AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup (it refuses new tries for "
-                        + AirPlayGate.words(d) + ")");
-                throw refusal(tv, new Hap.Refusal(Tlv8.ERR_BACKOFF, d));
+                AirPlayGate.say.line(tv.name + ": AirPlay pairing: it refused pair-setup: it refuses new tries for a "
+                        + "while after wrong codes (M2): try again in " + AirPlayGate.words(d));
+                throw refusal(tv, new Hap.Refusal(Tlv8.ERR_BACKOFF, d).at(Hap.M2));
             }
         }
     }
@@ -473,7 +552,7 @@ final class AirPlayPlay implements OtherLink.Player {
         if (r.lockedOut()) {
             // kept: nothing goes to it until then, from any show (AirPlayGate)
             AirPlayGate.lock(tv.id, tv.name, r.lockedMs);
-            return AirPlayGate.locked(r.lockedMs);
+            return AirPlayGate.locked(r.lockedMs, r.step);
         }
         if (r.code == Tlv8.ERR_BUSY) return new Link.Failure("busy", r.getMessage());
         return new Link.Failure("not_allowed", r.getMessage());
