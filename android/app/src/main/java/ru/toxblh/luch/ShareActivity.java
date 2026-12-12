@@ -156,7 +156,10 @@ public class ShareActivity extends Activity implements CastService.Progress {
                 String name = r.id.equals(last()) ? getString(R.string.share_last, r.name) : r.name;
                 col.addView(Ui.text(ShareActivity.this, name, 17, Ui.TEXT, false));
                 String picked = getSharedPreferences("luch", MODE_PRIVATE).getString("way_" + r.id, null);
-                col.addView(WayViews.line(ShareActivity.this, Ways.chosen(Ways.forReceiver(r), picked), true, null));
+                // this screen goes by Luch whatever was picked for videos and photos
+                List<Ways.Way> ways = Ways.forReceiver(r);
+                col.addView(WayViews.line(ShareActivity.this, mirror ? Ways.forShow(ways, picked, "mirror")
+                        : Ways.chosen(ways, picked), true, null));
                 return col;
             }
         };

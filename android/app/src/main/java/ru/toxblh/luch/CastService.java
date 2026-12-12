@@ -107,11 +107,17 @@ public class CastService extends Service {
         final int tvViews;
         /** What it waits for (the TV's Allow, the pairing code), null when nothing. */
         final String status;
+        /**
+         * The show keeps the TV's levels current (TvLevels need not ask): it goes by Luch's receiver, or to a TV
+         * without Luch whose way tells them; not a show by another way beside a Luch receiver.
+         */
+        final boolean keepsLevels;
 
         private Now(Session s) {
             tv = s.to.name;
             status = s.status;
             receiverId = s.to.id;
+            keepsLevels = !s.isOther || OtherTvs.isOther(s.to.id);
             showing = s.showing;
             loading = s.awaiting > 0;
             SharePlan plan = s.plan;
@@ -797,9 +803,9 @@ public class CastService extends Service {
          * The way the show takes other than Luch's, spoken to by OtherLink: a TV without Luch's (null when it was lost
          * before the show began), or the way picked by hand beside a Luch receiver; null for Luch's own.
          */
-        OtherTv other;
+        volatile OtherTv other;
         /** Whether the show goes by {@link #other}: a TV without Luch, or a way picked beside Luch that does it. */
-        boolean isOther;
+        volatile boolean isOther;
         /** The ways taken when the show was started, from which the plan picks {@link #other} (null: a move's). */
         Ways.Choice choice;
         private ShareServer server;
@@ -1099,9 +1105,17 @@ public class CastService extends Service {
                 }
                 if (choice != null) {
                     // which way: the one picked by hand when it does this, else the best that does (Ways.forShow)
-                    String need = plan.kind == SharePlan.Kind.YOUTUBE ? "apps" : plan.mode();
+                    // (the gallery turns from photos to videos on one connection: a way that does both)
+                    String need = shared != null ? "photo+media" : plan.kind == SharePlan.Kind.YOUTUBE ? "apps" : plan.mode();
                     other = OtherTvs.forShow(to, choice.ways, choice.picked, need);
                     isOther = OtherTvs.isOther(to.id) || other != null;
+                    // By another way the Luch receiver is never told to make room: this phone's own mirror to it ends
+                    // first, as a show by Luch replaces it on the TV.
+                    Sender.Session mirror = Sender.current;
+                    if (other != null && !OtherTvs.isOther(to.id) && mirror != null && !mirror.ended
+                            && to.id.equals(mirror.to.id)) {
+                        Sender.stop();
+                    }
                 }
                 if (isOther && other == null) {
                     fail(service.getString(R.string.cast_other_gone, to.name), false);

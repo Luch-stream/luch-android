@@ -355,7 +355,7 @@ final class TvLevels {
         Sender.Session s = Sender.current;
         if (s != null && !s.ended) return s.to.id;
         CastService.Now n = CastService.now();
-        return n == null ? null : n.receiverId;
+        return n == null || !n.keepsLevels ? null : n.receiverId;
     }
 
     private static void tell(String receiverId) {

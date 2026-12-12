@@ -97,6 +97,14 @@ public class WaysTest {
         assertEquals("dlna", Ways.forShow(noLuch, "airplay", "photo").key);
         assertEquals("airplay", Ways.forShow(Collections.singletonList(oldAirPlay), "airplay", "photo").key);
         assertEquals("dlna", Ways.forShow(noLuch, null, "media").key);
+        // the gallery turns from videos to photos on one connection: the pick only when it does both
+        assertEquals("luch", Ways.forShow(tv, "airplay", "photo+media").key);
+        assertEquals("airplay", Ways.forShow(Arrays.asList(luch, pairedAirPlay), "airplay", "photo+media").key);
+        assertEquals("dlna", Ways.forShow(noLuch, "airplay", "photo+media").key);
+        // a pick whose way is gone, and a show no way of a TV without Luch does (its pick fails with why)
+        assertEquals("luch", Ways.forShow(tv, "cast", "media").key);
+        assertEquals("airplay", Ways.forShow(noLuch, "airplay", "apps").key);
+        assertEquals("airplay", Ways.forShow(noLuch, "airplay", null).key);
     }
 
     /** What a TV's row offers: what any of its ways does (Luch's screen when AirPlay was picked for its videos). */

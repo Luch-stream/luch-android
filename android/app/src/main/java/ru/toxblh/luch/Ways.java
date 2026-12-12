@@ -149,9 +149,11 @@ final class Ways {
         return best != null ? best : chosen(ways, picked);
     }
 
-    /** Whether way {@code w} does {@code need} (null: anything). */
+    /** Whether way {@code w} does {@code need} (null: anything; "photo+media": each of them, as a gallery needs). */
     static boolean takes(Way w, String need) {
-        return need == null || w.can.contains(need);
+        if (need == null) return true;
+        for (String n : need.split("\\+")) if (!w.can.contains(n)) return false;
+        return true;
     }
 
     /** What any of a TV's ways does: what its row offers (its screen by Luch when AirPlay was picked for its videos). */
