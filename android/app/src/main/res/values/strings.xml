@@ -298,7 +298,8 @@
     <string name="move_no_sound">cannot play this sound</string>
     <string name="move_moving">Moving to %s…</string>
     <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
-    <string name="cast_vpn">A VPN on this phone sends all traffic into its tunnel and doesn\'t let Luch around it, and the TV can\'t be reached through the tunnel. Turn the VPN off, or let the local network around it: in WireGuard tick “Exclude private IPs”, or exclude Luch and turn off “Block connections without VPN” in Android\'s VPN settings.</string>
+    <string name="cast_vpn">A VPN on this phone sends all traffic into its tunnel and doesn\'t let Luch around it, and the TV can\'t be reached through the tunnel. Turn the VPN off, or let the local network around it: in WireGuard tick “Exclude private IPs”, and turn off “Block connections without VPN” in Android\'s VPN settings, which blocks the local network even then.</string>
+    <string name="cast_vpn_blocked">The TV didn\'t answer. A VPN is on and doesn\'t let Luch around it: if “Block connections without VPN” is on in Android\'s VPN settings, it blocks the local network even when the VPN leaves it out. Turn that or the VPN off and try again; or the TV may be off.</string>
     <string name="vpn_after">This show went through the VPN: that may have added delay. Turn the VPN off next time for a better picture.</string>
     <string name="vpn_after_rtt">This show went through the VPN: a round trip to the TV took about %1$d ms, which may have added delay. Turn the VPN off next time for a better picture.</string>
     <string name="vpn_after_rtt_lan">This show went through the VPN: a round trip to the TV took about %1$d ms, against about %2$d ms without it. Turn the VPN off next time for a better picture.</string>

@@ -83,6 +83,15 @@ final class VpnPath {
         return (bindRefused || Boolean.FALSE.equals(s.bypassable)) && takes(s, to);
     }
 
+    /**
+     * Whether a failed connection to {@code to} may be the VPN's though its routes leave the TV out: the bind past it
+     * was refused, and Android's "Block connections without VPN" blocks the local network even then (it cannot be
+     * told apart from a TV that is off, so it is said as a maybe).
+     */
+    static boolean mayBlock(State s, boolean bindRefused, InetAddress to) {
+        return s != null && s.on && bindRefused && to != null && !takes(s, to);
+    }
+
     /** Whether a socket on {@code local} (on interface {@code localIface}, null unknown) is on the VPN's tunnel. */
     static boolean through(State s, InetAddress local, String localIface) {
         if (s == null || !s.on || local == null) return false;

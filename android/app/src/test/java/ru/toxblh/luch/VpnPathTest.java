@@ -64,6 +64,17 @@ public class VpnPathTest {
     }
 
     @Test
+    public void aRefusedBindUnderRoutesThatLeaveTheTvOutMayStillBlockIt() throws Exception {
+        // "Block connections without VPN" blocks the LAN even when the VPN's routes leave it out: the bind refused
+        // and the TV not answering may be that, said as maybe (the TV may be off)
+        assertTrue(VpnPath.mayBlock(excludingPrivate(), true, ip("192.168.5.82")));
+        // a bind that worked, a VPN that takes the TV (that is inTheWay, said for sure), or none: not a maybe
+        assertFalse(VpnPath.mayBlock(excludingPrivate(), false, ip("192.168.5.82")));
+        assertFalse(VpnPath.mayBlock(vpn(false, route("0.0.0.0", 0)), true, ip("192.168.5.82")));
+        assertFalse(VpnPath.mayBlock(VpnPath.NONE, true, ip("192.168.5.82")));
+    }
+
+    @Test
     public void theMostSpecificRouteDecides() throws Exception {
         // a route that throws the LAN out of the VPN's table (VpnService.Builder.excludeRoute, Android 13+)
         VpnPath.State s = vpn(false, route("0.0.0.0", 0), new VpnPath.Route(ip("192.168.5.0"), 24, true));

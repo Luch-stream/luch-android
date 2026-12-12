@@ -436,7 +436,7 @@ final class Link implements TvLink {
             s.connect(at, 4000);
         } catch (IOException e) {
             s.close();
-            throw LanRoute.explain(context, e, vpn);
+            throw LanRoute.explain(context, e, vpn, at.getAddress());
         }
         return new Link(s, null, null);
     }
@@ -483,7 +483,7 @@ final class Link implements TvLink {
             raw.connect(at, connectMs);
         } catch (IOException e) {
             raw.close();
-            throw context == null ? e : LanRoute.explain(context, e, vpn);
+            throw context == null ? e : LanRoute.explain(context, e, vpn, at.getAddress());
         }
         SSLSocket s = (SSLSocket) ctx.getSocketFactory().createSocket(raw, host, port, true);
         s.setSoTimeout(readMs);

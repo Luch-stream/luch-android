@@ -949,6 +949,7 @@ final class Sender {
                 got = new java.util.ArrayList<>(rtts);
             }
             android.content.SharedPreferences p = context.getSharedPreferences("luch_rtt", Context.MODE_PRIVATE);
+            if (!vpn.on) VpnNotes.saidAfterShowFor = null;   // the VPN went off: a new one is told again
             if (!throughVpn) {
                 double m = VpnPath.median(got);
                 if (m > 0) p.edit().putFloat(to.id, (float) m).apply();

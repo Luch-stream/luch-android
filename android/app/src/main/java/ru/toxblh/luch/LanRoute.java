@@ -35,13 +35,11 @@ final class LanRoute {
 
     /**
      * Puts {@code s} on the Wi‑Fi or Ethernet network when a VPN is on and {@code to} is on that network's subnet.
-     * True when it had to and could not, and the VPN's routes take {@code to} (VpnPath.inTheWay): the VPN takes the
-     * connection, and a failure of it is the VPN's. A VPN whose routes leave the LAN out ("Exclude private IPs") takes
-     * nothing even when the bind is refused.
+     * True when it had to and could not: a failure of the connection is then the VPN's (its routes take {@code to},
+     * VpnPath.inTheWay) or may be (they leave it out, but "Block connections without VPN" blocks the LAN all the same,
+     * VpnPath.mayBlock); {@link #explain} tells which. Android 5 is not told: which network it is on needs Android 6.
      */
     static boolean bind(Context context, Socket s, InetAddress to) {
-        // Android 5 binds no socket to a network: past a VPN that takes the TV there is no way
-        if (Build.VERSION.SDK_INT < 23) return VpnPath.inTheWay(vpn(context), true, to);
         Network lan = lanFor(context, to);
         if (lan == null) return false;
         try {
@@ -50,9 +48,10 @@ final class LanRoute {
         } catch (IOException | RuntimeException e) {
             VpnPath.State v = vpn(context);
             boolean takes = VpnPath.takes(v, to);
-            Log.i(LuchService.TAG, takes ? "a VPN is on and lets no app past it: the TV through it then (" + e + ")"
-                    : "a VPN is on and lets no app past it, its routes leave the TV out (" + e + ")");
-            return VpnPath.inTheWay(v, true, to);
+            Log.i(LuchService.TAG, (takes ? "a VPN is on and lets no app past it: the TV through it then ("
+                    : "a VPN is on and lets no app past it, its routes leave the TV out (") + e + ", bypassable "
+                    + v.bypassable + ")");
+            return VpnPath.inTheWay(v, true, to) || VpnPath.mayBlock(v, true, to);
         }
     }
 
@@ -78,7 +77,11 @@ final class LanRoute {
                 : (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return VpnPath.NONE;
         try {
-            for (Network n : cm.getAllNetworks()) {
+            // the VPN this app's traffic is on (Android 6+), else the first one (another profile's may be up too)
+            java.util.List<Network> all = new java.util.ArrayList<>();
+            if (Build.VERSION.SDK_INT >= 23 && cm.getActiveNetwork() != null) all.add(cm.getActiveNetwork());
+            all.addAll(java.util.Arrays.asList(cm.getAllNetworks()));
+            for (Network n : all) {
                 NetworkCapabilities caps = cm.getNetworkCapabilities(n);
                 if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
                 LinkProperties lp = cm.getLinkProperties(n);
@@ -117,10 +120,14 @@ final class LanRoute {
         }
     }
 
-    /** {@code failure} told as the VPN's when {@link #bind} said the VPN took the connection; else itself. */
-    static IOException explain(Context context, IOException failure, boolean vpnTookIt) {
+    /**
+     * {@code failure} told as the VPN's when {@link #bind} said Luch could not get past it: for sure when its routes
+     * take {@code to}, else as a maybe ("Block connections without VPN"); else itself.
+     */
+    static IOException explain(Context context, IOException failure, boolean vpnTookIt, InetAddress to) {
         if (!vpnTookIt || failure instanceof InTheWay) return failure;
-        return new InTheWay(context.getString(R.string.cast_vpn), failure);
+        boolean takes = VpnPath.takes(vpn(context), to);
+        return new InTheWay(context.getString(takes ? R.string.cast_vpn : R.string.cast_vpn_blocked), failure);
     }
 
     /** The Wi‑Fi or Ethernet network {@code to} is on, when a VPN is the active network; else null. */

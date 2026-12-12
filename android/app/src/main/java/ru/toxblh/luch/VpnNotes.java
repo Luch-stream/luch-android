@@ -4,6 +4,7 @@ package ru.toxblh.luch;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -39,24 +40,41 @@ final class VpnNotes {
         });
     }
 
-    /** The note waiting, if any and not too old, taken: it is shown once. */
-    private static synchronized String take() {
-        String t = pending;
-        pending = null;
-        if (t == null || SystemClock.elapsedRealtime() - pendingAt > KEEP_MS) return null;
-        return t;
+    /** The dialog showing the note now, and its screen; the note stays until the person closes it. */
+    private static AlertDialog shown;
+    private static java.lang.ref.WeakReference<Activity> shownIn;
+
+    /** The note waiting, if any and not too old. */
+    private static synchronized String waiting() {
+        if (pending != null && SystemClock.elapsedRealtime() - pendingAt > KEEP_MS) pending = null;
+        return pending;
     }
 
-    /** Shows the waiting note in {@code a} (main thread). */
+    private static synchronized void seen(String t) {
+        if (t.equals(pending)) pending = null;
+    }
+
+    /**
+     * Shows the waiting note in {@code a} (main thread), when it is in front and not going: a dialog lost with its
+     * screen (a turn of the phone) is shown again by the next one, as the note goes only when the person closes it.
+     */
     static void showIn(Activity a) {
-        if (a.isFinishing()) return;
-        String t = take();
+        if (!StatusActivity.inFront || a.isFinishing() || (Build.VERSION.SDK_INT >= 17 && a.isDestroyed())) return;
+        String t = waiting();
         if (t == null) return;
-        new AlertDialog.Builder(a, Compat.alertTheme())
-                .setTitle("VPN")
-                .setMessage(t)
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+        if (shown != null && shown.isShowing() && shownIn != null && shownIn.get() == a) return;
+        try {
+            shown = new AlertDialog.Builder(a, Compat.alertTheme())
+                    .setTitle("VPN")
+                    .setMessage(t)
+                    .setPositiveButton(android.R.string.ok, (d, w) -> seen(t))
+                    .setOnCancelListener(d -> seen(t))
+                    .show();
+            shownIn = new java.lang.ref.WeakReference<>(a);
+        } catch (RuntimeException gone) {
+            // the screen went meanwhile (BadTokenException): the note waits for the next one
+            shown = null;
+        }
     }
 
     /** The words after a show through the tunnel, with its round trip and the LAN's where they were measured. */
