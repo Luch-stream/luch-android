@@ -587,6 +587,11 @@ final class Sender {
         private Surface encoderInput;
         private volatile boolean wantKey;
         private volatile double rtt;
+        /** The show's round trips, ms (its pings over the control connection), for what is said after it. */
+        private final java.util.List<Double> rtts = new java.util.ArrayList<>();
+        /** The VPN when the control connection was made, and whether that connection is on its tunnel (VpnPath). */
+        private volatile VpnPath.State vpn = VpnPath.NONE;
+        private volatile boolean throughVpn;
         private volatile int rxLost;
         private volatile double rxDecodeMs;
         private long pingSentAt;
@@ -660,6 +665,7 @@ final class Sender {
 
         private void finish(String why) {
             Log.i(TAG, "sender ended: " + why);
+            if (!handedOver) afterShow();
             ShowMove m = move;
             try {
                 // a TV that refused a move's start never took it: a stop would end what it shows for someone else (4p)
@@ -782,6 +788,8 @@ final class Sender {
                     return;
                 }
                 error = String.valueOf(e.getMessage());
+                // the VPN's failure on the screen, not only in the log (the show ends with nothing else to see)
+                if (e instanceof LanRoute.InTheWay) VpnNotes.say(context, e.getMessage());
                 if (expectedFailure(e)) {
                     Log.i(TAG, "sender: " + e);   // the person is told; nothing in the code to fix
                 } else {
@@ -795,6 +803,11 @@ final class Sender {
         private void talk() throws Exception {
             Link link = Link.open(context, to);
             control = link;
+            // what the socket is on, not a guess: its own address on the VPN's tunnel (VpnPath.through)
+            InetAddress local = link.localAddress();
+            vpn = LanRoute.vpn(context);
+            throughVpn = VpnPath.through(vpn, local, LanRoute.ifaceOf(local));
+            if (throughVpn) Log.i(TAG, "sender: the connection to " + to.name + " goes through the VPN (" + vpn.iface + ")");
             if (ended) {
                 link.close();
                 return;
@@ -922,6 +935,30 @@ final class Sender {
             reader.start();
             letIn = true;
             pump(peer, port, mime, size);
+        }
+
+        /**
+         * A show that went through a VPN's tunnel is told so once it ends, with its measured round trip, against this
+         * TV's last show off the VPN; said once for one VPN (VpnPath.afterShow). A show off the VPN keeps its round
+         * trip for that comparison.
+         */
+        private void afterShow() {
+            if (!letIn) return;
+            java.util.List<Double> got;
+            synchronized (rtts) {
+                got = new java.util.ArrayList<>(rtts);
+            }
+            android.content.SharedPreferences p = context.getSharedPreferences("luch_rtt", Context.MODE_PRIVATE);
+            if (!throughVpn) {
+                double m = VpnPath.median(got);
+                if (m > 0) p.edit().putFloat(to.id, (float) m).apply();
+                return;
+            }
+            VpnPath.Note n = VpnPath.afterShow(vpn, true, got, p.getFloat(to.id, -1), VpnNotes.saidAfterShowFor);
+            if (n == null) return;
+            VpnNotes.saidAfterShowFor = n.key;
+            Log.i(TAG, "sender: the show went through the VPN, round trip " + n.rttMs + " ms (off it " + n.lanMs + ")");
+            VpnNotes.say(context, VpnNotes.afterShowText(context, n));
         }
 
         /** Two rungs of the ladder are the same encoder setting. */
@@ -1195,7 +1232,12 @@ final class Sender {
                             wantKey = true;
                             break;
                         case "pong":
-                            if (m.optInt("n") == pingN) rtt = (SystemClock.elapsedRealtimeNanos() - pingSentAt) / 1e6;
+                            if (m.optInt("n") == pingN) {
+                                rtt = (SystemClock.elapsedRealtimeNanos() - pingSentAt) / 1e6;
+                                synchronized (rtts) {
+                                    if (rtts.size() < 4000) rtts.add(rtt);
+                                }
+                            }
                             break;
                         case "stats": {
                             ShowMove mv = move;

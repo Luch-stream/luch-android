@@ -298,7 +298,10 @@
     <string name="move_no_sound">cannot play this sound</string>
     <string name="move_moving">Moving to %s…</string>
     <string name="sender_capture_refused">Android did not let Luch capture the screen this time: try again</string>
-    <string name="cast_vpn">A VPN is on and takes this phone\'s local traffic into its tunnel, so the TV can\'t be reached. In the VPN app, exclude Luch (WireGuard: Excluded applications) or let local network traffic through, then try again.</string>
+    <string name="cast_vpn">A VPN on this phone sends all traffic into its tunnel and doesn\'t let Luch around it, and the TV can\'t be reached through the tunnel. Turn the VPN off, or let the local network around it: in WireGuard tick “Exclude private IPs”, or exclude Luch and turn off “Block connections without VPN” in Android\'s VPN settings.</string>
+    <string name="vpn_after">This show went through the VPN: that may have added delay. Turn the VPN off next time for a better picture.</string>
+    <string name="vpn_after_rtt">This show went through the VPN: a round trip to the TV took about %1$d ms, which may have added delay. Turn the VPN off next time for a better picture.</string>
+    <string name="vpn_after_rtt_lan">This show went through the VPN: a round trip to the TV took about %1$d ms, against about %2$d ms without it. Turn the VPN off next time for a better picture.</string>
     <string name="cast_no_link">Nothing to show: no file and no link</string>
     <string name="cast_web_page">This link is a web page. The TV shows videos, music, photos and PDFs; a page can be shown with this screen.</string>
     <string name="cast_no_mode">“%s” cannot show this yet: update Luch on it</string>

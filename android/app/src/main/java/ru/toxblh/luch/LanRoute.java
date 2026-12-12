@@ -2,10 +2,12 @@ package ru.toxblh.luch;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.IpPrefix;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
 import android.os.Build;
 
 import java.io.IOException;
@@ -33,18 +35,24 @@ final class LanRoute {
 
     /**
      * Puts {@code s} on the Wi‑Fi or Ethernet network when a VPN is on and {@code to} is on that network's subnet.
-     * True when it had to and could not: the VPN takes the connection, and a failure of it is the VPN's.
+     * True when it had to and could not, and the VPN's routes take {@code to} (VpnPath.inTheWay): the VPN takes the
+     * connection, and a failure of it is the VPN's. A VPN whose routes leave the LAN out ("Exclude private IPs") takes
+     * nothing even when the bind is refused.
      */
-    @android.annotation.TargetApi(23)   // lanFor is null before Android 6
     static boolean bind(Context context, Socket s, InetAddress to) {
+        // Android 5 binds no socket to a network: past a VPN that takes the TV there is no way
+        if (Build.VERSION.SDK_INT < 23) return VpnPath.inTheWay(vpn(context), true, to);
         Network lan = lanFor(context, to);
         if (lan == null) return false;
         try {
             lan.bindSocket(s);
             return false;
         } catch (IOException | RuntimeException e) {
-            Log.i(LuchService.TAG, "a VPN is on and lets no app past it: the TV through it then (" + e + ")");
-            return true;
+            VpnPath.State v = vpn(context);
+            boolean takes = VpnPath.takes(v, to);
+            Log.i(LuchService.TAG, takes ? "a VPN is on and lets no app past it: the TV through it then (" + e + ")"
+                    : "a VPN is on and lets no app past it, its routes leave the TV out (" + e + ")");
+            return VpnPath.inTheWay(v, true, to);
         }
     }
 
@@ -57,6 +65,55 @@ final class LanRoute {
             lan.bindSocket(s);
         } catch (IOException | RuntimeException e) {
             Log.i(LuchService.TAG, "a VPN is on and lets no app past it: the media through it then (" + e + ")");
+        }
+    }
+
+    /**
+     * The VPN as Android tells it now: its interface, addresses and routes (LinkProperties), and whether it may be
+     * bypassed (Android 14's VpnTransportInfo, told only in its text). VpnPath.NONE without a VPN; Android 5 on.
+     */
+    @SuppressWarnings("deprecation")   // getAllNetworks: the one way on Android 5
+    static VpnPath.State vpn(Context context) {
+        ConnectivityManager cm = context == null ? null
+                : (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return VpnPath.NONE;
+        try {
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                LinkProperties lp = cm.getLinkProperties(n);
+                java.util.List<InetAddress> own = new java.util.ArrayList<>();
+                java.util.List<VpnPath.Route> routes = null;
+                if (lp != null) {
+                    for (LinkAddress a : lp.getLinkAddresses()) own.add(a.getAddress());
+                    routes = new java.util.ArrayList<>();
+                    for (RouteInfo r : lp.getRoutes()) {
+                        IpPrefix d = r.getDestination();
+                        if (d == null) continue;
+                        boolean out = Build.VERSION.SDK_INT >= 33 && r.getType() == RouteInfo.RTN_THROW;
+                        routes.add(new VpnPath.Route(d.getAddress(), d.getPrefixLength(), out));
+                    }
+                }
+                Boolean bypassable = null;
+                if (Build.VERSION.SDK_INT >= 29 && caps.getTransportInfo() != null) {
+                    bypassable = VpnPath.bypassable(caps.getTransportInfo().toString());
+                }
+                return new VpnPath.State(true, lp == null ? null : lp.getInterfaceName(), own, routes, bypassable);
+            }
+        } catch (RuntimeException e) {
+            Log.i(LuchService.TAG, "the VPN's state: " + e);
+        }
+        return VpnPath.NONE;
+    }
+
+    /** The interface the socket's own address {@code local} is on (tun0, wlan0), null when unknown. */
+    static String ifaceOf(InetAddress local) {
+        if (local == null) return null;
+        try {
+            java.net.NetworkInterface i = java.net.NetworkInterface.getByInetAddress(local);
+            return i == null ? null : i.getName();
+        } catch (java.net.SocketException | RuntimeException e) {
+            return null;
         }
     }
 

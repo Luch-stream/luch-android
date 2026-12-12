@@ -79,7 +79,10 @@ public class StatusActivity extends Activity {
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
     private static final int REQUEST_CAPTURE = 77;
-    private final Luch.Listener listener = () -> runOnUiThread(this::render);
+    private final Luch.Listener listener = () -> runOnUiThread(() -> {
+        render();
+        VpnNotes.showIn(this);   // a VPN in the show's way, said once (VpnNotes)
+    });
     /** The pairing card's button to focus after this redraw, or null. */
     private Button pairFocus;
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -252,6 +255,7 @@ public class StatusActivity extends Activity {
         Ui.theme(this, false);
         inFront = true;
         Luch.addListener(listener);
+        VpnNotes.showIn(this);
         TvLevels.onChange(id -> runOnUiThread(() -> showLevels(id)));
         // A phone whose receiver is off keeps no list of TVs: it looks for them while its home is in front.
         if (!tvMode && !Luch.enabled(this) && !browsing) {

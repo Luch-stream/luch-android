@@ -296,7 +296,10 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="move_no_sound">non può riprodurre questo suono</string>
     <string name="move_moving">Spostamento su %s…</string>
     <string name="sender_capture_refused">Android non ha permesso a Luch di catturare lo schermo: riprova</string>
-    <string name="cast_vpn">È attiva una VPN che manda il traffico locale del telefono nel suo tunnel, quindi la TV non si raggiunge. Nell\'app della VPN escludi Luch (WireGuard: Applicazioni escluse) o lascia passare la rete locale, poi riprova.</string>
+    <string name="cast_vpn">Una VPN su questo telefono manda tutto il traffico nel suo tunnel e non lascia passare Luch, e la TV non si raggiunge attraverso il tunnel. Spegni la VPN o lascia passare la rete locale: in WireGuard spunta “Exclude private IPs” (escludi IP privati), oppure escludi Luch e disattiva “Blocca connessioni senza VPN” nelle impostazioni VPN di Android.</string>
+    <string name="vpn_after">Questa trasmissione è passata per la VPN: può aver aggiunto ritardo. La prossima volta spegni la VPN per un\'immagine migliore.</string>
+    <string name="vpn_after_rtt">Questa trasmissione è passata per la VPN: andata e ritorno fino alla TV in circa %1$d ms, che può aver aggiunto ritardo. La prossima volta spegni la VPN per un\'immagine migliore.</string>
+    <string name="vpn_after_rtt_lan">Questa trasmissione è passata per la VPN: andata e ritorno fino alla TV in circa %1$d ms, contro circa %2$d ms senza. La prossima volta spegni la VPN per un\'immagine migliore.</string>
     <string name="cast_no_link">Niente da mostrare: nessun file e nessun link</string>
     <string name="cast_web_page">Questo link è una pagina web. La TV mostra video, musica, foto e PDF; per una pagina web usa la condivisione dello schermo.</string>
     <string name="cast_no_mode">“%s” non può ancora mostrarlo: aggiorna Luch sulla TV</string>
