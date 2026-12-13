@@ -19,7 +19,10 @@ def debugSign = project.hasProperty('luchDebugSign')
 // A build for the instrumented tests never falls back: a test on an emulator sends no real report.
 def givenDsn = project.hasProperty('luchReportDsn')
         ? String.valueOf(project.property('luchReportDsn')).replaceAll('["\\\\\\s]', '') : null
-def forDeviceTests = gradle.startParameter.taskNames.any { it.contains('AndroidTest') || it.startsWith('connected') }
+def forDeviceTests = gradle.startParameter.taskNames.any {
+    def task = it.substring(it.lastIndexOf(':') + 1)   // :app:connectedCheck as connectedCheck
+    task.contains('AndroidTest') || task.startsWith('connected')
+}
 def fallbackDsn = forDeviceTests ? '' : 'https://7aa3cb49763641b895d881468fe74084@glitch.toxblh.ru/1'
 def reportDsn = { boolean fallback -> '"' + (givenDsn != null ? givenDsn : fallback ? fallbackDsn : '') + '"' }
 
@@ -137,6 +140,8 @@ android {
             } else if (debugSign) {
                 signingConfig = signingConfigs.debug
             }
+            // A release signed with Luch's release key ships, whatever DSN it was given (a Play bundle built by hand).
+            buildConfigField 'String', 'REPORT_ENV', givenDsn != null || keystore ? '"production"' : '"dev"'
         }
         // -PluchDev also adds devRelease (assembleGithubDevRelease -PluchDev): the release as it ships (R8, not
         // debuggable, BuildConfig.DEBUG false) but installed as ru.toxblh.luch.dev and signed with the debug key, so it
@@ -149,6 +154,7 @@ android {
                 versionNameSuffix = '-dev'
                 signingConfig = signingConfigs.debug
                 matchingFallbacks = ['release']
+                buildConfigField 'String', 'REPORT_ENV', givenDsn != null ? '"production"' : '"dev"'
             }
         }
     }

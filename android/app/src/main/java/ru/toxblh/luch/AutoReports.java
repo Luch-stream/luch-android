@@ -45,7 +45,7 @@ final class AutoReports {
 
     /** Whether this build can send at all: it has a DSN. */
     static boolean available() {
-        return ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN) != null;
+        return ReportUpload.dsn() != null;
     }
 
     /** On unless the person turned it off, and only where there is somewhere to send to. */
@@ -70,7 +70,7 @@ final class AutoReports {
     }
 
     private static void run(Context app) {
-        ReportUpload.Dsn dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
+        ReportUpload.Dsn dsn = ReportUpload.dsn();
         if (dsn == null || !enabled(app)) return;
         boolean failed = false;
         for (JSONObject r : Reports.all(app)) {
@@ -270,7 +270,7 @@ final class AutoReports {
         String pref = "metric_at|" + name + "|" + key;
         try {
             WORKER.execute(() -> {
-                ReportUpload.Dsn dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
+                ReportUpload.Dsn dsn = ReportUpload.dsn();
                 long now = System.currentTimeMillis();
                 if (dsn == null || !metricDue(prefs(app).getLong(pref, 0), now)) return;
                 if (!takeFromDailyBudget(app, now)) return;

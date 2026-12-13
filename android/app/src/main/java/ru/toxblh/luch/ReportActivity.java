@@ -69,6 +69,9 @@ public final class ReportActivity extends Activity {
     private TextView voiceNote;
     private CheckBox hide;
     private boolean busy;
+    /** The thanks shown once the report went (ProblemReport.thanks), kept over this form being made again. */
+    private String thanksText;
+    private AlertDialog thanksDialog;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
@@ -249,7 +252,7 @@ public final class ReportActivity extends Activity {
             if (state.getBoolean("speechBroken")) speech.note(VoiceReport.Heard.FAILED);
         }
         clearVoice(this, kept);   // all but a recording this form had before it was made again
-        dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
+        dsn = ReportUpload.dsn();
         PackageManager pm = getPackageManager();
         speechActivity = !pm.queryIntentActivities(speechIntent(), 0).isEmpty();
         speechService = SpeechRecognizer.isRecognitionAvailable(this);
@@ -275,6 +278,14 @@ public final class ReportActivity extends Activity {
         if (way != VoiceReport.Way.TYPE_ONLY) voice.requestFocus();
         else send.requestFocus();   // the field would bring up the keyboard at once on a phone
         watchSend();
+        String thanks = state == null ? null : state.getString("thanks");
+        if (thanks != null) showThanks(thanks);   // the report went before the form was made again
+    }
+
+    private void showThanks(String text) {
+        thanksText = text;
+        busy(true);
+        thanksDialog = ProblemReport.thanks(this, text);
     }
 
     private View layout() {
@@ -818,6 +829,7 @@ public final class ReportActivity extends Activity {
         out.putBoolean("hide", hide.isChecked());
         out.putString("input", form.input);
         out.putBoolean("speechBroken", speech.broken());
+        if (thanksText != null) out.putString("thanks", thanksText);
         if (kept != null) {
             out.putString("kept", kept.getAbsolutePath());
             out.putInt("keptSeconds", keptSeconds);
@@ -853,7 +865,9 @@ public final class ReportActivity extends Activity {
                     closePage();   // nor of what the phone sent; its page is gone with it
                 }
                 busy(false);
-                ProblemReport.show(ReportActivity.this, o);
+                String thanks = ProblemReport.thanks(ReportActivity.this, o);
+                if (thanks != null) showThanks(thanks);
+                else ProblemReport.show(ReportActivity.this, o);
             });
         }
     };
@@ -903,6 +917,7 @@ public final class ReportActivity extends Activity {
         super.onDestroy();
         ReportSends.unwatch(form.id, watcher);
         hideProgress();
+        if (thanksDialog != null && thanksDialog.isShowing()) thanksDialog.dismiss();
         handler.removeCallbacksAndMessages(null);
         endService();
         if (recorder != null) {

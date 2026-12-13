@@ -31,6 +31,33 @@ import java.util.UUID;
 final class ReportUpload {
     /** Each log in the event: its last 64 KB, whole lines. */
     static final int LOG_TAIL = 64 * 1024;
+    /**
+     * Where this build sends reports: BuildConfig.REPORT_DSN, or nowhere (null) when it has none or runs under the
+     * instrumented tests, which load AndroidX Test into the app's process (a test run on an emulator, by Gradle or by
+     * adb's am instrument, sends no real report). Every send asks here.
+     */
+    static Dsn dsn() {
+        return dsn(BuildConfig.REPORT_DSN, Instrumented.ON);
+    }
+
+    static Dsn dsn(String configured, boolean instrumented) {
+        return instrumented ? null : Dsn.parse(configured);
+    }
+
+    /** Whether AndroidX Test is loaded, as under the instrumented tests; looked up once. */
+    private static final class Instrumented {
+        static final boolean ON = loads("androidx.test.platform.app.InstrumentationRegistry");
+    }
+
+    static boolean loads(String name) {
+        try {
+            Class.forName(name);
+            return true;
+        } catch (ClassNotFoundException | LinkageError e) {
+            return false;
+        }
+    }
+
     /** Every event's environment: "production" in a build given its DSN (CI), "dev" in one that fell back. */
     static final String ENVIRONMENT = BuildConfig.REPORT_ENV;
     /** The event as a whole stays under what a Sentry-like server takes in one go. */

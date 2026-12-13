@@ -130,8 +130,10 @@ final class ProblemReport {
                 form.eventId = ReportUpload.newEventId();   // it may have arrived: what is sent next is new
                 ReportSends.end(form.id, ReportSends.Outcome.cancelled());
             } else if (f.why != ReportUpload.Why.REFUSED && keep(app, form.id, form.eventId, made.report, f)) {
-                // not delivered yet, not refused: kept to go by itself (ReportQueue), said honestly
-                ReportSends.end(form.id, ReportSends.Outcome.queued(f, made.zip, form.what, !form.files.isEmpty()));
+                // not delivered yet, not refused: kept to go by itself (ReportQueue), said honestly; the queue has
+                // its own copy, and nothing offers the file any more
+                made.zip.delete();
+                ReportSends.end(form.id, ReportSends.Outcome.queued(f, null, form.what, !form.files.isEmpty()));
                 ReportDelivery.kick(app);
             } else {
                 form.eventId = ReportUpload.newEventId();
@@ -166,10 +168,9 @@ final class ProblemReport {
     /** How a send ended, on {@code activity} (on the UI thread): the number, or why not and the file's other ways. */
     static void show(Activity activity, ReportSends.Outcome o) {
         if (gone(activity)) return;
-        if (o.sent != null) {
-            sent(activity, o.sent);
-        } else if (o.queued) {
-            queued(activity, o);
+        String thanks = thanks(activity, o);
+        if (thanks != null) {
+            thanks(activity, thanks);
         } else if (o.error != null) {
             tell(activity, o.error);
         } else if (o.failure != null) {
@@ -223,33 +224,34 @@ final class ProblemReport {
     }
 
     /**
-     * The report is in: "Thanks for the feedback!" and its number (LUCH-…, the "report" tag in GlitchTip), Close; the
-     * form is done.
+     * Under "Thanks for the feedback!", or null when the report did not go: in, its number (LUCH-…, the "report" tag
+     * in GlitchTip) and any files that did not go; kept by the queue, that it goes by itself, no number yet (it is
+     * not in; the queue's notification says when it is).
      */
-    static void sent(Activity activity, ReportUpload.Sent sent) {
-        String message = activity.getString(R.string.report_thanks_number, sent.number);
-        if (!sent.notSent.isEmpty()) {
-            message += "\n\n" + activity.getString(R.string.report_files_not_sent, String.join("\n", sent.notSent));
+    static String thanks(Context context, ReportSends.Outcome o) {
+        if (o.sent != null) {
+            String message = context.getString(R.string.report_thanks_number, o.sent.number);
+            if (!o.sent.notSent.isEmpty()) {
+                message += "\n\n" + context.getString(R.string.report_files_not_sent,
+                        String.join("\n", o.sent.notSent));
+            }
+            return message;
         }
-        thanks(activity, message);
+        if (o.queued) {
+            if (o.failure != null) Log.i(LuchService.TAG, "report kept: " + o.failure.why);
+            return context.getString(R.string.report_thanks_later);
+        }
+        return null;
     }
 
-    /**
-     * Not delivered yet and kept to go by itself (ReportQueue): the thanks, that it goes by itself, no number yet
-     * (it is not in); the queue's notification says when it is. The form is done: the queue has the report.
-     */
-    private static void queued(Activity activity, ReportSends.Outcome o) {
-        if (o.failure != null) Log.i(LuchService.TAG, "report kept: " + o.failure.why);
-        thanks(activity, activity.getString(R.string.report_thanks_later));
-    }
-
-    private static void thanks(Activity activity, String message) {
-        new AlertDialog.Builder(activity, Compat.alertTheme())
+    /** The thanks with Close; the form is done once it goes (not when the form is only being made again). */
+    static AlertDialog thanks(Activity activity, String message) {
+        return new AlertDialog.Builder(activity, Compat.alertTheme())
                 .setTitle(R.string.report_thanks)
                 .setMessage(message)
                 .setPositiveButton(R.string.report_close, null)
                 .setOnDismissListener(d -> {
-                    if (activity instanceof ReportActivity) activity.finish();
+                    if (activity instanceof ReportActivity && !activity.isChangingConfigurations()) activity.finish();
                 })
                 .show();
     }

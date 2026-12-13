@@ -2,7 +2,9 @@
 package ru.toxblh.luch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
@@ -38,6 +40,18 @@ public class ReportSendTest {
         assertTrue(d.envelope, d.envelope.startsWith("https://" + dsn.getString("host") + "/"));
         String gradle = new String(Files.readAllBytes(new File("build.gradle").toPath()), StandardCharsets.UTF_8);
         assertTrue("app/build.gradle falls back to the spec's DSN", gradle.contains("'" + fallback + "'"));
+    }
+
+    /** Under the instrumented tests (AndroidX Test loaded into the app) a build sends nowhere, whatever its DSN. */
+    @Test
+    public void theInstrumentedTestsSendNothing() throws Exception {
+        String fallback = spec().getJSONObject("dsn").getString("fallback");
+        assertNotNull(ReportUpload.dsn(fallback, false));
+        assertNull(ReportUpload.dsn(fallback, true));
+        assertNull(ReportUpload.dsn("", false));
+        assertTrue(ReportUpload.loads("org.json.JSONObject"));
+        assertFalse("no AndroidX Test in the JVM tests",
+                ReportUpload.loads("androidx.test.platform.app.InstrumentationRegistry"));
     }
 
     @Test

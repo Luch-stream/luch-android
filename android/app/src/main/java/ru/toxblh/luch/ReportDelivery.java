@@ -43,7 +43,7 @@ final class ReportDelivery {
     /** The queue, or null in a build without a report DSN (nothing to send to). */
     static synchronized ReportQueue queue(Context context) {
         if (queue != null) return queue;
-        ReportUpload.Dsn dsn = ReportUpload.Dsn.parse(BuildConfig.REPORT_DSN);
+        ReportUpload.Dsn dsn = ReportUpload.dsn();
         if (dsn == null) return null;
         app = context.getApplicationContext();
         String base = ReportFiles.base(dsn);
