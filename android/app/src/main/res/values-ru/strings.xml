@@ -201,7 +201,7 @@
     <!-- «Сообщить о проблеме» (ProblemReport): один файл, который человек отправит сам; приложение ничего не шлёт. -->
     <string name="report_problem">Сообщить о проблеме</string>
     <string name="report_question">Что пошло не так?</string>
-    <string name="report_blank">Пока ничего не написано: скажите или напишите пару слов о том, что пошло не так. Нажмите «Отправить разработчикам» ещё раз, чтобы отправить только журнал.</string>
+    <string name="report_blank">Пока ничего не написано: скажите или напишите пару слов о том, что пошло не так. Нажмите «Отправить» ещё раз, чтобы отправить только журнал.</string>
     <string name="report_hint">Скажите или напишите: хватит пары слов</string>
     <string name="report_attached">Само приложится: журнал Луча, это устройство, версии Android и Луча, последние сеансы и отчёты о сбоях.</string>
     <string name="report_say">Сказать</string>
@@ -225,7 +225,7 @@
     <string name="report_mic_denied">Без микрофона ничего не записывается.</string>
     <string name="report_record_failed">Запись не получилась.</string>
     <string name="report_too_long">Запись вышла слишком большой для отправки и удалена: попробуйте короче.</string>
-    <string name="report_voice_not_in_file">Записи в файле нет: она уходит только разработчикам Луча, кнопкой «Отправить разработчикам».</string>
+    <string name="report_voice_not_in_file">Записи в файле нет: она уходит только разработчикам Луча, кнопкой «Отправить».</string>
     <string name="report_not_caught">Не расслышал. Нажмите ещё раз и говорите после сигнала.</string>
     <string name="report_record">Записать голос</string>
     <string name="report_record_again">Записать заново</string>
@@ -237,16 +237,18 @@
     <string name="report_subject">Луч: сообщение о проблеме</string>
     <string name="report_saved">Сохранено: %s</string>
     <string name="report_failed">Не удалось собрать отчёт: %s</string>
-    <string name="report_send">Отправить разработчикам</string>
+    <string name="report_send">Отправить</string>
+    <string name="report_thanks">Спасибо за отзыв!</string>
+    <string name="report_thanks_number">Номер отчёта: %s</string>
+    <string name="report_thanks_later">Он отправится сам, как только сервер станет доступен.</string>
+    <string name="report_close">Закрыть</string>
+    <string name="report_cannot_send">Эта сборка не умеет отправлять отчёты. Сохраните файл и пришлите его нам сами.</string>
     <string name="report_share">Поделиться…</string>
     <string name="report_save">Сохранить</string>
     <string name="report_sending">Отправка…</string>
-    <string name="report_sent">Отправлено. Номер отчёта %s — назовите его, если напишете нам в чат.</string>
     <string name="report_files_not_sent">Эти файлы не ушли с ним: %s</string>
     <string name="report_phone_scan">Добавить с телефона: отсканируйте код. Текст, голос, фото и видео, добавленные там, уйдут с этим отчётом.</string>
     <string name="report_phone_added">С телефона: %s</string>
-    <string name="report_copy">Копировать</string>
-    <string name="report_copied">Скопировано: %s</string>
     <string name="report_not_sent">Не отправлено: %s.\n\nФайл остался: им можно поделиться или сохранить его.</string>
     <string name="report_why_big">файл слишком большой для сервера</string>
     <string name="report_why_many">слишком много отчётов за последнее время, попробуйте позже</string>
@@ -476,17 +478,8 @@
     <string name="refresh_allow">Разрешить</string>
     <string name="refresh_wfd_wifi_off">Wi-Fi выключен: Miracast-телевизоры не искались.</string>
     <string name="refresh_wfd_location_off">Геолокация выключена: без неё Android не ищет Miracast-телевизоры.</string>
-    <string name="report_number_state">Отчёт %1$s: %2$s</string>
-    <string name="report_state_new">ещё не отправлен</string>
-    <string name="report_state_sending">отправляется…</string>
-    <string name="report_state_waiting">ещё не доставлен, Луч отправит сам</string>
-    <string name="report_state_delivered">доставлен</string>
-    <string name="report_state_off">эта сборка не отправляет отчёты; поделитесь файлом</string>
-    <string name="report_why_waiting">он уже ждёт отправки</string>
-    <string name="report_queued">Ещё не доставлен: %1$s.\n\nОтчёт %2$s сохранён на этом устройстве и уйдёт сам, как только сервер будет доступен; когда он будет доставлен, придёт уведомление. Файлом можно и поделиться или сохранить его.</string>
     <string name="report_channel">Отчёты о проблемах</string>
     <string name="report_delivered_later">Отчёт %s доставлен</string>
-    <string name="report_state_given_up">доставить не удалось</string>
     <string name="report_given_up">Отчёт %s доставить не удалось</string>
     <string name="report_delivered_partly">Отчёт %1$s доставлен; файлов не ушло: %2$d</string>
 </resources>

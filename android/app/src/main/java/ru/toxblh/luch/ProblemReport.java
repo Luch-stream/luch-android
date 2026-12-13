@@ -192,7 +192,7 @@ final class ProblemReport {
         if (r != null) activity.runOnUiThread(r);
     }
 
-    /** What {@link #build} made: the file, what is in it, and the same texts for "Send to the developers". */
+    /** What {@link #build} made: the file, what is in it, and the same texts for Send. */
     private static final class Made {
         final File zip;
         final ReportUpload.Report report = new ReportUpload.Report();
@@ -222,52 +222,36 @@ final class ProblemReport {
         idle(activity, form);
     }
 
-    /** "Sent. Report number LUCH-…", with Copy: the number is how the person and we find the report again. */
+    /**
+     * The report is in: "Thanks for the feedback!" and its number (LUCH-…, the "report" tag in GlitchTip), Close; the
+     * form is done.
+     */
     static void sent(Activity activity, ReportUpload.Sent sent) {
-        String message = activity.getString(R.string.report_sent, sent.number);
+        String message = activity.getString(R.string.report_thanks_number, sent.number);
         if (!sent.notSent.isEmpty()) {
             message += "\n\n" + activity.getString(R.string.report_files_not_sent, String.join("\n", sent.notSent));
         }
-        new AlertDialog.Builder(activity, Compat.alertTheme())
-                .setTitle(R.string.report_problem)
-                .setMessage(message)
-                .setPositiveButton(R.string.report_copy, (d, w) -> {
-                    android.content.ClipboardManager cm = (android.content.ClipboardManager)
-                            activity.getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Luch", sent.number));
-                    android.widget.Toast.makeText(activity, activity.getString(R.string.report_copied, sent.number),
-                            android.widget.Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton(android.R.string.ok, null)
-                .setOnDismissListener(d -> {
-                    if (activity instanceof ReportActivity) activity.finish();   // the report is in: the form is done
-                })
-                .show();
+        thanks(activity, message);
     }
 
     /**
-     * Not delivered yet and kept to go by itself: why not now, its number, and that it is not in yet; the file's other
-     * ways out still offered. The form is done: the queue has the report.
+     * Not delivered yet and kept to go by itself (ReportQueue): the thanks, that it goes by itself, no number yet
+     * (it is not in); the queue's notification says when it is. The form is done: the queue has the report.
      */
     private static void queued(Activity activity, ReportSends.Outcome o) {
-        String number = ReportUpload.number(((ReportActivity) activity).reportId());
-        String why = o.failure == null ? activity.getString(R.string.report_why_waiting) : why(activity, o.failure);
-        AlertDialog.Builder b = new AlertDialog.Builder(activity, Compat.alertTheme())
-                .setTitle(R.string.report_problem)
-                .setMessage(activity.getString(R.string.report_queued, why, number))
-                .setPositiveButton(android.R.string.ok, null)
-                .setOnDismissListener(d -> activity.finish());
-        if (o.zip != null) {
-            b.setNeutralButton(R.string.report_save, (d, w) ->
-                    new Thread(() -> saveAndTell(activity, o.zip), "luch-report").start());
-            Intent chooser = chooser(activity.getApplicationContext(), o.zip, o.what);
-            if (chooser != null) {
-                b.setNegativeButton(R.string.report_share, (d, w) -> {
-                    if (!gone(activity)) activity.startActivity(chooser);
-                });
-            }
-        }
-        b.show();
+        if (o.failure != null) Log.i(LuchService.TAG, "report kept: " + o.failure.why);
+        thanks(activity, activity.getString(R.string.report_thanks_later));
+    }
+
+    private static void thanks(Activity activity, String message) {
+        new AlertDialog.Builder(activity, Compat.alertTheme())
+                .setTitle(R.string.report_thanks)
+                .setMessage(message)
+                .setPositiveButton(R.string.report_close, null)
+                .setOnDismissListener(d -> {
+                    if (activity instanceof ReportActivity) activity.finish();
+                })
+                .show();
     }
 
     /** Why it did not go, and the file's other ways out: the share sheet (when there is one) and Download/. */

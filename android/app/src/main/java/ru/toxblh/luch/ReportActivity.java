@@ -65,30 +65,8 @@ public final class ReportActivity extends Activity {
     private VoiceReport.Way way;
 
     private EditText what;
-    private Button voice, send, share, dropVoice;
+    private Button voice, send, dropVoice;
     private TextView voiceNote;
-    /** "Report LUCH-…: not sent yet", "…: sending", "…: waiting…", "…: delivered". */
-    private TextView stateLine;
-
-    /** This report's id: its number, the event's id. */
-    String reportId() {
-        return form.id;
-    }
-
-    /** The number and its state; {@code now} null: as the queue knows it, else not sent yet. */
-    private void showState(Integer now) {
-        if (stateLine == null) return;
-        int s = now != null ? now : R.string.report_state_new;
-        if (now == null && dsn != null) {
-            ReportQueue q = ReportDelivery.queue(this);
-            ReportQueue.State k = q == null ? null : q.state(form.id);
-            if (k == ReportQueue.State.WAITING) s = R.string.report_state_waiting;
-            else if (k == ReportQueue.State.DELIVERED) s = R.string.report_state_delivered;
-            else if (k != null) s = R.string.report_state_given_up;
-        }
-        if (dsn == null) s = R.string.report_state_off;
-        stateLine.setText(getString(R.string.report_number_state, ReportUpload.number(form.id), getString(s)));
-    }
     private CheckBox hide;
     private boolean busy;
 
@@ -349,10 +327,11 @@ public final class ReportActivity extends Activity {
 
         TextView attached = Ui.text(this, getString(R.string.report_attached), tv ? 16 : 14, Ui.MUTED, false);
         col.addView(attached, Ui.below(this, 8));
-        // its number at once, with what is true of it: not sent, waiting to go by itself, delivered (ReportQueue)
-        stateLine = Ui.text(this, "", tv ? 16 : 14, Ui.MUTED, false);
-        col.addView(stateLine, Ui.below(this, 4));
-        showState(null);
+        // No number before it is sent: the thanks say it once the report is in. A build that sends nowhere says so.
+        if (dsn == null) {
+            col.addView(Ui.text(this, getString(R.string.report_cannot_send), tv ? 18 : 16, Ui.TEXT, false),
+                    Ui.below(this, 8));
+        }
 
         phoneBox = new LinearLayout(this);
         phoneBox.setOrientation(LinearLayout.HORIZONTAL);
@@ -361,19 +340,12 @@ public final class ReportActivity extends Activity {
         col.addView(phoneBox, Ui.below(this, 16));
 
         // The remote moves down the column as laid out: Say it, Delete the recording (when there is one), the
-        // field, the box, then Send with Share beside it.
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        // field, the box, then Send, the one button: pressing Report and then Send is the consent. Only a build
+        // that sends nowhere makes the file instead.
         send = Ui.button(this, getString(dsn != null ? R.string.report_send : R.string.report_make), true,
                 v -> onSend());
         send.setMinHeight(Ui.dp(this, tv ? 64 : 56));
-        row.addView(send, buttonParams(false));
-        if (dsn != null) {
-            share = Ui.button(this, getString(R.string.report_share), false, v -> onShare());
-            share.setMinHeight(Ui.dp(this, tv ? 64 : 56));
-            row.addView(share, buttonParams(true));
-        }
-        col.addView(row, Ui.below(this, 20));
+        col.addView(send, buttonParams());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -387,14 +359,11 @@ public final class ReportActivity extends Activity {
         return page;
     }
 
-    private LinearLayout.LayoutParams buttonParams(boolean second) {
+    private LinearLayout.LayoutParams buttonParams() {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 tv ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (second) {
-            if (tv) p.leftMargin = Ui.dp(this, 20);
-            else p.topMargin = Ui.dp(this, 12);
-        }
+        p.topMargin = Ui.dp(this, 20);
         return p;
     }
 
@@ -456,7 +425,6 @@ public final class ReportActivity extends Activity {
     private void busy(boolean on) {
         busy = on;
         send.setEnabled(!on);
-        if (share != null) share.setEnabled(!on);
     }
 
     private void onVoice() {
@@ -884,8 +852,6 @@ public final class ReportActivity extends Activity {
                     form.files.clear();
                     closePage();   // nor of what the phone sent; its page is gone with it
                 }
-                showState(o.sent != null ? R.string.report_state_delivered
-                        : o.queued ? R.string.report_state_waiting : R.string.report_state_new);
                 busy(false);
                 ProblemReport.show(ReportActivity.this, o);
             });
@@ -901,7 +867,6 @@ public final class ReportActivity extends Activity {
      */
     private void watchSend() {
         if (!ReportSends.flying(form.id)) return;
-        showState(R.string.report_state_sending);
         busy(true);
         showProgress();
         if (!ReportSends.watch(form.id, watcher)) {   // it ended in between, heard by no one

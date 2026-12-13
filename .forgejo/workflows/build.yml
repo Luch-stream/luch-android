@@ -84,6 +84,9 @@ jobs:
           LUCH_KEY_ALIAS: ${{ secrets.LUCH_KEY_ALIAS }}
           LUCH_KEY_PASSWORD: ${{ secrets.LUCH_KEY_PASSWORD }}
           TAG_INPUT: ${{ inputs.tag }}
+          # GlitchTip's DSN for "Report a problem" and the crash reports, in the github build only (as on GitHub): the
+          # F-Droid build sends nothing, as F-Droid's own does. A fork has no such secret: its build sends nowhere.
+          REPORT_DSN: ${{ secrets.REPORT_DSN }}
         run: |
           TAG="${TAG_INPUT:-}"
           case "$GITHUB_REF" in refs/tags/v*) TAG="${GITHUB_REF#refs/tags/}" ;; esac
@@ -96,7 +99,8 @@ jobs:
             args="$args -PluchVersionName=${TAG#v}"
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon $args assembleGithubRelease assembleFdroidRelease
+          ./gradlew --no-daemon $args assembleFdroidRelease
+          ./gradlew --no-daemon $args -PluchReportDsn="$REPORT_DSN" assembleGithubRelease
           # Every native library loads on a device with 16 KB pages (Android 15+, required by Play).
           ../tools/check_16kb.sh --require-libs app/build/outputs/apk/*/release/*.apk
           mkdir -p ../dist

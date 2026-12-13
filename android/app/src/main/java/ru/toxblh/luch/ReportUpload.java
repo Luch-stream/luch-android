@@ -21,8 +21,8 @@ import java.util.TimeZone;
 import java.util.UUID;
 
 /**
- * "Send to the developers": a made report goes to the project's GlitchTip (Sentry's protocol) as an event, with no
- * account on the person's side. The DSN is baked in at build time (BuildConfig.REPORT_DSN, empty: no button). One
+ * "Report a problem" → Send: a made report goes to the project's GlitchTip (Sentry's protocol) as an event, with no
+ * account on the person's side. The DSN is baked in at build time (BuildConfig.REPORT_DSN, empty: sends nothing). One
  * envelope with one event: what happened, about.txt, the kept crash reports, the log tails and the report's files (a
  * voice recording; later a phone's screenshots) as base64 in "extra". Not as Sentry "attachment" items: GlitchTip
  * (6.2.6 and 7.0, apps/event_ingest/schema.py IgnoredItemType) reads them, answers 200 and throws them away.
@@ -31,6 +31,8 @@ import java.util.UUID;
 final class ReportUpload {
     /** Each log in the event: its last 64 KB, whole lines. */
     static final int LOG_TAIL = 64 * 1024;
+    /** Every event's environment: "production" in a build given its DSN (CI), "dev" in one that fell back. */
+    static final String ENVIRONMENT = BuildConfig.REPORT_ENV;
     /** The event as a whole stays under what a Sentry-like server takes in one go. */
     static final int EVENT_MAX = 800 * 1024;
     /**
@@ -359,6 +361,7 @@ final class ReportUpload {
                 .put("logger", "luch.report")
                 .put("platform", "java")
                 .put("release", "luch-android@" + r.version)
+                .put("environment", ENVIRONMENT)
                 .put("message", new JSONObject().put("formatted", "Problem report: " + title(r)))
                 .put("tags", tags)
                 .put("contexts", new JSONObject()

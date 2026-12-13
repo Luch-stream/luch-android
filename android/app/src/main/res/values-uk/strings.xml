@@ -202,7 +202,7 @@
          to the developers in a build with a report DSN. -->
     <string name="report_problem">Повідомити про проблему</string>
     <string name="report_question">Що пішло не так?</string>
-    <string name="report_blank">Поки нічого не написано: скажіть або напишіть кілька слів про те, що пішло не так. Натисніть «Надіслати розробникам» ще раз, щоб надіслати лише журнал.</string>
+    <string name="report_blank">Поки нічого не написано: скажіть або напишіть кілька слів про те, що пішло не так. Натисніть «Надіслати» ще раз, щоб надіслати лише журнал.</string>
     <string name="report_hint">Скажіть або напишіть: вистачить кількох слів</string>
     <string name="report_attached">Само додасться: журнал Luch, цей пристрій, версії Android і Luch, останні сеанси та звіти про збої.</string>
     <string name="report_say">Сказати</string>
@@ -226,7 +226,7 @@
     <string name="report_mic_denied">Без мікрофона нічого не записується.</string>
     <string name="report_record_failed">Запис не вдався.</string>
     <string name="report_too_long">Запис вийшов завеликим для надсилання і видалений: спробуйте коротше.</string>
-    <string name="report_voice_not_in_file">Запису у файлі немає: він іде лише розробникам Luch, кнопкою «Надіслати розробникам».</string>
+    <string name="report_voice_not_in_file">Запису у файлі немає: він іде лише розробникам Luch, кнопкою «Надіслати».</string>
     <string name="report_not_caught">Не розчув. Натисніть ще раз і говоріть після сигналу.</string>
     <string name="report_record">Записати голос</string>
     <string name="report_record_again">Записати знову</string>
@@ -238,16 +238,18 @@
     <string name="report_subject">Luch: повідомлення про проблему</string>
     <string name="report_saved">Збережено як %s</string>
     <string name="report_failed">Не вдалося створити звіт: %s</string>
-    <string name="report_send">Надіслати розробникам</string>
+    <string name="report_send">Надіслати</string>
+    <string name="report_thanks">Дякуємо за відгук!</string>
+    <string name="report_thanks_number">Номер звіту: %s</string>
+    <string name="report_thanks_later">Він надішлеться сам, щойно сервер стане доступним.</string>
+    <string name="report_close">Закрити</string>
+    <string name="report_cannot_send">Ця збірка не вміє надсилати звіти. Збережіть файл і надішліть його нам самі.</string>
     <string name="report_share">Поділитися…</string>
     <string name="report_save">Зберегти</string>
     <string name="report_sending">Надсилаю…</string>
-    <string name="report_sent">Надіслано. Номер звіту: %s. Назвіть його, якщо напишете в чат.</string>
     <string name="report_files_not_sent">Ці файли не пішли з ним: %s</string>
     <string name="report_phone_scan">Додати з телефона: відскануйте код. Текст, голос, фото й відео, додані там, підуть із цим звітом.</string>
     <string name="report_phone_added">З телефона: %s</string>
-    <string name="report_copy">Скопіювати</string>
-    <string name="report_copied">Скопійовано: %s</string>
     <string name="report_not_sent">Не надіслано: %s.\n\nФайл нікуди не зник: поділіться ним або збережіть його.</string>
     <string name="report_why_big">файл завеликий для сервера</string>
     <string name="report_why_many">останнім часом забагато звітів, спробуйте пізніше</string>
@@ -477,17 +479,8 @@
     <string name="refresh_allow">Дозволити</string>
     <string name="refresh_wfd_wifi_off">Wi-Fi вимкнено: Miracast-телевізори не шукалися.</string>
     <string name="refresh_wfd_location_off">Геолокацію вимкнено: без неї Android не шукає Miracast-телевізори.</string>
-    <string name="report_number_state">Звіт %1$s: %2$s</string>
-    <string name="report_state_new">ще не надіслано</string>
-    <string name="report_state_sending">надсилається…</string>
-    <string name="report_state_waiting">ще не доставлено, Luch надішле сам</string>
-    <string name="report_state_delivered">доставлено</string>
-    <string name="report_state_off">ця збірка не надсилає звітів; поділіться файлом</string>
-    <string name="report_why_waiting">він уже чекає надсилання</string>
-    <string name="report_queued">Ще не доставлено: %1$s.\n\nЗвіт %2$s збережено на цьому пристрої, і він піде сам, щойно сервер буде доступний; коли його буде доставлено, прийде сповіщення. Файлом також можна поділитися або зберегти його.</string>
     <string name="report_channel">Звіти про проблеми</string>
     <string name="report_delivered_later">Звіт %s доставлено</string>
-    <string name="report_state_given_up">доставити не вдалося</string>
     <string name="report_given_up">Звіт %s доставити не вдалося</string>
     <string name="report_delivered_partly">Звіт %1$s доставлено; файлів не пішло: %2$d</string>
 </resources>

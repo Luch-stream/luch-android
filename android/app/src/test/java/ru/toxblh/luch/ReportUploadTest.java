@@ -29,7 +29,7 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * "Send to the developers": the one envelope a GlitchTip gets, byte for byte, against a local HTTP server. GlitchTip
+ * Send: the one envelope a GlitchTip gets, byte for byte, against a local HTTP server. GlitchTip
  * (6.2 and 7.0 alike) reads an "attachment" item and throws it away, so all of the report, the voice too, is in the
  * event.
  */

@@ -110,7 +110,7 @@ sides together.
     out; it is deleted once sent, when the form closes and at the app's start, except inside a report kept to go
     by itself (`ReportQueue`, at most two weeks, deleted once delivered or given up). `VoiceReport.judge` tells a silent one
     apart: an Android TV feeds the remote's microphone only to its assistant. The report's id is made when the form
-    opens. `ReportUpload`: "Send to the developers", the report as one GlitchTip (Sentry) event with its files (any
+    opens. `ReportUpload`: Send, the report as one GlitchTip (Sentry) event with its files (any
     type, `ReportUpload.Attachment`) as base64 in `extra`, the report's id as its event id and its "report" tag (its
     number, `LUCH-` and 8 hex digits, finds it either way): GlitchTip drops Sentry `attachment` items and a repeated
     event id, both with a 200, so a try whose answer was lost and a try again are one event. The form shows the number with what is true of it (not
@@ -123,8 +123,10 @@ sides together.
     without some files, or given up), a 429's or 503's Retry-After kept, a 413 made smaller step by step (logs' ends,
     then the files inside it to luch-files, then no logs; a step with nothing to take goes on), a 4xx other than 408,
     425 refused, given up after two weeks; once the event is in, files that did not go are tried again on their own
-    while luch-files takes them (2 h). At most 10 wait, each with 200 MB left on the disk. `tools/report_files.py LUCH-…` takes the files out again. Only in a build with `-PluchReportDsn=https://<key>@<host>/<project>`
-    (`BuildConfig.REPORT_DSN`; empty, as in F-Droid's build: no button, no recording). The plain-Java ones have JVM
+    while luch-files takes them (2 h). At most 10 wait, each with 200 MB left on the disk. `tools/report_files.py LUCH-…` takes the files out again. The DSN (`BuildConfig.REPORT_DSN`): CI's
+    `-PluchReportDsn=` (REPORT_DSN, GitHub and ALS), events as environment `production`; none given, github and play
+    fall back to Luch's own as `dev` (app/build.gradle, luch-parity `spec/report_send.json`), never in a build for the
+    instrumented tests; F-Droid's, or `-PluchReportDsn=` empty: nowhere, the form says so and makes the file. The plain-Java ones have JVM
     tests. Never log keys, tokens or passphrases: the log is handed to senders.
   - The phone as a sender: `Link` (its control connection: TLS with its own key `luch-sender`, paired once with the
     code the TV shows (`PairCode` takes it) and pinned in `luch_pins`; the plain port only for a TV that has no TLS

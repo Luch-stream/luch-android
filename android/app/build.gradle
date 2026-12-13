@@ -11,6 +11,18 @@ plugins {
 def keystore = System.getenv('LUCH_KEYSTORE')
 def debugSign = project.hasProperty('luchDebugSign')
 
+// Where "Report a problem" and the crash reports go (a GlitchTip project's DSN; it only lets one write events):
+//  - -PluchReportDsn=<DSN>: CI's REPORT_DSN secret (GitHub and ALS), sent as environment "production";
+//  - -PluchReportDsn= (empty): nowhere (a fork's CI, which has no such secret);
+//  - none: the github and play builds fall back to Luch's own DSN as environment "dev" (local and dev builds, so
+//    that their events are told apart); the fdroid build sends nothing, as F-Droid's own build does.
+// A build for the instrumented tests never falls back: a test on an emulator sends no real report.
+def givenDsn = project.hasProperty('luchReportDsn')
+        ? String.valueOf(project.property('luchReportDsn')).replaceAll('["\\\\\\s]', '') : null
+def forDeviceTests = gradle.startParameter.taskNames.any { it.contains('AndroidTest') || it.startsWith('connected') }
+def fallbackDsn = forDeviceTests ? '' : 'https://7aa3cb49763641b895d881468fe74084@glitch.toxblh.ru/1'
+def reportDsn = { boolean fallback -> '"' + (givenDsn != null ? givenDsn : fallback ? fallbackDsn : '') + '"' }
+
 android {
     namespace = 'ru.toxblh.luch'
     // Play takes updates only for the API level of the last year (36 from August 2026); the app runs from 21.
@@ -52,10 +64,8 @@ android {
         // The real feeds (no -PluchUpdateFeeds): only then is a copy not signed with Luch's release key told it can
         // never take a release (Updater.foreignKey); a fork's feed carries the fork's key.
         buildConfigField 'boolean', 'UPDATE_FEEDS_DEFAULT', String.valueOf(!project.hasProperty('luchUpdateFeeds'))
-        // "Report a problem" → "Send to the developers": the project's GlitchTip DSN, -PluchReportDsn=https://<key>@<host>/<id>.
-        // Empty (the default, and F-Droid's build): no such button, the report only goes where the person shares it.
-        buildConfigField 'String', 'REPORT_DSN', '"' + String.valueOf(project.findProperty('luchReportDsn') ?: '')
-                .replaceAll('["\\\\\\s]', '') + '"'
+        // The environment of every event sent (ReportUpload.ENVIRONMENT): "production" with a DSN given, else "dev".
+        buildConfigField 'String', 'REPORT_ENV', givenDsn != null ? '"production"' : '"dev"'
     }
 
     // Where the APK is published decides whether it may update itself:
@@ -67,16 +77,19 @@ android {
     productFlavors {
         github {
             dimension = 'store'
+            buildConfigField 'String', 'REPORT_DSN', reportDsn(true)
             buildConfigField 'boolean', 'SELF_UPDATE', 'true'
             buildConfigField 'boolean', 'GALLERY_LIBRARY', 'true'
         }
         fdroid {
             dimension = 'store'
+            buildConfigField 'String', 'REPORT_DSN', reportDsn(false)
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
             buildConfigField 'boolean', 'GALLERY_LIBRARY', 'true'
         }
         play {
             dimension = 'store'
+            buildConfigField 'String', 'REPORT_DSN', reportDsn(true)
             buildConfigField 'boolean', 'SELF_UPDATE', 'false'
             buildConfigField 'boolean', 'GALLERY_LIBRARY', 'false'
         }
