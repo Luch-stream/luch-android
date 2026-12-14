@@ -118,6 +118,12 @@ Luch сам запускається після кожного ввімкнен�
 
 <a href="https://github.com/Luch-stream/luch-android/graphs/contributors"><img src="https://contrib.rocks/image?repo=Luch-stream/luch-android" alt="Учасники"></a>
 
+## Спільнота
+
+- Чат: [Discord](https://discord.gg/RSQ4tMJY9W) · [чат у Telegram](https://t.me/luch_linux) · новини в [каналі Telegram](https://t.me/luch_stream)
+- Питання та ідеї: [GitHub Discussions](https://github.com/orgs/Luch-stream/discussions)
+- Подобається Luch? [Підтримайте його](https://toxblh.com/support/)
+
 ## Ліцензія
 
 [GPL-3.0-or-later](LICENSE). Підхід до декодування з малою затримкою взято з

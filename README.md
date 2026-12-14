@@ -115,6 +115,12 @@ Bugs and ideas: [issues](https://github.com/Luch-stream/luch-android/issues). Th
 
 <a href="https://github.com/Luch-stream/luch-android/graphs/contributors"><img src="https://contrib.rocks/image?repo=Luch-stream/luch-android" alt="Contributors"></a>
 
+## Community
+
+- Chat: [Discord](https://discord.gg/RSQ4tMJY9W) · [Telegram chat](https://t.me/luch_linux) · news in the [Telegram channel](https://t.me/luch_stream)
+- Questions and ideas: [GitHub Discussions](https://github.com/orgs/Luch-stream/discussions)
+- Like Luch? [Support it](https://toxblh.com/support/)
+
 ## License
 
 [GPL-3.0-or-later](LICENSE). The approach to low-latency decoding follows

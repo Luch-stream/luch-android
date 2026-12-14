@@ -118,6 +118,12 @@ curl -LO https://github.com/Luch-stream/luch-android/releases/latest/download/lu
 
 <a href="https://github.com/Luch-stream/luch-android/graphs/contributors"><img src="https://contrib.rocks/image?repo=Luch-stream/luch-android" alt="Участники"></a>
 
+## Сообщество
+
+- Чат: [Discord](https://discord.gg/RSQ4tMJY9W) · [чат в Telegram](https://t.me/luch_linux) · новости в [канале Telegram](https://t.me/luch_stream)
+- Вопросы и идеи: [GitHub Discussions](https://github.com/orgs/Luch-stream/discussions)
+- Нравится Луч? [Поддержите его](https://toxblh.com/support/)
+
 ## Лицензия
 
 [GPL-3.0-or-later](LICENSE). Подход к декодированию с низкой задержкой взят из
