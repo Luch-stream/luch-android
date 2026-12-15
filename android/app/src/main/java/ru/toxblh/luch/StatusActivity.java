@@ -884,6 +884,22 @@ public class StatusActivity extends Activity {
         other.setFocusable(true);
         other.setOnClickListener(explain);
         col.addView(other);
+        if (ByAddress.isKept(this, r)) {   // added by its address (the scan screen): kept until forgotten here
+            TextView forget = Ui.text(this, getString(R.string.address_forget), 14, Ui.AMBER, false);
+            forget.setPadding(0, dp(6), 0, 0);
+            forget.setFocusable(true);
+            forget.setOnClickListener(v -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                    .setTitle(getString(R.string.address_forget_title, r.name))
+                    .setMessage(R.string.address_forget_message)
+                    .setPositiveButton(R.string.forget_yes, (d, w) -> {
+                        ByAddress.forget(this, r.id);
+                        Luch.receiverGone(Luch.SWEPT + r.id);   // an announced one stays: its own network finds it
+                        render();
+                    })
+                    .setNegativeButton(R.string.rename_cancel, null)
+                    .show());
+            col.addView(forget);
+        }
         row.setOnLongClickListener(v -> {
             explain.onClick(v);
             return true;

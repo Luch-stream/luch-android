@@ -397,7 +397,13 @@ final class LanSweep {
      * welcome, then bye. Null when nothing there speaks Luch.
      */
     static JSONObject ask(Socket s, InetSocketAddress at, JSONObject hello) throws IOException, org.json.JSONException {
-        s.connect(at, CONNECT_MS);
+        return ask(s, at, hello, CONNECT_MS);
+    }
+
+    /** {@link #ask} with its own time to connect (a routed network's address, ByAddress). */
+    static JSONObject ask(Socket s, InetSocketAddress at, JSONObject hello, int connectMs)
+            throws IOException, org.json.JSONException {
+        s.connect(at, connectMs);
         Link l = new Link(s, null, null);
         l.send(hello.put("v", Luch.VERSION).put("probe", true));
         JSONObject w = l.next(WELCOME_MS);
@@ -434,7 +440,9 @@ final class LanSweep {
         }
         if (!skipped.isEmpty()) Log.i(LuchService.TAG, "sweep: a VPN is on, not asked on " + skipped);
         Set<String> found = Collections.synchronizedSet(new LinkedHashSet<>());
-        if (order.isEmpty()) return found;
+        // The receivers added by their address, on any network this phone has a route to (ByAddress).
+        List<ByAddress.Kept> kept = ByAddress.kept(context);
+        if (order.isEmpty() && kept.isEmpty()) return found;
         JSONObject hello;
         try {
             hello = Link.helloFrom(context);
@@ -496,6 +504,16 @@ final class LanSweep {
                 }
             });
         }
+        for (ByAddress.Kept k : kept) {
+            pool.execute(() -> {
+                Luch.Receiver r = ByAddress.probe(context, k.host, k.port);
+                if (r == null) return;
+                found.add(r.id);
+                synchronized (LanSweep.class) {
+                    if (alive.get()) Luch.receiverSwept(r);
+                }
+            });
+        }
         pool.shutdown();
         boolean whole;
         try {
@@ -506,7 +524,8 @@ final class LanSweep {
             Thread.currentThread().interrupt();
             whole = false;
         }
-        Log.i(LuchService.TAG, "sweep: asked " + order.size() + " addresses on " + nets + (whole ? "" : " (cut short)")
+        Log.i(LuchService.TAG, "sweep: asked " + order.size() + " addresses on " + nets
+                + (kept.isEmpty() ? "" : " and " + kept.size() + " added by address") + (whole ? "" : " (cut short)")
                 + ", found " + found.size());
         return whole && refused.isEmpty() ? found : null;
     }

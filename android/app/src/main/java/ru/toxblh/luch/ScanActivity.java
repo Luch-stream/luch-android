@@ -68,9 +68,66 @@ public class ScanActivity extends ComponentActivity {
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             start();
         } else {
+            // Without the camera the address can still be typed.
             Toast.makeText(this, R.string.scan_denied, Toast.LENGTH_LONG).show();
-            finish();
+            enterAddress(true);
         }
+    }
+
+    /**
+     * The receiver's address typed instead of its code (ByAddress): {@code 192.168.1.20}, with {@code :port}, or an
+     * IPv6 one; asked at once on whatever route this phone has to it, kept when it answers, then shown as a scanned
+     * code is. {@code alone}: no camera behind, Cancel leaves.
+     */
+    private void enterAddress(boolean alone) {
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setSingleLine(true);
+        field.setHint("192.168.1.20");
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 20);
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setPadding(Ui.dp(this, 24), Ui.dp(this, 8), Ui.dp(this, 24), 0);
+        box.addView(field, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                .setTitle(R.string.address_title)
+                .setMessage(R.string.address_message)
+                .setView(box)
+                .setPositiveButton(R.string.address_add, null)
+                .setNegativeButton(R.string.rename_cancel, (x, w) -> {
+                    if (alone) finish();
+                })
+                .setOnCancelListener(x -> {
+                    if (alone) finish();
+                })
+                .create();
+        d.setOnShowListener(x -> d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            Address.Link l = Address.readLink(field.getText().toString(), Luch.PORT);
+            if (l == null) {
+                field.setError(getString(R.string.address_bad));
+                return;
+            }
+            v.setEnabled(false);
+            d.setMessage(getString(R.string.address_asking, ByAddress.text(l.host, l.port)));
+            new Thread(() -> {
+                Luch.Receiver r = ByAddress.probe(this, l.host, l.port);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    v.setEnabled(true);
+                    if (r == null) {
+                        d.setMessage(getString(R.string.address_none, ByAddress.text(l.host, l.port)));
+                        return;
+                    }
+                    ByAddress.keep(this, l.host, l.port, r.id);
+                    Luch.receiverSwept(r);
+                    Luch.notifyListeners();   // listed already (the sweep): its row now shows Forget this address
+                    d.dismiss();
+                    if (handled.compareAndSet(false, true)) found(ByAddress.link(l.host, l.port, r.name));
+                });
+            }, "luch-by-address").start();
+        }));
+        d.show();
     }
 
     private void start() {
@@ -81,8 +138,20 @@ public class ScanActivity extends ComponentActivity {
         root.addView(new ScanFrameView(this), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         TextView hint = Ui.text(this, getString(R.string.scan_hint), 16, android.graphics.Color.WHITE, false);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(Ui.dp(this, 32), Ui.dp(this, 12), Ui.dp(this, 32), Ui.dp(this, 56));
+        hint.setPadding(Ui.dp(this, 32), Ui.dp(this, 12), Ui.dp(this, 32), Ui.dp(this, 76));
         root.addView(hint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        // Below the hint: a receiver on another network, or a code that cannot be scanned, by its address.
+        TextView typed = Ui.text(this, getString(R.string.address_enter), 16, android.graphics.Color.WHITE, true);
+        typed.setGravity(Gravity.CENTER);
+        typed.setBackground(Ui.round(this, 0x66000000, 24, 0));
+        typed.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 10));
+        typed.setFocusable(true);
+        typed.setClickable(true);
+        typed.setOnClickListener(v -> enterAddress(false));
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tp.bottomMargin = Ui.dp(this, 12);
+        root.addView(typed, tp);
         ImageButton close = new ImageButton(this);
         close.setImageResource(R.drawable.ic_close);
         close.setColorFilter(android.graphics.Color.WHITE);
@@ -97,7 +166,10 @@ public class ScanActivity extends ComponentActivity {
         // clear of them
         root.setOnApplyWindowInsetsListener((v, in) -> {
             android.graphics.Rect s = Ui.safe(in, false);
-            hint.setPadding(Ui.dp(this, 32) + s.left, Ui.dp(this, 12), Ui.dp(this, 32) + s.right, Ui.dp(this, 56) + s.bottom);
+            hint.setPadding(Ui.dp(this, 32) + s.left, Ui.dp(this, 12), Ui.dp(this, 32) + s.right, Ui.dp(this, 76) + s.bottom);
+            FrameLayout.LayoutParams t = (FrameLayout.LayoutParams) typed.getLayoutParams();
+            t.bottomMargin = Ui.dp(this, 12) + s.bottom;
+            typed.setLayoutParams(t);
             FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) close.getLayoutParams();
             p.setMargins(0, Ui.dp(this, 16) + s.top, Ui.dp(this, 16) + s.right, 0);
             close.setLayoutParams(p);
@@ -134,9 +206,9 @@ public class ScanActivity extends ComponentActivity {
                 });
                 provider.unbindAll();
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, p, analysis);
-            } catch (Exception e) {
+            } catch (Exception e) {   // no camera that opens: the address is typed instead
                 Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
-                finish();
+                enterAddress(true);
             }
         }, ContextCompat.getMainExecutor(this));
     }

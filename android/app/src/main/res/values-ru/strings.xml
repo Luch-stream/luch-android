@@ -422,6 +422,16 @@
     <string name="scan_hint">Наведите на QR-код телевизора или компьютера</string>
     <string name="scan_add">Сканировать код</string>
     <string name="scan_denied">Для чтения кода нужна камера</string>
+    <string name="address_enter">Ввести IP вручную</string>
+    <string name="address_title">Добавить по адресу</string>
+    <string name="address_message">Адрес, который телевизор или компьютер показывает на экране Луча, например 192.168.1.20 или 192.168.1.20:47800. Он может быть и в другой сети, если у телефона есть до неё маршрут.</string>
+    <string name="address_add">Добавить</string>
+    <string name="address_bad">Это не IP-адрес</string>
+    <string name="address_asking">Спрашиваю %1$s…</string>
+    <string name="address_none">По адресу %1$s Луч не ответил. Проверьте адрес, что Луч там открыт и что телефон может достучаться до той сети.</string>
+    <string name="address_forget">Забыть этот адрес</string>
+    <string name="address_forget_title">Забыть адрес «%1$s»?</string>
+    <string name="address_forget_message">Он останется в списке, только пока его находит своя сеть телефона.</string>
     <!-- A show's screen coming up from the background (ScreenOpener). -->
     <string name="setting_open_shows">Открывать показ самому</string>
     <string name="setting_open_shows_on">Включено</string>

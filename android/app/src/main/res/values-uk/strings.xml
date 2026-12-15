@@ -423,6 +423,16 @@
     <string name="scan_hint">Наведіть на QR-код телевізора або комп’ютера</string>
     <string name="scan_add">Сканувати код</string>
     <string name="scan_denied">Для читання коду потрібна камера</string>
+    <string name="address_enter">Ввести IP вручну</string>
+    <string name="address_title">Додати за адресою</string>
+    <string name="address_message">Адреса, яку телевізор або комп’ютер показує на екрані Luch, наприклад 192.168.1.20 або 192.168.1.20:47800. Вона може бути й в іншій мережі, якщо телефон має до неї маршрут.</string>
+    <string name="address_add">Додати</string>
+    <string name="address_bad">Це не IP-адреса</string>
+    <string name="address_asking">Питаю %1$s…</string>
+    <string name="address_none">За адресою %1$s Luch не відповів. Перевірте адресу, що Luch там відкритий і що телефон може дістатися до тієї мережі.</string>
+    <string name="address_forget">Забути цю адресу</string>
+    <string name="address_forget_title">Забути адресу «%1$s»?</string>
+    <string name="address_forget_message">Вона залишиться у списку, лише поки її знаходить власна мережа телефона.</string>
     <!-- A show's screen coming up from the background (ScreenOpener). -->
     <string name="setting_open_shows">Відкривати показ самому</string>
     <string name="setting_open_shows_on">Увімкнено</string>

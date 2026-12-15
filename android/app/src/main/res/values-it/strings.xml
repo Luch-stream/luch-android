@@ -422,6 +422,16 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="scan_hint">Inquadra il codice QR di una TV o di un computer</string>
     <string name="scan_add">Scansiona un codice</string>
     <string name="scan_denied">Serve la fotocamera per leggere il codice</string>
+    <string name="address_enter">Inserisci indirizzo IP</string>
+    <string name="address_title">Aggiungi per indirizzo</string>
+    <string name="address_message">L’indirizzo che la TV o il computer mostra nella schermata di Luch, come 192.168.1.20 o 192.168.1.20:47800. Può essere su un’altra rete, se questo telefono ha un percorso verso di essa.</string>
+    <string name="address_add">Aggiungi</string>
+    <string name="address_bad">Non è un indirizzo IP</string>
+    <string name="address_asking">Chiedo a %1$s…</string>
+    <string name="address_none">A %1$s non ha risposto nessun Luch. Controlla l’indirizzo, che Luch sia aperto lì e che questo telefono raggiunga quella rete.</string>
+    <string name="address_forget">Dimentica questo indirizzo</string>
+    <string name="address_forget_title">Dimenticare l’indirizzo di “%1$s”?</string>
+    <string name="address_forget_message">Resta nell’elenco solo finché la rete di questo telefono lo trova.</string>
     <!-- A show's screen coming up from the background (ScreenOpener). -->
     <string name="setting_open_shows">Apri i contenuti da solo</string>
     <string name="setting_open_shows_on">Attivo</string>

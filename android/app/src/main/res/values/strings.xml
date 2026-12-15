@@ -423,6 +423,16 @@
     <string name="scan_hint">Point at the QR code of a TV or computer</string>
     <string name="scan_add">Scan a code</string>
     <string name="scan_denied">The camera is needed to read the code</string>
+    <string name="address_enter">Enter IP address</string>
+    <string name="address_title">Add by address</string>
+    <string name="address_message">The address the TV or computer shows on its Luch screen, such as 192.168.1.20 or 192.168.1.20:47800. It can be on another network, if this phone has a route to it.</string>
+    <string name="address_add">Add</string>
+    <string name="address_bad">Not an IP address</string>
+    <string name="address_asking">Asking %1$s…</string>
+    <string name="address_none">Nothing at %1$s answered as Luch. Check the address, that Luch is open there, and that this phone can reach that network.</string>
+    <string name="address_forget">Forget this address</string>
+    <string name="address_forget_title">Forget the address of “%1$s”?</string>
+    <string name="address_forget_message">It stays listed only while this phone’s own network finds it.</string>
     <!-- A show's screen coming up from the background (ScreenOpener). -->
     <string name="setting_open_shows">Open shows by itself</string>
     <string name="setting_open_shows_on">On</string>
