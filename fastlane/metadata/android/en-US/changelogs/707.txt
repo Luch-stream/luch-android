@@ -1,0 +1,1 @@
+Add a TV by its IP address: the plus button opens the QR scan with Enter IP address at the bottom. A TV on another network is found too, when there is a route to it; the address is kept and asked on every search, Forget this address in its card.
