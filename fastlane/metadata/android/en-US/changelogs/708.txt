@@ -1,0 +1,1 @@
+Mirroring to a TV whose decoder takes the picture but shows nothing (HEVC on some Amlogic boxes, such as the Mi Box 4) now goes in H.264 next time instead of failing again. On phones that stop sharing one app when it leaves the screen (HONOR), Luch says so and suggests sharing the whole screen.
