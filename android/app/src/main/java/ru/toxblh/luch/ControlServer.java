@@ -1068,7 +1068,7 @@ final class ControlServer {
         w.id = Luch.id(context);
         w.name = Luch.name(context);
         w.model = Luch.model();
-        w.decoders = Luch.decoders();
+        w.decoders = BrokenDecoders.offered(Luch.decoders(), BrokenDecoders.get(context));
         w.max = Luch.maxSize();
         w.modes = Direct.withMode(BleWake.withMode(new JSONArray().put("mirror").put("photo").put("media")
                         .put("audio").put("doc").put("ink").put("latency").put(LogShare.MODE),

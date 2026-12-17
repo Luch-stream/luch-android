@@ -668,7 +668,10 @@ final class MirrorSession {
             }
         } catch (IOException e) {
             if (!ended) Log.i(LuchService.TAG, "video ended: " + e);
-            if (!ended && String.valueOf(e.getMessage()).startsWith("decoder keeps failing")) report("video", e);
+            if (!ended && String.valueOf(e.getMessage()).startsWith("decoder keeps failing")) {
+                if (BrokenDecoders.breaks(videoMime, framesRendered)) BrokenDecoders.mark(context, videoMime);
+                report("video", e);
+            }
         } finally {
             end(null);
         }
@@ -881,6 +884,7 @@ final class MirrorSession {
             return false;
         }
         if (d == null) {
+            if (BrokenDecoders.breaks(videoMime, framesRendered)) BrokenDecoders.mark(context, videoMime);
             send("error", "start_failed", "no decoder for " + videoMime);
             report("no decoder for " + videoMime, null);
             throw new IOException("no decoder for " + videoMime);

@@ -621,6 +621,8 @@ final class Sender {
          * onCapturedContentVisibilityChanged): nothing new is drawn, the sound goes on. The TV is told in sender_stats.
          */
         private volatile boolean contentHidden;
+        /** When the shared app last left the screen (uptime ms), 0 while it is shown. */
+        private volatile long hiddenAt;
         /** A move of this show to another TV under way (PROTOCOL.md 4p): the session to that TV. */
         volatile Session movingTo;
         /** A session moved here from {@code movedFrom}, and the move; null for a show started here. */
@@ -895,6 +897,13 @@ final class Sender {
             projectionEnd = new MediaProjection.Callback() {
                 @Override
                 public void onStop() {
+                    // Some phones (HONOR's MagicOS, LUCH-9G) end an app's share as soon as the app leaves the screen,
+                    // before the hidden app's words are said: the person sees the share vanish, so why is said here.
+                    if (stoppedWithAppHidden(hiddenAt, android.os.SystemClock.uptimeMillis()) && !ended) {
+                        main.post(() -> android.widget.Toast.makeText(context,
+                                context.getString(R.string.cast_app_hidden_stopped, to.name),
+                                android.widget.Toast.LENGTH_LONG).show());
+                    }
                     end("projection");
                 }
 
@@ -1086,6 +1095,7 @@ final class Sender {
         private void contentHidden(boolean hidden) {
             if (contentHidden == hidden) return;
             contentHidden = hidden;
+            hiddenAt = hidden ? android.os.SystemClock.uptimeMillis() : 0;
             Log.i(TAG, "sender capture: the shared app is " + (hidden ? "hidden: no picture, the sound goes on" : "shown again"));
             if (hidden && !ended) {
                 // a moment's hiding (the share's own start, switching apps) is not said: still hidden a second later is
@@ -1445,4 +1455,14 @@ final class Sender {
             frame(packet, crypt, seq++, key, lastPts, host, data, n -> udp.send(new DatagramPacket(packet, n, peer, port)));
         }
     }
+
+    /**
+     * Whether a share the system ended at {@code now} was ended by the shared app leaving the screen ({@code hiddenAt},
+     * 0 when it is shown): within {@link #STOP_AFTER_HIDDEN_MS} of it.
+     */
+    static boolean stoppedWithAppHidden(long hiddenAt, long now) {
+        return hiddenAt > 0 && now - hiddenAt <= STOP_AFTER_HIDDEN_MS;
+    }
+
+    static final long STOP_AFTER_HIDDEN_MS = 3000;
 }
