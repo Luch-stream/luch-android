@@ -24,6 +24,7 @@ import java.io.OutputStream;
  *
  * <p>A binder by hand, three calls: no AIDL in this build.
  */
+@android.annotation.TargetApi(33)   // started only on Android 13+ (ShellSteps.MIN_SDK)
 public final class CallShell extends Binder {
     static final String DESCRIPTOR = "ru.toxblh.luch.CallShell";
     static final int TEST = FIRST_CALL_TRANSACTION, OPEN = FIRST_CALL_TRANSACTION + 1,
@@ -108,6 +109,7 @@ public final class CallShell extends Binder {
         close();
         try {
             if (context == null) throw new IllegalStateException("Shizuku is too old: it gave no context");
+            asShell();
             AudioManager am = audio();
             AudioFormat in = new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build();
@@ -141,6 +143,49 @@ public final class CallShell extends Binder {
             shut(u);
             return e.toString();
         }
+    }
+
+    private boolean shellNamed;
+
+    /**
+     * Android's sound server takes a recording only from a package that belongs to the caller's uid. This process
+     * is the shell's (uid 2000) but was set up with Luch's package, so the call's AudioRecord is refused
+     * (seen on the Android 16 emulator: "AudioFlinger could not create record track, status: -1"). The process's
+     * application is replaced by one of the shell's own package, which the uid does own.
+     */
+    private void asShell() throws ReflectiveOperationException {
+        if (shellNamed || Process.myUid() != Process.SHELL_UID) return;
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object thread = at.getMethod("currentActivityThread").invoke(null);
+        Context shell;
+        try {
+            shell = context.createPackageContext("com.android.shell", 0);
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException("no shell package on this phone");
+        }
+        // A package context keeps its maker's name for the system's checks: the shell's own is put there.
+        for (Class<?> c = shell.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                java.lang.reflect.Field op = c.getDeclaredField("mOpPackageName");
+                op.setAccessible(true);
+                op.set(shell, "com.android.shell");
+                java.lang.reflect.Field source = c.getDeclaredField("mAttributionSource");
+                source.setAccessible(true);
+                source.set(shell, new android.content.AttributionSource.Builder(Process.myUid())
+                        .setPackageName("com.android.shell").build());
+                break;
+            } catch (NoSuchFieldException higher) {
+                // not this class
+            }
+        }
+        android.app.Application app = new android.app.Application();
+        java.lang.reflect.Method attach = android.app.Application.class.getDeclaredMethod("attach", Context.class);
+        attach.setAccessible(true);
+        attach.invoke(app, shell);
+        java.lang.reflect.Field initial = at.getDeclaredField("mInitialApplication");
+        initial.setAccessible(true);
+        initial.set(thread, app);
+        shellNamed = true;
     }
 
     private static void pumpDown(AudioRecord rec, ParcelFileDescriptor to, int frameBytes) {

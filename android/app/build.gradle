@@ -111,6 +111,16 @@ android {
 
     // The parity specs the JVM tests read, for the same checks on a device (AirPlayOnDeviceTest reads airplay_pairing.json).
     sourceSets {
+        // Shell access (ShizukuShell, CallShell, Shizuku's provider): GitHub's and F-Droid's builds; Google Play's
+        // has a ShizukuShell that says it is not there (src/play).
+        github {
+            java.srcDir 'src/shell/java'
+            res.srcDir 'src/shell/res'
+        }
+        fdroid {
+            java.srcDir 'src/shell/java'
+            res.srcDir 'src/shell/res'
+        }
         androidTest {
             assets.srcDir 'src/test/resources/parity'
         }
@@ -198,12 +208,15 @@ java {
 }
 
 dependencies {
-    // Shell access for the experimental voice of phone calls (docs/calls.md, ShizukuShell): Shizuku's client, MIT,
-    // Java and AIDL only (no native code, so the F-Droid build takes it). It needs Android 7.0 where this app runs
-    // on 5.0: the manifest overrides that, and nothing of it is touched below Android 13.
+    // Shell access for the experimental voice of phone calls (docs/calls.md, src/shell): Shizuku's client, MIT,
+    // Java and AIDL only (no native code, so the F-Droid build takes it). Not in Google Play's build, which keeps
+    // clear of anything its review may question. It needs Android 7.0 where this app runs on 5.0: the flavors'
+    // manifests override that, and nothing of it is touched below Android 13.
     def shizuku = '13.1.5'
-    implementation "dev.rikka.shizuku:api:$shizuku"
-    implementation "dev.rikka.shizuku:provider:$shizuku"
+    githubImplementation "dev.rikka.shizuku:api:$shizuku"
+    githubImplementation "dev.rikka.shizuku:provider:$shizuku"
+    fdroidImplementation "dev.rikka.shizuku:api:$shizuku"
+    fdroidImplementation "dev.rikka.shizuku:provider:$shizuku"
     // The media player (PROTOCOL.md 4b): HLS with fMP4 and separate audio, DASH, Smooth Streaming and the rest that
     // Android's MediaPlayer cannot play. 1.8 is the last Media3 that still runs on Android 5.0 (minSdk 21).
     def media3 = '1.8.0'

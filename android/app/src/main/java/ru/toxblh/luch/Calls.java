@@ -78,7 +78,10 @@ final class Calls {
                         @Override
                         public String unavailable() {
                             // Only after the shell's test passed on this firmware, and while the shell is there.
-                            if (consent.voice() && consent.shellPassed() && sh.granted()) return null;
+                            if (consent.voice() && consent.shellPassed() && sh.granted()) {
+                                sh.warm();   // there by the time a call's voice is asked for
+                                return null;
+                            }
                             return Build.VERSION.SDK_INT < ShellSteps.MIN_SDK
                                     ? "A call's voice through Luch needs Android 13 or newer on the phone."
                                     : "A call's voice through Luch needs shell access on the phone (Shizuku), "

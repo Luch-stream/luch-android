@@ -13,8 +13,6 @@ import android.os.ParcelFileDescriptor;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 
 import rikka.shizuku.Shizuku;
 
@@ -25,6 +23,7 @@ import rikka.shizuku.Shizuku;
  * {@link ShellSteps#MIN_SDK} (Android 13), below which nothing of it is touched.
  */
 final class ShizukuShell implements ShellSteps.Shell {
+    static final boolean BUILT = true;
     static final String PACKAGE = "moe.shizuku.privileged.api";
     private static final int REQUEST = 4718;
     private final Context context;
@@ -113,39 +112,62 @@ final class ShizukuShell implements ShellSteps.Shell {
                 .version(BuildConfig.VERSION_CODE);
     }
 
-    /** The shell's side, started when first needed; null when it did not come within 10 s. */
-    private IBinder service() {
-        synchronized (this) {
-            if (service != null && service.pingBinder()) return service;
-            service = null;
+    private long bindingSince;
+    private final ServiceConnection conn = new ServiceConnection() {
+        @Override
+        public void onServiceConnected(ComponentName name, IBinder binder) {
+            synchronized (ShizukuShell.this) {
+                service = binder;
+                bindingSince = 0;
+                ShizukuShell.this.notifyAll();
+            }
         }
-        CountDownLatch up = new CountDownLatch(1);
-        ServiceConnection conn = new ServiceConnection() {
-            @Override
-            public void onServiceConnected(ComponentName name, IBinder binder) {
-                synchronized (ShizukuShell.this) {
-                    service = binder;
-                }
-                up.countDown();
-            }
 
-            @Override
-            public void onServiceDisconnected(ComponentName name) {
-                synchronized (ShizukuShell.this) {
-                    service = null;
-                }
+        @Override
+        public void onServiceDisconnected(ComponentName name) {
+            synchronized (ShizukuShell.this) {
+                service = null;
+                bindingSince = 0;
             }
-        };
+        }
+    };
+
+    /**
+     * Starts the shell's side when it is not up, and does not wait: Shizuku answers on the main thread, which a
+     * caller may be keeping busy. Called whenever the voice is said to work, so that it is there by the time a
+     * call's voice is asked for. The shell's process lives while this app holds it.
+     */
+    void warm() {
+        synchronized (this) {
+            if (service != null && service.pingBinder()) return;
+            service = null;
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (bindingSince != 0 && now - bindingSince < 30_000) return;
+            bindingSince = now;
+        }
         try {
             Shizuku.bindUserService(args(), conn);
-            up.await(10, TimeUnit.SECONDS);
         } catch (RuntimeException e) {
-            return null;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
+            synchronized (this) {
+                bindingSince = 0;
+            }
         }
+    }
+
+    /** The shell's side, started when needed; null when it did not come within {@code waitMs}. Not on the main thread. */
+    private IBinder service(long waitMs) {
+        warm();
+        long end = android.os.SystemClock.elapsedRealtime() + waitMs;
         synchronized (this) {
+            try {
+                while (service == null) {
+                    long left = end - android.os.SystemClock.elapsedRealtime();
+                    if (left <= 0) break;
+                    wait(left);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
             return service;
         }
     }
@@ -154,7 +176,7 @@ final class ShizukuShell implements ShellSteps.Shell {
     public void test() {
         new Thread(() -> {
             String line = null;
-            IBinder b = service();
+            IBinder b = service(10_000);
             if (b != null) {
                 Parcel data = Parcel.obtain(), reply = Parcel.obtain();
                 try {
@@ -179,8 +201,10 @@ final class ShizukuShell implements ShellSteps.Shell {
 
     /** A call's two directions as a {@link CallVoice.Port}; throws with the shell's words when it cannot. */
     CallVoice.Port open(int rate, int frameMs) throws IOException {
-        IBinder b = service();
-        if (b == null) throw new IOException("the shell did not start");
+        // No waiting here: the caller holds the calls' lock, and the shell's side was asked for when the voice was
+        // said to work (warm).
+        IBinder b = service(0);
+        if (b == null) throw new IOException("the shell's side is not up yet");
         int frameBytes = rate * frameMs / 1000 * 2;
         ParcelFileDescriptor[] down = ParcelFileDescriptor.createPipe(), up = ParcelFileDescriptor.createPipe();
         Parcel data = Parcel.obtain(), reply = Parcel.obtain();
@@ -205,6 +229,8 @@ final class ShizukuShell implements ShellSteps.Shell {
         if (error != null) {
             down[0].close();
             up[1].close();
+            // The shell's words: an exception's class and Android's own message, nothing of the call.
+            Log.w(LuchService.TAG, "calls: the shell could not open the call's sound: " + error);
             throw new IOException(error);
         }
         InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(down[0]);

@@ -210,7 +210,8 @@ public class CallsActivity extends Activity implements CallsFlow.Host {
         if (consent.who() && Build.VERSION.SDK_INT >= 22) who.add(notesRow());
         group(getString(R.string.calls_group_who), who);
 
-        group(getString(R.string.calls_group_voice), shellRows());
+        // Not in Google Play's build: nothing is said of what it cannot do.
+        if (ShizukuShell.BUILT) group(getString(R.string.calls_group_voice), shellRows());
     }
 
     // The experimental voice through Luch.
@@ -235,8 +236,7 @@ public class CallsActivity extends Activity implements CallsFlow.Host {
                 break;
             case INSTALL:
                 rows.add(row(title, getString(R.string.calls_shell_install), getString(R.string.calls_shell_get), true,
-                        v -> view(BuildConfig.FLAVOR.equals("play") ? "market://details?id=" + ShizukuShell.PACKAGE
-                                : "https://shizuku.rikka.app/download/")));
+                        v -> view("https://shizuku.rikka.app/download/")));
                 break;
             case START:
                 rows.add(row(title, getString(R.string.calls_shell_start), getString(R.string.calls_shell_open), true,
@@ -302,9 +302,11 @@ public class CallsActivity extends Activity implements CallsFlow.Host {
         @Override
         public void run() {
             if (flow == null || flow.step() == CallsFlow.Step.DONE) return;
+            CallsFlow.Step before = flow.step();
             flow.tick();
             hub.tick();
-            show();
+            // Only a new step is a new dialog: the same one put up again every second flickers.
+            if (flow != null && flow.step() != before) show();
             main.postDelayed(this, 1000);
         }
     };
@@ -533,7 +535,9 @@ public class CallsActivity extends Activity implements CallsFlow.Host {
                     List<String> ask = new ArrayList<>();
                     if (!Calls.granted(this, Calls.CALL_LOG)) ask.add(Calls.CALL_LOG);
                     if (!Calls.granted(this, Calls.CONTACTS)) ask.add(Calls.CONTACTS);
-                    if (!ask.isEmpty()) requestPermissions(ask.toArray(new String[0]), REQUEST_WHO);
+                    if (!ask.isEmpty() && Build.VERSION.SDK_INT >= 23) {
+                        requestPermissions(ask.toArray(new String[0]), REQUEST_WHO);
+                    }
                     Calls.refresh(this);
                     render();
                 })

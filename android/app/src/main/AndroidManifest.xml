@@ -2,10 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Shizuku's client (the experimental voice of phone calls) asks for Android 7.0; this app runs on 5.0 and
-         touches it only on Android 13+ (ShizukuShell), where its provider is switched on (bools.xml). -->
-    <uses-sdk tools:overrideLibrary="rikka.shizuku.api,rikka.shizuku.provider,rikka.shizuku.shared,rikka.shizuku.aidl" />
-
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -73,8 +69,6 @@
 
     <!-- The settings pages SleepService.openSettings looks for (Android 11+ hides them otherwise). -->
     <queries>
-        <!-- Whether Shizuku is installed, for the setup of the experimental call voice (ShizukuShell). -->
-        <package android:name="moe.shizuku.privileged.api" />
         <!-- "Open shows by itself" (ScreenOpener.ask): whether the TV has Android's page for "display over other apps",
              else the app's page; resolveActivity sees neither on Android 11+ without these. -->
         <intent>
@@ -262,16 +256,6 @@
             android:label="@string/calls_setting"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
-
-        <!-- Through this Shizuku hands the app its binder (the experimental voice of phone calls). Only the system
-             and Shizuku (shell or root) hold the permission; off below Android 13. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="@bool/calls_shell"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <!-- Who is calling, from the dialer's own call notification (CallNotes): off until the person gives it
              notification access after reading what it reads. -->
