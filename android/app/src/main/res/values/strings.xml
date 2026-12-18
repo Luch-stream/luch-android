@@ -494,4 +494,31 @@
     <string name="report_delivered_later">Report %s delivered</string>
     <string name="report_given_up">Report %s could not be delivered</string>
     <string name="report_delivered_partly">Report %1$s delivered; %2$d file(s) did not go</string>
+    <!-- Phone calls on computers (PROTOCOL.md 4r, CallsActivity). -->
+    <string name="calls_setting">Phone calls on computers</string>
+    <string name="calls_setting_off">Off</string>
+    <string name="calls_setting_on">On: %1$d</string>
+    <string name="calls_about">A computer you switch on here shows this phone\'s calls and can answer, decline, hang up and dial. It hears of calls while this phone\'s receiver is on. The voice stays on the phone unless the phone is also paired with that computer over Bluetooth as a headset.</string>
+    <string name="calls_group_computers">COMPUTERS</string>
+    <string name="calls_none_paired">No computer is paired with this phone yet. Show something on this phone from a computer once, then switch it on here.</string>
+    <string name="calls_disclosure_title">Phone calls on computers</string>
+    <string name="calls_disclosure_text">When you switch a computer on, Luch tells that computer when this phone rings, when a call starts and ends and whether the microphone is muted, and carries out what you press there: answer, decline, hang up, dial a number, mute.\n\nIf you also turn on “Show who is calling”, the caller\'s number and the contact\'s name go with it.\n\nAll of this goes only to the computers you switch on, only over their paired, encrypted connection on your network. Luch keeps none of it, writes no number or name into its log or its reports, and sends nothing to its developers or anyone else.\n\nAndroid will now ask for the permissions this needs: to see the call state, to answer and end calls, and to start calls. You can switch a computer off here at any time.</string>
+    <string name="calls_disclosure_agree">Agree and continue</string>
+    <string name="calls_need_state">Without the phone permission Luch cannot see calls.</string>
+    <string name="calls_group_who">WHO IS CALLING</string>
+    <string name="calls_who">Show who is calling</string>
+    <string name="calls_who_about">The number and the contact\'s name go to the computers switched on. Off: a call is only “a call”.</string>
+    <string name="calls_notes">Read it from the dialer\'s notification</string>
+    <string name="calls_notes_on">On</string>
+    <string name="calls_notes_off">Set up</string>
+    <string name="calls_notes_title">Who is calling, from the notification</string>
+    <string name="calls_notes_text">Luch can read who is calling from the call notification your phone app shows, with Android\'s notification access.\n\nNotification access lets an app see every notification. Luch looks only at the call notifications of your phone app, takes only the caller\'s line (the name, or the number), and only while phone calls are on for a computer and “Show who is calling” is on. It sends that line to the computers you switched on and nowhere else, and keeps nothing. It does not read any other notification.\n\nYou can turn it off at any time in Android\'s Settings › Notification access.</string>
+    <string name="calls_notes_agree">Agree and open settings</string>
+    <string name="calls_notes_label">Luch: who is calling</string>
+    <string name="calls_who_denied">Without those permissions Luch reads who is calling only from the dialer\'s notification.</string>
+    <string name="calls_group_voice">VOICE</string>
+    <string name="calls_voice">Call voice through Luch (experimental)</string>
+    <string name="calls_voice_old">Needs Android 13 or newer.</string>
+    <string name="calls_voice_no_shell">Needs shell access (Shizuku), which is not set up on this phone.</string>
+    <string name="calls_voice_not_yet">This version of Luch cannot take a call\'s voice yet.</string>
 </resources>

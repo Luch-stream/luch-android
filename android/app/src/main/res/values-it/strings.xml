@@ -493,4 +493,31 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="report_delivered_later">Rapporto %s consegnato</string>
     <string name="report_given_up">Non è stato possibile consegnare il rapporto %s</string>
     <string name="report_delivered_partly">Rapporto %1$s consegnato; file non inviati: %2$d</string>
+    <!-- Phone calls on computers (PROTOCOL.md 4r, CallsActivity). -->
+    <string name="calls_setting">Chiamate sui computer</string>
+    <string name="calls_setting_off">No</string>
+    <string name="calls_setting_on">Sì: %1$d</string>
+    <string name="calls_about">Un computer attivato qui mostra le chiamate di questo telefono e può rispondere, rifiutare, riagganciare e comporre un numero. Viene informato delle chiamate finché su questo telefono la ricezione è attiva. La voce resta sul telefono, a meno che il telefono non sia anche associato a quel computer via Bluetooth come auricolare.</string>
+    <string name="calls_group_computers">COMPUTER</string>
+    <string name="calls_none_paired">Nessun computer è ancora associato a questo telefono. Mostra qualcosa su questo telefono da un computer una volta, poi attivalo qui.</string>
+    <string name="calls_disclosure_title">Chiamate sui computer</string>
+    <string name="calls_disclosure_text">Quando attivi un computer, Luch gli dice quando questo telefono squilla, quando una chiamata inizia e finisce e se il microfono è disattivato, ed esegue ciò che premi lì: rispondere, rifiutare, riagganciare, comporre un numero, disattivare il microfono.\n\nSe attivi anche «Mostra chi chiama», vengono inviati anche il numero di chi chiama e il nome del contatto.\n\nTutto questo va solo ai computer che attivi, solo sulla loro connessione associata e cifrata nella tua rete. Luch non conserva nulla, non scrive numeri o nomi nel registro o nei rapporti e non invia nulla agli sviluppatori né ad altri.\n\nOra Android chiederà i permessi necessari: vedere lo stato delle chiamate, rispondere e terminare le chiamate, avviare chiamate. Puoi disattivare un computer qui in qualsiasi momento.</string>
+    <string name="calls_disclosure_agree">Accetta e continua</string>
+    <string name="calls_need_state">Senza il permesso Telefono Luch non vede le chiamate.</string>
+    <string name="calls_group_who">CHI CHIAMA</string>
+    <string name="calls_who">Mostra chi chiama</string>
+    <string name="calls_who_about">Il numero e il nome del contatto vanno ai computer attivati. No: una chiamata è solo «una chiamata».</string>
+    <string name="calls_notes">Leggilo dalla notifica dell\'app Telefono</string>
+    <string name="calls_notes_on">Sì</string>
+    <string name="calls_notes_off">Configura</string>
+    <string name="calls_notes_title">Chi chiama, dalla notifica</string>
+    <string name="calls_notes_text">Luch può leggere chi chiama dalla notifica di chiamata mostrata dalla tua app Telefono, con l\'accesso alle notifiche di Android.\n\nL\'accesso alle notifiche permette a un\'app di vedere tutte le notifiche. Luch guarda solo le notifiche di chiamata della tua app Telefono, ne prende solo la riga di chi chiama (il nome o il numero) e solo mentre le chiamate sono attive per un computer ed è attivo «Mostra chi chiama». Invia quella riga ai computer che hai attivato e a nessun altro, e non conserva nulla. Non legge altre notifiche.\n\nPuoi disattivarlo in qualsiasi momento in Impostazioni di Android › Accesso alle notifiche.</string>
+    <string name="calls_notes_agree">Accetta e apri le impostazioni</string>
+    <string name="calls_notes_label">Luch: chi chiama</string>
+    <string name="calls_who_denied">Senza quei permessi Luch legge chi chiama solo dalla notifica dell\'app Telefono.</string>
+    <string name="calls_group_voice">VOCE</string>
+    <string name="calls_voice">Voce della chiamata tramite Luch (sperimentale)</string>
+    <string name="calls_voice_old">Richiede Android 13 o successivo.</string>
+    <string name="calls_voice_no_shell">Richiede l\'accesso shell (Shizuku), non configurato su questo telefono.</string>
+    <string name="calls_voice_not_yet">Questa versione di Luch non può ancora prendere la voce di una chiamata.</string>
 </resources>

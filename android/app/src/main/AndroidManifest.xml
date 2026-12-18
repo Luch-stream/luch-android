@@ -51,8 +51,26 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!-- Phone calls on a paired computer (PROTOCOL.md 4r, docs/calls.md), off until the person switches a computer on;
+         each is asked for at that moment (CallsActivity), none on a TV. READ_PHONE_STATE: that the phone rings, a
+         call is up, it ended. ANSWER_PHONE_CALLS: Answer, Decline and Hang up pressed on the computer. CALL_PHONE:
+         a number dialled there. MODIFY_AUDIO_SETTINGS: Mute. -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- "Show who is calling": the caller's number (Android gives it only with the call log's permission) and the
+         contact's name. Not in Google Play's build (src/play): its policy keeps the call log for dialers and a few
+         declared uses, so there the dialer's notification is read instead (CallNotes). -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- The permissions above imply a modem: a TV, a box and a tablet without one still get the app. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <!-- The settings pages SleepService.openSettings looks for (Android 11+ hides them otherwise). -->
     <queries>
+        <!-- Whether Shizuku is installed, for the reason the experimental call voice gives (ShellAccess). -->
+        <package android:name="moe.shizuku.privileged.api" />
         <!-- "Open shows by itself" (ScreenOpener.ask): whether the TV has Android's page for "display over other apps",
              else the app's page; resolveActivity sees neither on Android 11+ without these. -->
         <intent>
@@ -233,6 +251,25 @@
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- "Phone calls on computers" in a phone's settings: the per-computer switches and their disclosure. -->
+        <activity
+            android:name=".CallsActivity"
+            android:label="@string/calls_setting"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+
+        <!-- Who is calling, from the dialer's own call notification (CallNotes): off until the person gives it
+             notification access after reading what it reads. -->
+        <service
+            android:name=".CallNotes"
+            android:exported="true"
+            android:label="@string/calls_notes_label"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- What the control service does, before the person turns it on (Play's prominent disclosure). -->
         <activity
