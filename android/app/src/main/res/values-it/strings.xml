@@ -493,4 +493,26 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="report_delivered_later">Rapporto %s consegnato</string>
     <string name="report_given_up">Non è stato possibile consegnare il rapporto %s</string>
     <string name="report_delivered_partly">Rapporto %1$s consegnato; file non inviati: %2$d</string>
+    <string name="camera_channel">Fotocamera per un computer</string>
+    <string name="camera_using_both">%s sta usando la fotocamera e il microfono di questo telefono</string>
+    <string name="camera_using_camera">%s sta usando la fotocamera di questo telefono</string>
+    <string name="camera_using_mic">%s sta usando il microfono di questo telefono</string>
+    <string name="camera_stop">Tocca per interrompere</string>
+    <string name="camera_mark">Luch: fotocamera</string>
+    <string name="camera_ask_channel">Un computer chiede la fotocamera</string>
+    <string name="camera_ask_both">Consentire a %s di usare la fotocamera e il microfono di questo telefono?</string>
+    <string name="camera_ask_camera">Consentire a %s di usare la fotocamera di questo telefono?</string>
+    <string name="camera_ask_mic">Consentire a %s di usare il microfono di questo telefono?</string>
+    <string name="camera_ask_message">I programmi su quel computer li ricevono come webcam e microfono, finché servono o finché non li interrompi qui.</string>
+    <string name="camera_ask_tap">Tocca per avviare: Android lo lascia partire solo quando lo fai tu.</string>
+    <string name="camera_ask_allow">Consenti</string>
+    <string name="camera_ask_always">Consenti sempre</string>
+    <string name="camera_ask_deny">Nega</string>
+    <string name="camera_ask_someone">Un computer</string>
+    <string name="group_camera">FOTOCAMERA PER I COMPUTER</string>
+    <string name="setting_camera_offer">Offri fotocamera e microfono ai computer associati</string>
+    <string name="setting_camera_at_once">Avvia senza chiedere</string>
+    <string name="setting_camera_at_once_none">nessuno</string>
+    <string name="camera_at_once_title">Questi computer avviano la fotocamera senza chiedere</string>
+    <string name="camera_at_once_done">Fatto</string>
 </resources>

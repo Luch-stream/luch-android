@@ -34,6 +34,8 @@ final class Welcome {
     int sdk;
     JSONObject limits;
     JSONObject sync;
+    /** A phone's camera and microphone for a computer (PROTOCOL.md 4q); null leaves it out. */
+    JSONObject camera;
     JSONObject hw;
     JSONArray input;
     int touchPoints;
@@ -72,6 +74,7 @@ final class Welcome {
                 .put("limits", limits)
                 // Playing in step with other devices (PROTOCOL.md, section 4k).
                 .put("sync", sync)
+                .putOpt("camera", camera)
                 // What the hardware says it can do, and what it measured (left out until the bench has run).
                 .put("hw", hw)
                 // What could control the sender from here (4i).

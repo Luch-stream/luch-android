@@ -494,4 +494,26 @@
     <string name="report_delivered_later">Report %s delivered</string>
     <string name="report_given_up">Report %s could not be delivered</string>
     <string name="report_delivered_partly">Report %1$s delivered; %2$d file(s) did not go</string>
+    <string name="camera_channel">Camera for a computer</string>
+    <string name="camera_using_both">%s is using this phone\'s camera and microphone</string>
+    <string name="camera_using_camera">%s is using this phone\'s camera</string>
+    <string name="camera_using_mic">%s is using this phone\'s microphone</string>
+    <string name="camera_stop">Tap to stop</string>
+    <string name="camera_mark">Luch: camera</string>
+    <string name="camera_ask_channel">A computer asks for the camera</string>
+    <string name="camera_ask_both">May %s use this phone\'s camera and microphone?</string>
+    <string name="camera_ask_camera">May %s use this phone\'s camera?</string>
+    <string name="camera_ask_mic">May %s use this phone\'s microphone?</string>
+    <string name="camera_ask_message">Programs on that computer get them as a webcam and a microphone, until they are done with them or you stop it here.</string>
+    <string name="camera_ask_tap">Tap to start: Android lets it start only when you do.</string>
+    <string name="camera_ask_allow">Allow</string>
+    <string name="camera_ask_always">Always allow</string>
+    <string name="camera_ask_deny">Deny</string>
+    <string name="camera_ask_someone">A computer</string>
+    <string name="group_camera">CAMERA FOR COMPUTERS</string>
+    <string name="setting_camera_offer">Offer the camera and microphone to paired computers</string>
+    <string name="setting_camera_at_once">Start without asking</string>
+    <string name="setting_camera_at_once_none">nobody</string>
+    <string name="camera_at_once_title">These computers start the camera without asking</string>
+    <string name="camera_at_once_done">Done</string>
 </resources>

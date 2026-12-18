@@ -494,4 +494,26 @@
     <string name="report_delivered_later">Звіт %s доставлено</string>
     <string name="report_given_up">Звіт %s доставити не вдалося</string>
     <string name="report_delivered_partly">Звіт %1$s доставлено; файлів не пішло: %2$d</string>
+    <string name="camera_channel">Камера для комп’ютера</string>
+    <string name="camera_using_both">%s використовує камеру й мікрофон цього телефона</string>
+    <string name="camera_using_camera">%s використовує камеру цього телефона</string>
+    <string name="camera_using_mic">%s використовує мікрофон цього телефона</string>
+    <string name="camera_stop">Натисніть, щоб зупинити</string>
+    <string name="camera_mark">Луч: камера</string>
+    <string name="camera_ask_channel">Комп’ютер просить камеру</string>
+    <string name="camera_ask_both">Дозволити %s використовувати камеру й мікрофон цього телефона?</string>
+    <string name="camera_ask_camera">Дозволити %s використовувати камеру цього телефона?</string>
+    <string name="camera_ask_mic">Дозволити %s використовувати мікрофон цього телефона?</string>
+    <string name="camera_ask_message">Програми на цьому комп’ютері отримають їх як вебкамеру й мікрофон, доки вони їм потрібні або доки ви не зупините це тут.</string>
+    <string name="camera_ask_tap">Натисніть, щоб запустити: Android дозволяє запуск лише після вашого натискання.</string>
+    <string name="camera_ask_allow">Дозволити</string>
+    <string name="camera_ask_always">Дозволяти завжди</string>
+    <string name="camera_ask_deny">Заборонити</string>
+    <string name="camera_ask_someone">Комп’ютер</string>
+    <string name="group_camera">КАМЕРА ДЛЯ КОМП’ЮТЕРІВ</string>
+    <string name="setting_camera_offer">Пропонувати камеру й мікрофон спареним комп’ютерам</string>
+    <string name="setting_camera_at_once">Запускати без запиту</string>
+    <string name="setting_camera_at_once_none">нікому</string>
+    <string name="camera_at_once_title">Ці комп’ютери запускають камеру без запиту</string>
+    <string name="camera_at_once_done">Готово</string>
 </resources>

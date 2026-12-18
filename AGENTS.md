@@ -60,6 +60,13 @@ sides together.
     before the settings: Play's prominent disclosure, docs/play-accessibility.md). Plain Java with JVM tests:
     `ControlPlan` (pixels, swipes, gathered scrolling), `ControlOwner` (which session has control), `KeyText` (keys
     as characters, US layout), `TextEdit` (a key applied to a field's text and selection).
+  - The phone's camera and microphone for a computer (PROTOCOL.md 4q), the phone sending: `CameraSession` (who is
+    asked, who may, what is answered), `CameraWire` (the messages, the choice of lens, size and codec, how far the
+    frames are turned), `CameraConsent` (ask, start at once or never, per computer) and `CameraOut` (the sealed
+    packets) are plain Java with JVM tests; `CameraSessionTest` is the fake computer, driven by protocol/examples
+    and examples/camera_media.json as luch-linux's fake phone is. `CameraHost`, `CameraAsk` (the question and its
+    notification), `CameraService` (the foreground service, types camera and microphone) and `PhoneCamera` (Camera2
+    into MediaCodec, AudioRecord) are Android's side, not run by any test here.
   - `Nearby`: Bluetooth LE (the card, PROTOCOL.md 1c, and another TV's wake for a sender, 4l); `BleWake`: the
     wake request's checks, plain Java with a JVM test.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS

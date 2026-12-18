@@ -18,6 +18,21 @@ To switch Luch off on a TV or a projector, open it and choose **Quit Luch**, the
 confirm. Everything stops until Luch is opened again, or until the next start of the TV where *Receive in the
 background* is on.
 
+## A phone as the computer's webcam and microphone
+
+A phone or tablet with Luch offers its camera and microphone to a computer it is paired with (luch-linux:
+`luchctl camera`, its `docs/camera.md`; [PROTOCOL.md](../PROTOCOL.md), section 4q). On the computer they are a webcam
+and a microphone that every program lists; the phone is asked only when a program opens one.
+
+The first time, the phone shows a notification: **Allow**, **Always allow** for this computer, or **Deny**. While the
+camera or the microphone is used, a notification says so and has **Stop**. In Luch's settings, *Camera for computers*
+switches the offer off and lists the computers that start without asking.
+
+Android lets an app open the camera only while it is on the screen or from a tap, so "without asking" needs one of:
+Luch open on the phone, or *Display over other apps* granted to Luch (then it starts from the background; Luch shows
+a small mark in the corner while it does). Otherwise the phone shows a notification to tap, and the camera starts
+with that tap.
+
 ## From an Android phone
 
 The same APK on a phone is also a sender. It opens on three pages under a bar (a rail on a tablet), dark or light as

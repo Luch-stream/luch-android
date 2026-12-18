@@ -493,4 +493,26 @@
     <string name="report_delivered_later">Отчёт %s доставлен</string>
     <string name="report_given_up">Отчёт %s доставить не удалось</string>
     <string name="report_delivered_partly">Отчёт %1$s доставлен; файлов не ушло: %2$d</string>
+    <string name="camera_channel">Камера для компьютера</string>
+    <string name="camera_using_both">%s использует камеру и микрофон этого телефона</string>
+    <string name="camera_using_camera">%s использует камеру этого телефона</string>
+    <string name="camera_using_mic">%s использует микрофон этого телефона</string>
+    <string name="camera_stop">Нажмите, чтобы остановить</string>
+    <string name="camera_mark">Луч: камера</string>
+    <string name="camera_ask_channel">Компьютер просит камеру</string>
+    <string name="camera_ask_both">Разрешить %s использовать камеру и микрофон этого телефона?</string>
+    <string name="camera_ask_camera">Разрешить %s использовать камеру этого телефона?</string>
+    <string name="camera_ask_mic">Разрешить %s использовать микрофон этого телефона?</string>
+    <string name="camera_ask_message">Программы на этом компьютере получат их как веб-камеру и микрофон, пока они им нужны или пока вы не остановите это здесь.</string>
+    <string name="camera_ask_tap">Нажмите, чтобы запустить: Android разрешает запуск только по вашему нажатию.</string>
+    <string name="camera_ask_allow">Разрешить</string>
+    <string name="camera_ask_always">Разрешать всегда</string>
+    <string name="camera_ask_deny">Запретить</string>
+    <string name="camera_ask_someone">Компьютер</string>
+    <string name="group_camera">КАМЕРА ДЛЯ КОМПЬЮТЕРОВ</string>
+    <string name="setting_camera_offer">Предлагать камеру и микрофон сопряжённым компьютерам</string>
+    <string name="setting_camera_at_once">Запускать без вопроса</string>
+    <string name="setting_camera_at_once_none">никому</string>
+    <string name="camera_at_once_title">Эти компьютеры запускают камеру без вопроса</string>
+    <string name="camera_at_once_done">Готово</string>
 </resources>
