@@ -60,6 +60,17 @@ sides together.
     before the settings: Play's prominent disclosure, docs/play-accessibility.md). Plain Java with JVM tests:
     `ControlPlan` (pixels, swipes, gathered scrolling), `ControlOwner` (which session has control), `KeyText` (keys
     as characters, US layout), `TextEdit` (a key applied to a field's text and selection).
+  - Phone calls on a computer (PROTOCOL.md 4r, docs/calls.md), a phone only (`Calls.supported`): `CallsHub` (who is
+    told: paired computers switched on in `CallsConsent`, over TLS; what they hear and may ask), `CallTracker` (the
+    list of calls from idle/ringing/off the hook), `CallsWire` (`welcome.calls`, `calls`, `call_cmd`, `call_voice`),
+    `CallRedact` (what the log may say of a call: never a number or a name; log through it), `CallerLine` (the
+    dialer's notification title as a number or a name), `CallVoice` (the experimental voice's two sealed sound
+    streams; off in every build, `ShellAccess` says what is missing): plain Java with JVM tests driven by
+    protocol/examples (`CallsFakes`). The Android side: `Calls` (the one hub), `CallsWatch` (the telephony;
+    READ_CALL_LOG and READ_CONTACTS are not in the play build), `CallNotes` (who is calling from the dialer's
+    notification), `TelecomActions` (answer, end, dial, mute), `CallsActivity` (the settings page and its
+    disclosures). `CallsLinkTest` goes through the real control port on a phone emulator; its
+    `aRealCallIsHeardAnsweredAndEnded` (`-e call 1`) waits for `adb -s <emulator> emu gsm call 5550100`.
   - `Nearby`: Bluetooth LE (the card, PROTOCOL.md 1c, and another TV's wake for a sender, 4l); `BleWake`: the
     wake request's checks, plain Java with a JVM test.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS

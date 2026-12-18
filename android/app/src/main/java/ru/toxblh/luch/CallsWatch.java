@@ -39,6 +39,8 @@ final class CallsWatch implements CallsHub.Watch {
     private BroadcastReceiver receiver;
     /** The permissions held when the watching began: a change starts it again ({@link #again}). */
     private String with = "";
+    /** Nothing was heard yet since the watching began: the first state is what was already so. */
+    private boolean fresh;
 
     CallsWatch(Context context) {
         this.context = context;
@@ -110,6 +112,7 @@ final class CallsWatch implements CallsHub.Watch {
     @SuppressWarnings("deprecation")   // PhoneStateListener and the number extra: what Android before 12 has
     private void start() {
         with = held();
+        fresh = true;
         CallsHub h = hub;
         if (h == null) return;
         if (!Calls.granted(context, Calls.PHONE_STATE)) {
@@ -158,6 +161,8 @@ final class CallsWatch implements CallsHub.Watch {
             @Override
             public void onReceive(Context c, Intent i) {
                 if (TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(i.getAction())) {
+                    // The broadcast that says the call is over names its number too: not the next call's.
+                    if (TelephonyManager.EXTRA_STATE_IDLE.equals(i.getStringExtra(TelephonyManager.EXTRA_STATE))) return;
                     who(i.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER));
                 } else {
                     mute();
@@ -209,8 +214,11 @@ final class CallsWatch implements CallsHub.Watch {
             }
         }
         if (label != null) h.line(label);
-        h.phone(all == TelephonyManager.CALL_STATE_RINGING ? CallTracker.Phone.RINGING
-                : all == TelephonyManager.CALL_STATE_OFFHOOK ? CallTracker.Phone.OFFHOOK : CallTracker.Phone.IDLE);
+        CallTracker.Phone state = all == TelephonyManager.CALL_STATE_RINGING ? CallTracker.Phone.RINGING
+                : all == TelephonyManager.CALL_STATE_OFFHOOK ? CallTracker.Phone.OFFHOOK : CallTracker.Phone.IDLE;
+        if (fresh) h.found(state);
+        else h.phone(state);
+        fresh = false;
         if (all != TelephonyManager.CALL_STATE_IDLE) mute();
     }
 

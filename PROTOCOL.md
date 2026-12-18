@@ -1636,7 +1636,7 @@ receiver → (nothing: the next calls says it)  or {"t":"error","code":C,"for":"
   computer finds the phone among its Bluetooth devices.
 - **`calls`** (schema `calls`): all of the phone's calls, every time: one that is no longer listed is over.
   `id` names a call for as long as it lasts, never used again on that connection. `state`: `ringing` (incoming, not
-  answered), `dialing` (outgoing, not answered yet), `active`, `held`, `ended`. `dir`: `in` or `out`. An `ended` call is listed
+  answered), `dialing` (outgoing, not answered yet), `active`, `held`, `ended`. `dir`: `in` or `out`, left out for a call that was already up when the phone began to watch. An `ended` call is listed
   once, with `end`: `missed` (rang and nobody answered), `declined` (declined here or from a computer), `remote` or
   `local` (who hung up, when the phone knows), else `ended`. `number`: as the network gave it; left out when the
   number is withheld or the phone may not read it. `name`: the contact's name when the phone may look it up. `line`:
@@ -1732,7 +1732,9 @@ with `key`. *Up*, the computer's microphone: from the computer to the phone's po
 keys, as each stream counts its own sequence from 0 and a nonce must not repeat under one key). Each side takes
 packets only from the control connection's address. `audio` in `start` is what the computer sends up and would like
 down; in `ready`, what the phone sends down: `audio/opus` or `audio/pcm`, mono (`channels` 1), `rate` 48000 for Opus
-(the phone resamples the call's 8 or 16 kHz), frames of 10 or 20 ms. Both streams are played at once, without the
+(the phone resamples the call's 8 or 16 kHz), frames of 10 or 20 ms. A frame goes in one datagram (section 4), so PCM is
+16000 Hz in 10 or 20 ms frames or 48000 Hz in 10 ms ones (a 48000 Hz frame of 20 ms is 1920 bytes); the Android
+phone carries only `audio/pcm` yet and answers `codec` to an Opus `start`. Both streams are played at once, without the
 playout delay of 4k (D = 0): the jitter buffer is the receiver's own, 40 ms at most. The streams end with the call,
 with `stop`, or with the control connection; `R`: `call_ended`, `stopped`, `failed`. One computer at a time
 (`busy` to another). The same pair of streams is what an intercom between two Luch devices will use; echo

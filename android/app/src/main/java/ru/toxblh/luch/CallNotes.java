@@ -24,6 +24,20 @@ public class CallNotes extends NotificationListenerService {
         return on != null && on.contains(new ComponentName(c, CallNotes.class).flattenToString());
     }
 
+    /**
+     * Bound, perhaps in the middle of a call (Luch started again, the access just given): the call notification that
+     * is already up is read too.
+     */
+    @Override
+    public void onListenerConnected() {
+        try {
+            StatusBarNotification[] up = getActiveNotifications();
+            for (int i = 0; up != null && i < up.length; i++) onNotificationPosted(up[i]);
+        } catch (RuntimeException e) {
+            Log.w(LuchService.TAG, "calls: the notifications could not be read: " + CallRedact.failure(e));
+        }
+    }
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         try {

@@ -18,6 +18,16 @@ import java.util.List;
 final class CallTracker {
     enum Phone { IDLE, RINGING, OFFHOOK }
 
+    /** Milliseconds that only go forward. */
+    interface Clock {
+        long now();
+    }
+
+    /** How long a number or name heard before its call waits for it (the dialer's notification may come first). */
+    static final long EARLY_MS = 5_000;
+    /** How long after the last call ended a number or name is taken for that call's, come late, and dropped. */
+    static final long LATE_MS = 2_000;
+
     /** One call of a snapshot; the fields a phone does not know stay null. */
     static final class Call {
         final String id;
@@ -49,7 +59,9 @@ final class CallTracker {
     private String dialed;
     /** Who the other side is, heard before the call it belongs to (the dialer's notification may come first). */
     private String earlyNumber, earlyName;
+    private long earlyAt, endedAt = Long.MIN_VALUE / 2;
     private String line;
+    private final Clock clock;
 
     CallTracker() {
         this(1);
@@ -57,7 +69,12 @@ final class CallTracker {
 
     /** {@code firstId}: the first call's id; ids count up from it and are never used again. */
     CallTracker(int firstId) {
+        this(firstId, () -> System.nanoTime() / 1_000_000);
+    }
+
+    CallTracker(int firstId, Clock clock) {
         nextId = firstId;
+        this.clock = clock;
     }
 
     /** The telephony's state changed. True when the list did. */
@@ -83,7 +100,8 @@ final class CallTracker {
                     }
                 } else {
                     Call c = add("active", "out");
-                    if (c.number == null) c.number = dialed;
+                    // What a computer asked to dial is this call's number, whatever was heard before it.
+                    if (dialed != null) c.number = dialed;
                 }
                 dialed = null;
                 break;
@@ -96,6 +114,7 @@ final class CallTracker {
                 dialed = null;
                 earlyNumber = null;
                 earlyName = null;
+                endedAt = clock.now();
                 muted = false;
                 break;
         }
@@ -105,10 +124,23 @@ final class CallTracker {
         return true;
     }
 
+    /**
+     * The telephony's state when the watching began. A call already up then is listed, but which way it went is
+     * not known: it has no {@code dir}. True when the list changed.
+     */
+    synchronized boolean found(Phone now) {
+        if (now != Phone.OFFHOOK || phone != Phone.IDLE) return phone(now);
+        phone = now;
+        add("active", null);
+        return true;
+    }
+
     private Call add(String state, String dir) {
         Call c = new Call(String.valueOf(nextId++), state, dir);
-        c.number = earlyNumber;
-        c.name = earlyName;
+        if (clock.now() - earlyAt <= EARLY_MS) {
+            c.number = earlyNumber;
+            c.name = earlyName;
+        }
         c.line = line;
         earlyNumber = null;
         earlyName = null;
@@ -134,15 +166,19 @@ final class CallTracker {
 
     /**
      * Who the other side of the newest call is; null leaves what is known. Before any call it is kept for the next
-     * one. True when the list changed.
+     * one, for {@link #EARLY_MS}; just after one it is dropped. True when the list changed.
      */
     synchronized boolean identity(String number, String name) {
         number = blank(number);
         name = blank(name);
         Call c = newest();
         if (c == null) {
+            // Just after a call: that call's, come late (the telephony's last broadcast, the dialer's notification
+            // changing as it goes). The next call must not get it.
+            if (clock.now() - endedAt < LATE_MS) return false;
             if (number != null) earlyNumber = number;
             if (name != null) earlyName = name;
+            earlyAt = clock.now();
             return false;
         }
         boolean changed = false;

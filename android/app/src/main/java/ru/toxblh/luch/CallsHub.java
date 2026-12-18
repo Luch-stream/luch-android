@@ -171,6 +171,11 @@ final class CallsHub {
         if (tracker.phone(state)) tell();
     }
 
+    /** The state the telephony was in when the watching began: a call already up is of unknown direction. */
+    synchronized void found(CallTracker.Phone state) {
+        if (tracker.found(state)) tell();
+    }
+
     /** Who the other side is; ignored unless the person chose "Show who is calling". */
     synchronized void identity(String number, String name) {
         if (!consent.who()) return;
