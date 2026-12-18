@@ -5,7 +5,7 @@ Luch pushes a screen, a window, a video or photos from a computer (the *sender*)
 finds and starts a session. v0 is discovery and the control channel in plain TCP; v1 is the same channel over TLS,
 with pairing (section 3a) and sealed media (section 4). How it is kept safe, and why so, is in section 8.
 
-The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`) are written down exactly,
+The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`, `calls`, `call_cmd`, `call_voice`) are written down exactly,
 field by field, in [protocol/schema](protocol/schema) (JSON Schema, draft 2020-12): every implementation checks what it
 sends against them, and reads what older versions sent (`protocol/legacy`). [protocol/README.md](protocol/README.md)
 says how. Where this text and a schema differ, fix whichever is wrong in the same change.
@@ -1601,6 +1601,94 @@ after those of 4o.
 - **A mirror** is started on the new TV as a second session while the first goes on; once its first picture is
   shown the first session ends. A sender that can hold one session only ends the old one right after the new one's
   `start` is accepted; a failure then says the words without `Still on` (the old show is gone).
+
+## 4r. Phone calls on a computer
+
+A phone that runs Luch tells the computers its person chose about its phone calls, and they answer, decline, hang up
+and dial on it, as a Mac does for an iPhone. The phone is the *receiver* here (it holds the TLS port and the list of
+paired computers, section 3a) and the computer the *sender*, on a connection of its own that shows nothing. The
+call's card and its buttons always go over Luch; its voice goes over Bluetooth hands-free (HFP) where the phone and
+the computer are also paired there, and, as an experiment, over Luch itself (below). Off until the phone's person
+turns it on, per computer.
+
+```
+receiver → welcome.calls = {"v":1,"can":["answer","decline","hangup","dial","mute"],"voice":[],"bt_name":"Pixel 8"}
+sender   → hello "want":["calls"]                         subscribes: quiet, as "control" (4o)
+receiver → {"t":"calls","calls":[{"id":"7","state":"ringing","dir":"in","number":"+15550100","name":"Alice",
+            "line":"SIM 1"}],"muted":false}               at once after the welcome, then on every change
+sender   → {"t":"call_cmd","do":"answer"|"decline"|"hangup","id":"7"}
+         | {"t":"call_cmd","do":"dial","number":"+15550100"}
+         | {"t":"call_cmd","do":"tones","id":"7","tones":"12#"}
+         | {"t":"call_cmd","do":"mute","on":true}
+receiver → (nothing: the next calls says it)  or {"t":"error","code":C,"for":"call_cmd","detail":"..."}
+```
+
+- **Who is told.** Only a sender paired over TLS (never the plain port) that the phone's person switched calls on
+  for, by its pinned certificate; the switch is off for every computer until then, and forgetting the pairing
+  forgets it. Only such a sender's welcome has `calls`, a probe's too; to anyone else the phone says nothing of
+  calls, not even that it could. Nothing is pushed without `calls` in the hello's `want`; such a connection is let in
+  quietly (4o, "Staying subscribed") and gets the welcome, `calls` and pings. `call_cmd` from anyone else is
+  answered `not_allowed`.
+- **`welcome.calls`** (schema `welcome`). `v`: 1. `can`: the `do`s this phone carries out now, with the permissions
+  it has (an Android phone never lists `tones`: only the dialer may send them; they go over HFP). `voice`: the ways
+  the voice can travel besides the phone's own speaker: `luch` when the experiment below is on and can work; HFP is
+  not listed, the computer finds it itself. `bt_name`: the phone's Bluetooth name when it may read it, by which a
+  computer finds the phone among its Bluetooth devices.
+- **`calls`** (schema `calls`): all of the phone's calls, every time: one that is no longer listed is over.
+  `id` names a call for as long as it lasts, never used again on that connection. `state`: `ringing` (incoming, not
+  answered), `dialing` (outgoing, not answered yet), `active`, `held`, `ended`. `dir`: `in` or `out`. An `ended` call is listed
+  once, with `end`: `missed` (rang and nobody answered), `declined` (declined here or from a computer), `remote` or
+  `local` (who hung up, when the phone knows), else `ended`. `number`: as the network gave it; left out when the
+  number is withheld or the phone may not read it. `name`: the contact's name when the phone may look it up. `line`:
+  the SIM or account in words, on a phone with several. `muted`: the phone's microphone is muted in the call. A phone
+  says what it knows: Android's public API does not tell `dialing` from `active` nor `held` from `active`, so an
+  Android phone says `active` for both and never `held`.
+- **`call_cmd`** (schema `call_cmd`). `answer` and `decline` a `ringing` call; `hangup` any call, all of them
+  without `id`; `dial` a `number` (digits, `+`, `*`, `#`, and `,` or `;` for pauses; at most 64); `tones` in a call
+  (DTMF: digits, `*`, `#`, `A`–`D`); `mute` with `on`. Refused with `error`, `for` `call_cmd`: `not_allowed` (calls
+  are not on for this computer), `no_call` (no such call, or not in that state), `cannot` (a `do` not in `can`),
+  `no_permission` (the phone's person took the permission away), `failed` (the phone's telephony refused; `detail`
+  says how). Two computers at once: the first answer wins, the other hears `no_call`; both hear the next `calls`.
+- **Privacy.** Numbers and names go only inside `calls` and `call_cmd`, on the paired TLS connection, to the
+  computers switched on. Neither side writes them to its log, a crash or problem report or any counter: a call is
+  logged by its `id`, state and direction, a number as its count of digits. Every implementation has a test that
+  its log lines and reports of a call hold no digit of its number and no part of its name.
+- **On the computer.** A ringing call is a notification with the name (else the number, else "Unknown caller"), the
+  phone's name, Answer and Decline; a missed one a notification that stays. luchd: `dev.luch.Calls1` (docs/calls.md),
+  `luchctl call`.
+
+**Voice over Bluetooth (the baseline).** Luch carries no voice here. A computer that is the phone's hands-free
+(HFP, the computer in the HF role: PipeWire's `org.pipewire.Telephony`, or oFono) sees the same call there, and
+does `answer`, `dial`, `hangup` and `tones` through it, so that the phone sends the voice to the computer as to a
+headset; it finds the phone's call there by its state and number, or by `bt_name`. With no such link the commands
+go over Luch and the voice stays on the phone: the computer says so ("control only"), it never pretends.
+
+**Voice over Luch (experimental).** Off by default, and only where the phone can take a call's voice at all: an
+Android phone needs shell-level access (Shizuku) for `CALL_AUDIO_INTERCEPTION` on Android 13+, and a modem that
+supports it. The phone then lists `luch` in `calls.voice`.
+
+```
+sender   → {"t":"call_voice","do":"start","id":"7","port":P,
+            "audio":{"codec":"audio/opus","rate":48000,"channels":1,"frame_ms":20}}
+receiver → {"t":"call_voice","state":"ready","id":"7","port":Q,"crypt":"aes-128-gcm",
+            "key":"<base64, 16 bytes>","key_up":"<base64, 16 bytes>",
+            "audio":{"codec":"audio/opus","rate":48000,"channels":1,"frame_ms":20}}
+         or {"t":"error","code":"voice_unavailable"|"no_call"|"not_allowed"|"codec","for":"call_voice","detail":"..."}
+either   → {"t":"call_voice","do":"stop"}        receiver → {"t":"call_voice","state":"stopped","reason":R}
+```
+
+Two sound streams of section 4, each as a session's sound is: kind 2, one frame a datagram, the same header, pts,
+redundant copies and sealing. *Down*, the far end's voice: from the phone to the computer's UDP port `P`, sealed
+with `key`. *Up*, the computer's microphone: from the computer to the phone's port `Q`, sealed with `key_up` (two
+keys, as each stream counts its own sequence from 0 and a nonce must not repeat under one key). Each side takes
+packets only from the control connection's address. `audio` in `start` is what the computer sends up and would like
+down; in `ready`, what the phone sends down: `audio/opus` or `audio/pcm`, mono (`channels` 1), `rate` 48000 for Opus
+(the phone resamples the call's 8 or 16 kHz), frames of 10 or 20 ms. Both streams are played at once, without the
+playout delay of 4k (D = 0): the jitter buffer is the receiver's own, 40 ms at most. The streams end with the call,
+with `stop`, or with the control connection; `R`: `call_ended`, `stopped`, `failed`. One computer at a time
+(`busy` to another). The same pair of streams is what an intercom between two Luch devices will use; echo
+cancelling is each end's own business, on its microphone before it sends (luchd: PipeWire's
+`libpipewire-module-echo-cancel` between the microphone and the up stream, with the down stream as its reference).
 
 ## 5. What the receiver can do (`hw`, `bench` in welcome)
 
