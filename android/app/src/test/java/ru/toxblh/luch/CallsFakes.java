@@ -117,7 +117,17 @@ final class CallsFakes {
         Boolean watching;
         String voiceUnavailable = "no shell access";
         CallVoice.Port port;
-        final CallsHub hub = new CallsHub(consent, () -> paired, phone, on -> watching = on, new CallsHub.Voices() {
+        final CallsHub hub = new CallsHub(consent, () -> paired, phone, new CallsHub.Watch() {
+            @Override
+            public void watching(boolean on) {
+                watching = on;
+            }
+
+            @Override
+            public boolean permitted() {
+                return permitted;
+            }
+        }, new CallsHub.Voices() {
             @Override
             public String unavailable() {
                 return voiceUnavailable;
@@ -129,11 +139,63 @@ final class CallsFakes {
             }
         }, lines::add);
 
+        /** The phone's person: what they were asked, answered by the test. */
+        final List<String> asked = new ArrayList<>();
+        CallsHub.Answer answer;
+        /** What was said on computers' ask ports. */
+        final List<String> told = new ArrayList<>();
+        final Radio radio = new Radio();
+        long now = 1_000_000;
+        boolean permitted = true;
+
+        {
+            hub.wire((fp, name, want, a) -> {
+                asked.add(name + " wants " + want);
+                answer = a;
+            }, (fp, mode) -> told.add(fp + " " + mode), new CallsBt(radio, () -> now), () -> now);
+        }
+
         /** Pairs a computer and switches calls on for it. */
         Rig on(String fp) {
             paired.add(fp);
             hub.set(fp, true);
             return this;
+        }
+    }
+
+    /** The phone's Bluetooth: bonds as told. */
+    static final class Radio implements CallsBt.Radio {
+        String problem;
+        final Set<String> bonded = new HashSet<>(), hfp = new HashSet<>();
+        final List<String> did = new ArrayList<>();
+        boolean refuses;
+        CallsBt.Events events;
+
+        @Override
+        public String problem() {
+            return problem;
+        }
+
+        @Override
+        public boolean bonded(String addr) {
+            return bonded.contains(addr);
+        }
+
+        @Override
+        public boolean bond(String addr, CallsBt.Events e) {
+            did.add("bond " + addr);
+            events = e;
+            return !refuses;
+        }
+
+        @Override
+        public boolean hfp(String addr) {
+            return hfp.contains(addr);
+        }
+
+        @Override
+        public void done() {
+            did.add("done");
         }
     }
 }

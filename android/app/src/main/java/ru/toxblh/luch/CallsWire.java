@@ -27,12 +27,102 @@ final class CallsWire {
 
     /** {@code welcome.calls}: what this phone carries out now, how the voice can travel, its Bluetooth name. */
     static JSONObject welcome(Collection<String> can, boolean voiceLuch, String btName) throws JSONException {
+        return welcome(CallsConsent.VOICE, can, voiceLuch, btName);
+    }
+
+    /**
+     * {@code welcome.calls} by the computer's setting ("Three settings"): {@code off} says only that, with nothing in
+     * {@code can}; {@code notify} only Decline; {@code voice} everything the phone can do, how the voice can travel
+     * besides Bluetooth, and its Bluetooth name.
+     */
+    static JSONObject welcome(String mode, Collection<String> can, boolean voiceLuch, String btName)
+            throws JSONException {
         JSONArray c = new JSONArray();
-        for (String d : DOS) if (can.contains(d)) c.put(d);
-        JSONObject o = new JSONObject().put("v", 1).put("can", c)
-                .put("voice", voiceLuch ? new JSONArray().put("luch") : new JSONArray());
+        boolean voice = CallsConsent.VOICE.equals(mode), notify = CallsConsent.NOTIFY.equals(mode);
+        for (String d : DOS) if (can.contains(d) && (voice || (notify && d.equals("decline")))) c.put(d);
+        JSONObject o = new JSONObject().put("v", 1).put("mode", voice ? mode : notify ? mode : CallsConsent.OFF)
+                .put("can", c);
+        if (!voice) return o;
+        o.put("voice", voiceLuch ? new JSONArray().put("luch") : new JSONArray());
         if (btName != null && !btName.isEmpty()) o.put("bt_name", cut(btName, 248));
         return o;
+    }
+
+    /** {@code calls_setup} from the phone: asking; set with the welcome.calls of now; refused with why. */
+    static JSONObject setupAsking() {
+        return put(put(new JSONObject(), "t", "calls_setup"), "state", "asking");
+    }
+
+    static JSONObject setupSet(String mode, JSONObject calls) {
+        return put(put(put(put(new JSONObject(), "t", "calls_setup"), "state", "set"), "mode", mode), "calls", calls);
+    }
+
+    static JSONObject setupRefused(String mode, String reason) {
+        return put(put(put(put(new JSONObject(), "t", "calls_setup"), "state", "refused"), "mode", mode), "reason",
+                reason);
+    }
+
+    /** The one line on a computer's ask port (4n's channel): the setting changed on the phone. */
+    static JSONObject setupTold(String id, String name, String mode) {
+        return put(put(put(put(new JSONObject(), "t", "calls_setup"), "id", id), "name", cut(name, 200)), "mode", mode);
+    }
+
+    /** The setting a computer's {@code calls_setup} wants, or null when it names none. */
+    static String setupWant(JSONObject msg) {
+        String w = text(msg, "want");
+        return CallsConsent.OFF.equals(w) || CallsConsent.NOTIFY.equals(w) || CallsConsent.VOICE.equals(w) ? w : null;
+    }
+
+    /** {@code calls_bt} from the phone. */
+    static JSONObject bt(String state) {
+        return put(put(new JSONObject(), "t", "calls_bt"), "state", state);
+    }
+
+    static JSONObject btConfirm(int passkey) {
+        return put(bt("confirm"), "passkey", passkey(passkey));
+    }
+
+    static JSONObject btConnected() {
+        return put(bt("connected"), "hfp", true);
+    }
+
+    static JSONObject btFailed(String reason, String detail) {
+        JSONObject o = put(bt("failed"), "reason", reason);
+        return detail == null ? o : put(o, "detail", detail);
+    }
+
+    /** The phone asks the computer to begin the pairing: it answers with its adapter's address. */
+    static JSONObject btPairPlease() {
+        return put(put(new JSONObject(), "t", "calls_bt"), "do", "pair");
+    }
+
+    /** The six digits a pairing shows: Android hands the passkey over as a number, without its leading zeros. */
+    static String passkey(int key) {
+        return String.format(java.util.Locale.ROOT, "%06d", Math.abs(key) % 1_000_000);
+    }
+
+    private static final Pattern ADDR = Pattern.compile("[0-9A-F]{2}(:[0-9A-F]{2}){5}");
+
+    /** A computer's {@code calls_bt}: {@code do} pair (with its adapter's address) or check. */
+    static final class Bt {
+        String what, addr, name;
+    }
+
+    static Bt bt(JSONObject msg) {
+        Bt b = new Bt();
+        b.what = text(msg, "do");
+        b.addr = text(msg, "addr");
+        if (b.addr != null && !ADDR.matcher(b.addr).matches()) b.addr = null;
+        b.name = text(msg, "name");
+        return b;
+    }
+
+    private static JSONObject put(JSONObject o, String key, Object value) {
+        try {
+            return o.put(key, value);
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     /** {@code calls}: all of them, every time. */

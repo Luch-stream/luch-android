@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shizuku's provider (the experimental voice of phone calls): only where Android can hand out a call's sound. -->
+    <bool name="calls_shell">false</bool>
+</resources>

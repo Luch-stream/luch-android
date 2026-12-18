@@ -102,7 +102,10 @@ jobs:
           ./gradlew --no-daemon $args assembleFdroidRelease
           ./gradlew --no-daemon $args -PluchReportDsn="$REPORT_DSN" assembleGithubRelease
           # Every native library loads on a device with 16 KB pages (Android 15+, required by Play).
+          ./gradlew --no-daemon $args assemblePlayRelease
           ../tools/check_16kb.sh --require-libs app/build/outputs/apk/*/release/*.apk
+          # Play's build asks for no permission Play restricts; the others have the full set (docs/calls.md).
+          ../tools/check_permissions.sh app/build/outputs/apk/*/release/*.apk
           mkdir -p ../dist
           for f in app/build/outputs/apk/github/release/*.apk; do
             case "$f" in

@@ -308,7 +308,7 @@ final class ControlServer {
                         if (token != null) w.put("token", token);
                         send(out, w);
                         MirrorSession.Control ctl = control;
-                        // A paired computer switched on for calls that asks hears of them from now on (4r).
+                        // A paired computer that asks hears of calls from now on, or, while off, may set them up (4r).
                         CallsHub calls = secure && wants(msg, CallsWire.WANT) ? Calls.hub(context) : null;
                         String callsFp = secure ? Pairing.hex(fp) : null;
                         Luch.Peer peer = new Luch.Peer(peerId, peerName, address);
@@ -614,6 +614,25 @@ final class ControlServer {
                                 ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
                                 : calls.command(secure ? Pairing.hex(fp) : null, secure, msg);
                         if (no != null) send(out, no);
+                        break;
+                    }
+                    case "calls_setup": {
+                        // The three settings (4r): more than the computer has is asked about on the phone.
+                        CallsHub calls = Calls.hub(context);
+                        JSONObject no = calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.setup(control, secure ? Pairing.hex(fp) : null, secure, peerName, msg);
+                        if (no != null) send(out, no);
+                        break;
+                    }
+                    case "calls_bt": {
+                        // Bluetooth paired over Luch (4r): only for a computer whose setting is voice.
+                        CallsHub calls = Calls.hub(context);
+                        JSONObject no = calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.bt(control, secure ? Pairing.hex(fp) : null, secure, msg);
+                        if (no != null) send(out, no);
+                        else Calls.ticking(calls);
                         break;
                     }
                     case "call_voice": {
@@ -1111,7 +1130,7 @@ final class ControlServer {
         w.input = Caps.input(context);
         w.touchPoints = Caps.touchPoints(context);
         w.bench = Bench.cached(context);
-        // Phone calls (4r): said only to a paired computer the person switched them on for; to anyone else, nothing.
+        // Phone calls (4r): a paired computer hears its setting (off too, to offer the setup); anyone else, nothing.
         CallsHub calls = fp == null ? null : Calls.hub(context);
         if (calls != null) w.calls = calls.welcome(fp, secure);
         return w.json();

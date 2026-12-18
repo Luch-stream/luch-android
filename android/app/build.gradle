@@ -198,6 +198,12 @@ java {
 }
 
 dependencies {
+    // Shell access for the experimental voice of phone calls (docs/calls.md, ShizukuShell): Shizuku's client, MIT,
+    // Java and AIDL only (no native code, so the F-Droid build takes it). It needs Android 7.0 where this app runs
+    // on 5.0: the manifest overrides that, and nothing of it is touched below Android 13.
+    def shizuku = '13.1.5'
+    implementation "dev.rikka.shizuku:api:$shizuku"
+    implementation "dev.rikka.shizuku:provider:$shizuku"
     // The media player (PROTOCOL.md 4b): HLS with fMP4 and separate audio, DASH, Smooth Streaming and the rest that
     // Android's MediaPlayer cannot play. 1.8 is the last Media3 that still runs on Android 5.0 (minSdk 21).
     def media3 = '1.8.0'

@@ -34,9 +34,15 @@ public class CallsHubTest {
         r.paired.add(FP);
         r.paired.add(OTHER);
         CallsFakes.Computer pc = new CallsFakes.Computer();
-        // Off for everyone at first: nothing of calls in the welcome, no pushes, no commands, no watching.
-        assertNull(r.hub.welcome(FP, true));
-        assertFalse(r.hub.joined(pc, FP, true, pc));
+        // Off for everyone at first: the welcome says only that, no pushes, no commands, no watching.
+        assertTrue(CallsFakes.same(r.hub.welcome(FP, true),
+                CallsFakes.example("welcome", "android-phone-calls-off").getJSONObject("calls")));
+        CallsFakes.Computer setup = new CallsFakes.Computer();
+        assertTrue("let in for the setup only", r.hub.joined(setup, FP, true, setup));
+        r.hub.phone(RINGING);
+        r.hub.phone(IDLE);
+        assertTrue("off: not a word about a call", setup.got.isEmpty());
+        r.hub.left(setup);
         assertEquals("not_allowed for call_cmd", code(r.hub.command(FP, true, CallsFakes.example("call_cmd", "dial"))));
         r.hub.refresh();
         assertNull("nobody listens: the telephony is not watched", r.watching);
@@ -47,13 +53,15 @@ public class CallsHubTest {
         assertEquals("[\"answer\",\"decline\",\"hangup\",\"dial\",\"mute\"]", welcome.getJSONArray("can").toString());
         assertEquals("the experiment is off: no way for the voice but the phone's own", 0,
                 welcome.getJSONArray("voice").length());
-        // The same computer on the plain port, another paired computer, a stranger: nothing.
+        assertEquals("voice", welcome.getString("mode"));
+        // The same computer on the plain port, a stranger: nothing. Another paired computer: that it is off.
         assertNull(r.hub.welcome(FP, false));
-        assertNull(r.hub.welcome(OTHER, true));
+        assertEquals("off", r.hub.welcome(OTHER, true).getString("mode"));
+        assertEquals(0, r.hub.welcome(OTHER, true).getJSONArray("can").length());
         assertNull(r.hub.welcome("cc33", true));
         assertNull(r.hub.welcome(null, false));
         assertFalse(r.hub.joined(new Object(), FP, false, pc));
-        assertFalse(r.hub.joined(new Object(), OTHER, true, pc));
+        assertFalse(r.hub.joined(new Object(), "cc33", true, pc));
         assertEquals("not_allowed for call_cmd", code(r.hub.command(OTHER, true, CallsFakes.example("call_cmd", "answer"))));
         assertEquals("not_allowed for call_cmd", code(r.hub.command(FP, false, CallsFakes.example("call_cmd", "answer"))));
         assertEquals("not_allowed for call_voice",
@@ -207,16 +215,18 @@ public class CallsHubTest {
         r.hub.joined(other, OTHER, true, other);
         r.hub.set(FP, false);
         r.hub.phone(RINGING);
-        assertEquals("switched off: not a word more", 1, pc.got.size());
+        assertEquals("switched off: told so, and not a word more", 2, pc.got.size());
+        assertTrue(CallsFakes.same(pc.last(), CallsFakes.example("calls_setup", "set-off")));
         assertEquals(2, other.got.size());
-        assertNull(r.hub.welcome(FP, true));
+        assertEquals("off", r.hub.welcome(FP, true).getString("mode"));
         // The other's pairing is forgotten on the phone: its switch goes with it, a later pairing starts off.
         r.paired.remove(OTHER);
         r.hub.phone(OFFHOOK);
         assertEquals(2, other.got.size());
         assertEquals("not_allowed for call_cmd", code(r.hub.command(OTHER, true, CallsFakes.example("call_cmd", "hangup"))));
-        r.paired.add(OTHER);
         assertNull(r.hub.welcome(OTHER, true));
+        r.paired.add(OTHER);
+        assertEquals("off", r.hub.welcome(OTHER, true).getString("mode"));
         r.hub.refresh();
         assertEquals("nobody is left: the telephony is let be", Boolean.FALSE, r.watching);
     }

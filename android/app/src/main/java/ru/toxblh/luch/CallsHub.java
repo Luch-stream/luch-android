@@ -13,9 +13,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Phone calls on a computer, the phone's side (PROTOCOL.md 4r): who is told ({@link CallsConsent}: paired computers
- * the person switched on, over TLS only), what they are told ({@link CallTracker}) and what they may ask
- * ({@link CallActions}). {@code ControlServer} brings the connections, {@code CallsWatch} the telephony's events.
+ * Phone calls on a computer, the phone's side (PROTOCOL.md 4r): who is told ({@link CallsConsent}: each paired
+ * computer's setting, off, notify or voice, over TLS only), what they are told ({@link CallTracker}), what they may
+ * ask ({@link CallActions}), how a setting is asked for and changed (calls_setup, {@link Asker}) and the Bluetooth
+ * pairing over Luch (calls_bt, {@link CallsBt}). {@code ControlServer} brings the connections, {@code CallsWatch} the telephony's events.
  * Plain logic, JVM-tested with a fake computer ({@code CallsHubTest}).
  *
  * <p>Nothing here writes a number or a name anywhere but into {@code calls}: the log lines go through
@@ -35,6 +36,29 @@ final class CallsHub {
     /** Told whether anyone is to hear of calls: the telephony is watched only then. */
     interface Watch {
         void watching(boolean on);
+
+        /** Whether the phone may see its calls at all (READ_PHONE_STATE): without it no setting can be turned on. */
+        default boolean permitted() {
+            return true;
+        }
+    }
+
+    /** The phone's person, asked whether a computer may have more of the calls than it has (calls_setup). */
+    interface Asker {
+        /** Shows "<name> wants ..." for {@code want} (notify or voice); exactly one of the answer's methods follows. */
+        void ask(String fp, String name, String want, Answer answer);
+    }
+
+    interface Answer {
+        void allow();
+
+        /** {@code reason}: denied, dismissed or timeout. */
+        void deny(String reason);
+    }
+
+    /** Tells a computer with no calls connection that its setting changed, on its ask port (4n's channel). */
+    interface Teller {
+        void tell(String fp, String mode);
     }
 
     /** The log. */
@@ -54,10 +78,13 @@ final class CallsHub {
     private static final class Sub {
         final String fp;
         final Sink sink;
+        /** The same object for a whole pairing, so that leaving ends what was this connection's. */
+        final CallsBt.Out bt;
 
         Sub(String fp, Sink sink) {
             this.fp = fp;
             this.sink = sink;
+            this.bt = sink::send;
         }
     }
 
@@ -67,6 +94,16 @@ final class CallsHub {
     private final Watch watch;
     private final Voices voices;
     private final Lines log;
+    private Asker asker = (fp, name, want, answer) -> answer.deny("timeout");
+    private Teller teller = (fp, mode) -> { };
+    private CallsBt bt;
+    private CallTracker.Clock clock = () -> System.nanoTime() / 1_000_000;
+    /** A question is up on the phone: another computer's is busy. */
+    private boolean asking;
+    /** Per computer, when its questions were denied: three within an hour and it is not asked about for a while. */
+    private final Map<String, java.util.ArrayDeque<Long>> denies = new java.util.HashMap<>();
+    static final int DENIES = 3;
+    static final long DENY_WINDOW_MS = 60 * 60_000L;
     private final CallTracker tracker = new CallTracker();
     private final Map<Object, Sub> subs = new LinkedHashMap<>();
     private String btName;
@@ -87,6 +124,14 @@ final class CallsHub {
         return consent;
     }
 
+    /** The parts that reach outside the hub: the question on the phone, the ask port, Bluetooth, the clock. */
+    synchronized void wire(Asker asker, Teller teller, CallsBt bt, CallTracker.Clock clock) {
+        if (asker != null) this.asker = asker;
+        if (teller != null) this.teller = teller;
+        if (bt != null) this.bt = bt;
+        if (clock != null) this.clock = clock;
+    }
+
     /** At the receiver's start, and whenever a switch or a permission changed: watch the telephony, or stop. */
     synchronized void refresh() {
         consent.keep(paired.fingerprints());
@@ -96,14 +141,188 @@ final class CallsHub {
             watch.watching(on);
             log.line("calls: " + (on ? "watching the phone's calls for the computers switched on" : "not watching"));
         }
-        if (!on) drop(null);
     }
 
-    /** The person switched calls on or off for the computer paired under {@code fp}. */
+    /** As {@link #set(String, String)}: on is {@code voice}. */
     synchronized void set(String fp, boolean on) {
-        consent.set(fp, on);
-        if (!on) drop(fp);
+        set(fp, on ? CallsConsent.VOICE : CallsConsent.OFF);
+    }
+
+    /**
+     * The setting of the computer paired under {@code fp} is {@code mode} from now on (the person chose it on the
+     * phone, or allowed what the computer asked for): its calls connections hear {@code set}, and the calls when it
+     * now gets them; with no such connection the computer is told on its ask port.
+     */
+    synchronized void set(String fp, String mode) {
+        String was = consent.mode(fp);
+        consent.set(fp, mode);
         refresh();
+        mode = consent.mode(fp);
+        if (!CallsConsent.VOICE.equals(mode)) {
+            for (Map.Entry<Object, Sub> e : subs.entrySet()) {
+                if (fp.equals(e.getValue().fp) && voiceOwner == e.getKey()) stopVoice("stopped");
+            }
+        }
+        if (mode.equals(was)) return;
+        log.line("calls: a computer's setting is " + mode + " now (was " + was + ")");
+        boolean told = false;
+        for (Sub s : new ArrayList<>(subs.values())) {
+            if (!fp.equals(s.fp)) continue;
+            told = true;
+            s.sink.send(CallsWire.setupSet(mode, welcome(fp, true)));
+            if (CallsConsent.rank(was) == 0 && CallsConsent.rank(mode) > 0) {
+                try {
+                    s.sink.send(CallsWire.calls(tracker.current(), tracker.muted()));
+                } catch (JSONException impossible) {
+                    throw new IllegalStateException(impossible);
+                }
+            }
+        }
+        if (!told && paired.fingerprints().contains(fp)) teller.tell(fp, mode);
+    }
+
+    /** The computer's setting when it is paired and on TLS; {@code off} for anyone else. */
+    synchronized String mode(String fp, boolean secure) {
+        return known(fp, secure) ? consent.mode(fp) : CallsConsent.OFF;
+    }
+
+    /** A paired computer over TLS: the only kind that hears anything about calls, the setting included. */
+    private boolean known(String fp, boolean secure) {
+        if (!secure || fp == null) return false;
+        if (paired.fingerprints().contains(fp)) return true;
+        consent.keep(paired.fingerprints());   // its pairing was forgotten: so is its setting
+        return false;
+    }
+
+    /**
+     * A {@code calls_setup} from a computer's connection ({@code who}, as in {@link #joined}; {@code name}: its
+     * hello's): less than it has is done at once, more is asked about on the phone. The answers go to its sink;
+     * returned is only an {@code error} for what is no setup at all, else null.
+     */
+    synchronized JSONObject setup(Object who, String fp, boolean secure, String name, JSONObject msg) {
+        Sub sub = subs.get(who);
+        if (!known(fp, secure) || sub == null) {
+            return CallsWire.error("not_allowed", "calls_setup", "Only a paired computer that wants calls sets them up.");
+        }
+        String want = CallsWire.setupWant(msg);
+        if (want == null) return CallsWire.error("failed", "calls_setup", "no setting asked for");
+        String now = consent.mode(fp);
+        if (CallsConsent.rank(want) <= CallsConsent.rank(now)) {
+            if (want.equals(now)) sub.sink.send(CallsWire.setupSet(now, welcome(fp, true)));
+            else set(fp, want);
+            return null;
+        }
+        long t = clock.now();
+        java.util.ArrayDeque<Long> denied = denies.get(fp);
+        while (denied != null && !denied.isEmpty() && t - denied.peekFirst() >= DENY_WINDOW_MS) denied.pollFirst();
+        if (denied != null && denied.size() >= DENIES) {
+            sub.sink.send(CallsWire.setupRefused(now, "denied"));
+            return null;
+        }
+        if (asking) {
+            sub.sink.send(CallsWire.setupRefused(now, "busy"));
+            return null;
+        }
+        asking = true;
+        sub.sink.send(CallsWire.setupAsking());
+        log.line("calls: a computer asks for " + want + "; the person is asked");
+        Asker a = asker;
+        boolean[] answered = {false};
+        a.ask(fp, name, want, new Answer() {
+            @Override
+            public void allow() {
+                synchronized (CallsHub.this) {
+                    if (answered[0]) return;
+                    answered[0] = true;
+                    asking = false;
+                    if (!watch.permitted()) {
+                        // Allowed, but the phone may not see its calls yet: its settings ask for that, then set it.
+                        sub.sink.send(CallsWire.setupRefused(consent.mode(fp), "no_permission"));
+                        return;
+                    }
+                    if (known(fp, true)) set(fp, want);
+                }
+            }
+
+            @Override
+            public void deny(String reason) {
+                synchronized (CallsHub.this) {
+                    if (answered[0]) return;
+                    answered[0] = true;
+                    asking = false;
+                    if ("denied".equals(reason)) {
+                        java.util.ArrayDeque<Long> d = denies.get(fp);
+                        if (d == null) denies.put(fp, d = new java.util.ArrayDeque<>());
+                        d.addLast(clock.now());
+                    }
+                    log.line("calls: the person did not allow it (" + reason + ")");
+                    sub.sink.send(CallsWire.setupRefused(consent.mode(fp), reason));
+                }
+            }
+        });
+        return null;
+    }
+
+    /**
+     * A {@code calls_bt} from a computer (pair with its adapter's address, or check): only in {@code voice}. The
+     * states go to its sink; returned is an {@code error} to answer with, else null.
+     */
+    synchronized JSONObject bt(Object who, String fp, boolean secure, JSONObject msg) {
+        Sub sub = subs.get(who);
+        if (sub == null || bt == null || !CallsConsent.VOICE.equals(mode(fp, secure))) {
+            return CallsWire.error("not_allowed", "calls_bt", "Bluetooth is paired only for a computer that takes the calls' voice.");
+        }
+        CallsWire.Bt b = CallsWire.bt(msg);
+        CallsBt.Out out = sub.bt;
+        if ("check".equals(b.what)) {
+            bt.check(consent.adapter(fp), out);
+        } else if ("pair".equals(b.what) && b.addr != null) {
+            consent.setAdapter(fp, b.addr);
+            log.line("calls: pairing Bluetooth with a computer");
+            bt.pair(b.addr, out);
+        } else {
+            return CallsWire.error("failed", "calls_bt", "pair needs the adapter's address");
+        }
+        return null;
+    }
+
+    /**
+     * The phone's person starts the Bluetooth pairing: the computer is asked to begin (it answers with its adapter's
+     * address). False when no calls connection of that computer is up, or its setting is not {@code voice}.
+     */
+    synchronized boolean btBegin(String fp) {
+        if (!CallsConsent.VOICE.equals(mode(fp, true))) return false;
+        boolean asked = false;
+        for (Sub s : subs.values()) {
+            if (fp.equals(s.fp) && !asked) {
+                s.sink.send(CallsWire.btPairPlease());
+                asked = true;
+            }
+        }
+        return asked;
+    }
+
+    /** Time passed (about once a second while {@link #btBusy}): a pairing's waits end here. */
+    void tick() {
+        CallsBt b = bt;
+        if (b != null) b.tick();
+    }
+
+    /** The phone's page watches a pairing (null: no more). */
+    void btWatch(CallsBt.Seen seen) {
+        CallsBt b = bt;
+        if (b != null) b.seen = seen;
+    }
+
+    boolean btBusy() {
+        CallsBt b = bt;
+        return b != null && b.busy();
+    }
+
+    /** Whether a calls connection of that computer is up. */
+    synchronized boolean connected(String fp) {
+        for (Sub s : subs.values()) if (s.fp.equals(fp)) return true;
+        return false;
     }
 
     /** The phone's Bluetooth name, when it may be read: by it a computer finds the phone among its devices. */
@@ -111,19 +330,20 @@ final class CallsHub {
         btName = name;
     }
 
-    /** Whether the computer of this certificate is told of calls now: paired, over TLS, switched on. */
+    /** Whether the computer of this certificate is told of calls now: paired, over TLS, not {@code off}. */
     synchronized boolean allowed(String fp, boolean secure) {
-        if (!secure || fp == null || !consent.on(fp)) return false;
-        if (paired.fingerprints().contains(fp)) return true;
-        consent.keep(paired.fingerprints());   // its pairing was forgotten: so is its switch
-        return false;
+        return known(fp, secure) && consent.on(fp);
     }
 
-    /** {@code welcome.calls} for this connection, null (nothing at all about calls) unless it is {@link #allowed}. */
+    /**
+     * {@code welcome.calls} for this connection: to a paired computer over TLS its setting and what goes with it
+     * ({@code off}: only that, so that the computer can offer the setup); null, nothing at all about calls, to
+     * anyone else.
+     */
     synchronized JSONObject welcome(String fp, boolean secure) {
-        if (!allowed(fp, secure)) return null;
+        if (!known(fp, secure)) return null;
         try {
-            return CallsWire.welcome(actions.can(), voiceWorks(), btName);
+            return CallsWire.welcome(consent.mode(fp), actions.can(), voiceWorks(), btName);
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }
@@ -134,35 +354,30 @@ final class CallsHub {
     }
 
     /**
-     * A connection whose hello wants {@code calls} was let in: it hears the calls now and on every change. False
-     * (and nothing sent) when it is not {@link #allowed}.
+     * A connection whose hello wants {@code calls} was let in: it hears the calls now and on every change, unless
+     * its setting is {@code off}: then it is here for the setup only and hears no call. False (and nothing kept)
+     * when it is no paired computer over TLS.
      */
     synchronized boolean joined(Object who, String fp, boolean secure, Sink sink) {
-        if (!allowed(fp, secure)) return false;
+        if (!known(fp, secure)) return false;
         subs.put(who, new Sub(fp, sink));
-        try {
-            sink.send(CallsWire.calls(tracker.current(), tracker.muted()));
-        } catch (JSONException impossible) {
-            throw new IllegalStateException(impossible);
+        if (consent.on(fp)) {
+            try {
+                sink.send(CallsWire.calls(tracker.current(), tracker.muted()));
+            } catch (JSONException impossible) {
+                throw new IllegalStateException(impossible);
+            }
         }
-        log.line("calls: a computer listens (" + subs.size() + " now)");
+        log.line("calls: a computer listens (" + subs.size() + " now, its setting " + consent.mode(fp) + ")");
         return true;
     }
 
     synchronized void left(Object who) {
         if (voiceOwner == who) stopVoice(null);
-        if (subs.remove(who) != null) log.line("calls: a computer left (" + subs.size() + " now)");
-    }
-
-    /** Those of {@code fp} (null: all) hear no more. */
-    private void drop(String fp) {
-        for (java.util.Iterator<Map.Entry<Object, Sub>> i = subs.entrySet().iterator(); i.hasNext(); ) {
-            Map.Entry<Object, Sub> e = i.next();
-            if (fp == null || fp.equals(e.getValue().fp)) {
-                if (voiceOwner == e.getKey()) stopVoice("stopped");
-                i.remove();
-            }
-        }
+        Sub s = subs.remove(who);
+        if (s == null) return;
+        if (bt != null) bt.left(s.bt);
+        log.line("calls: a computer left (" + subs.size() + " now)");
     }
 
     // What the telephony says (CallsWatch).
@@ -214,6 +429,10 @@ final class CallsHub {
             return CallsWire.error("not_allowed", "call_cmd", "Phone calls are not switched on for this computer.");
         }
         CallsWire.Cmd c = CallsWire.cmd(msg);
+        // notify: the card and Decline, nothing else.
+        if (c.bad == null && CallsConsent.NOTIFY.equals(consent.mode(fp)) && !"decline".equals(c.what)) {
+            return CallsWire.error("cannot", "call_cmd", "This computer only shows this phone's calls.");
+        }
         if (c.bad != null) {
             return CallsWire.error(c.what == null || !CallsWire.DOS.contains(c.what) ? "cannot" : "failed",
                     "call_cmd", c.bad);
@@ -274,8 +493,8 @@ final class CallsHub {
      * send, never null. Experimental: {@code voice_unavailable} wherever the phone cannot hand out a call's sound.
      */
     synchronized JSONObject voice(Object who, String fp, boolean secure, InetAddress peer, JSONObject msg) {
-        if (!allowed(fp, secure)) {
-            return CallsWire.error("not_allowed", "call_voice", "Phone calls are not switched on for this computer.");
+        if (!CallsConsent.VOICE.equals(mode(fp, secure))) {
+            return CallsWire.error("not_allowed", "call_voice", "This computer does not take this phone's calls.");
         }
         CallsWire.Voice v = CallsWire.voice(msg);
         if ("stop".equals(v.what)) {

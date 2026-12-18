@@ -166,11 +166,18 @@ jobs:
         run: |
           ./gradlew --no-daemon assembleFdroidRelease
           ./gradlew --no-daemon -PluchReportDsn="$REPORT_DSN" assembleGithubRelease
+          # Google Play's build is only built and checked here, never published from CI.
+          ./gradlew --no-daemon assemblePlayRelease
 
       # Every native library loads on a device with 16 KB pages (Android 15+, required by Play): LOAD segments and
       # the APK's zip alignment (tools/check_16kb.sh).
       - name: 16 KB pages
         run: ../tools/check_16kb.sh --require-libs app/build/outputs/apk/*/release/*.apk
+
+      # Play's build asks for no permission Play restricts (the call log, contacts); the others have the full set
+      # (tools/check_permissions.sh, docs/calls.md).
+      - name: Permissions of each build
+        run: ../tools/check_permissions.sh app/build/outputs/apk/*/release/*.apk
 
       - name: Name the APKs
         run: |

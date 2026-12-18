@@ -96,3 +96,38 @@ streams of PROTOCOL.md 4 over UDP (`CallVoiceTest`, PCM over loopback). The swit
   Android below 16 (lint checks the API levels; nothing ran there), the settings page by hand or by a UI test, a
   computer's Bluetooth hands-free, Shizuku, luchd against this phone (both are tested against the same
   protocol/examples only).
+
+## Three settings, Bluetooth over Luch, the shell (work in progress, 2026-12-18)
+
+Written while the work stopped for a full disk: the plain-Java parts below pass their JVM tests; the Android parts
+compile but none of them has run on a device or an emulator yet, and lint and the three release builds have not
+been run over them. The sections above still describe the first stage (a switch per computer).
+
+- **Settings** (`CallsConsent`, `CallsHub.setup`, tests `CallsSetupTest`): off / notify / voice per pinned
+  certificate; `welcome.calls` to every paired TLS sender (`off`: `{"v":1,"mode":"off","can":[]}`; `notify`:
+  `can` is `["decline"]`); more is asked on the phone (60 s card, one at a time, three denials in an hour end the
+  asking), less is done at once; a change on the phone is said on the calls connection, else on the ask port.
+- **Bluetooth** (`CallsBt` over `BtRadio`, tests `CallsBtTest`): `createBond` to the address the computer told,
+  the passkey of `ACTION_PAIRING_REQUEST` sent on as six digits, `bonded`, then the headset profile's proxy for
+  `connected`, or a reason.
+- **The phone's setup** (`CallsFlow`, tests `CallsFlowTest`; the page `CallsActivity`): the two questions, the
+  screen of why before any permission, the pairing's steps, a plain result.
+- **The shell** (`ShellSteps`, tests `ShellStepsTest`; `ShizukuShell`, `CallShell`): agree, install, start, allow,
+  then a test as the shell; `voice` lists `luch` only after it passed.
+
+What a person still has to tap, and why (from the API, not yet from a device):
+
+- Android's pairing dialog on the phone. `BluetoothDevice.setPairingConfirmation` needs BLUETOOTH_PRIVILEGED,
+  which no installed app can hold. The shell uid holds it (seen on the Android 16 emulator:
+  `dumpsys package com.android.shell` lists BLUETOOTH_PRIVILEGED, BLUETOOTH_CONNECT, CALL_AUDIO_INTERCEPTION and
+  MODIFY_PHONE_STATE as granted), so a shell service could confirm it; that is not written and not tried.
+- The dialog's "allow access to contacts and call history" box: the system's, about PBAP; not needed for the
+  voice and not touched.
+- "Nearby devices" (BLUETOOTH_CONNECT) on Android 12+, once; "Phone" once; with "Show who is calling" the call
+  log and contacts (github, fdroid) or the notification access page (every build, the only way in play).
+- For the shell: installing Shizuku, starting it (wireless debugging or a computer, again after every restart of
+  the phone unless rooted) and its own permission dialog.
+
+Permissions by build, checked by `tools/check_permissions.sh` in CI (not run yet on these changes): play has
+READ_PHONE_STATE, ANSWER_PHONE_CALLS, CALL_PHONE, MODIFY_AUDIO_SETTINGS, BLUETOOTH_CONNECT and none of the ones
+Play restricts; github and fdroid add READ_CALL_LOG and READ_CONTACTS.
