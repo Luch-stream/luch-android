@@ -5,7 +5,7 @@ Luch pushes a screen, a window, a video or photos from a computer (the *sender*)
 finds and starts a session. v0 is discovery and the control channel in plain TCP; v1 is the same channel over TLS,
 with pairing (section 3a) and sealed media (section 4). How it is kept safe, and why so, is in section 8.
 
-The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`, `calls`, `call_cmd`, `call_voice`) are written down exactly,
+The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`, `calls`, `call_cmd`, `call_voice`, `calls_setup`, `calls_bt`) are written down exactly,
 field by field, in [protocol/schema](protocol/schema) (JSON Schema, draft 2020-12): every implementation checks what it
 sends against them, and reads what older versions sent (`protocol/legacy`). [protocol/README.md](protocol/README.md)
 says how. Where this text and a schema differ, fix whichever is wrong in the same change.
@@ -1656,6 +1656,55 @@ receiver → (nothing: the next calls says it)  or {"t":"error","code":C,"for":"
 - **On the computer.** A ringing call is a notification with the name (else the number, else "Unknown caller"), the
   phone's name, Answer and Decline; a missed one a notification that stays. luchd: `dev.luch.Calls1` (docs/calls.md),
   `luchctl call`.
+
+**Three settings, and setting up.** For each paired computer the phone keeps one of three: `voice` (the card, the
+buttons, and the voice on the computer over Bluetooth), `notify` (the card only, with Decline: nothing else is in
+`can`, and no Bluetooth is touched) and `off` (the default: nothing of calls goes there). `welcome.calls.mode` says
+which; a phone with telephony says `{"v":1,"mode":"off","can":[]}` to a paired sender it tells nothing else, so
+that the computer can offer the setup. A welcome with `calls` and no `mode` is `voice`. Either end starts the setup
+and both walk the same steps: "Take calls on this computer?" (yes: `voice`, then Bluetooth below and its check), else
+"Show a notification about calls here?" (yes: `notify`), else `off`.
+
+```
+sender   → {"t":"calls_setup","want":"voice"|"notify"|"off"}       on a connection whose hello wants calls
+receiver → {"t":"calls_setup","state":"asking"}                    the phone's person is asked (only when they are)
+receiver → {"t":"calls_setup","state":"set","mode":M,"calls":{...}}   calls: welcome.calls as it is now
+         or {"t":"calls_setup","state":"refused","mode":M,"reason":"denied"|"dismissed"|"timeout"|"busy"|"no_permission"}
+receiver → {"t":"calls_setup","id":"<receiver id>","name":"Pixel 8","mode":M}   on the sender's ask port (4n), first line
+```
+
+The yes is always the phone's person's: a computer asking for more than it has (`off` → anything, `notify` →
+`voice`) is asked about on the phone ("Linux Laptop wants to take this phone's calls", 60 s, the limits of 3a's
+prompts), with the permissions the mode needs; asking for less is done at once. The phone also sends `set` by itself
+on every calls connection of that computer when its person changes the setting there, and, with no such connection
+(the setting was `off`), says so on the computer's ask port as 4n's channel is made (both certificates, pinned): one
+line, no answer, the computer then connects with `want:["calls"]`. A connection that wants calls is let in while the
+setting is `off` too, for the setup only: it gets no `calls` and may send only `calls_setup`.
+
+**Bluetooth, paired over Luch.** In `voice` the two ends pair their Bluetooth by themselves as far as the systems
+let them, over the connection they already trust:
+
+```
+sender   → {"t":"calls_bt","do":"pair","addr":"AA:BB:CC:DD:EE:FF","name":"Linux Laptop"}   its adapter, pairable now
+receiver → {"t":"calls_bt","do":"pair"}                            the phone asks the computer to begin (it answers with the line above)
+receiver → {"t":"calls_bt","state":"asking"|"pairing"}             a permission is asked for; the bond is being made
+receiver → {"t":"calls_bt","state":"confirm","passkey":"123456"}   the six digits the phone's pairing shows
+either   → {"t":"calls_bt","state":"bonded"}                       this end holds the bond
+either   → {"t":"calls_bt","state":"connected","hfp":true}         this end sees the hands-free link up
+either   → {"t":"calls_bt","state":"failed","reason":R,"detail":"..."}
+sender   → {"t":"calls_bt","do":"check"}                           the phone answers with its state now
+```
+
+A phone cannot read its own Bluetooth address, so the computer tells its adapter's and the phone makes the bond to
+it; the computer's adapter is pairable for 2 minutes from its `pair`. The phone sends on the passkey its system
+shows; the computer confirms the pairing on its side by itself when, and only when, the passkey its Bluetooth asks
+about equals the one that came over Luch within those 2 minutes (it waits up to 10 s for the line), then trusts the
+device and connects hands-free. What the phone's system still asks its person (its own pairing dialog) cannot be
+answered by an app. `R`: `no_bluetooth` (off or absent), `no_permission`, `refused`, `mismatch` (the passkeys
+differ: nothing is confirmed), `timeout`, `not_bonded`, `no_hfp` (bonded, but the hands-free link did not come up;
+`detail` says what is missing). Both ends say `bonded` and `connected` as they see them, so that each shows the
+same result: the voice is counted as working only when both said `connected` with `"hfp":true` and the computer's
+own check of its sound path passed. Only in `voice`: else `not_allowed`.
 
 **Voice over Bluetooth (the baseline).** Luch carries no voice here. A computer that is the phone's hands-free
 (HFP, the computer in the HF role: PipeWire's `org.pipewire.Telephony`, or oFono) sees the same call there, and
