@@ -185,7 +185,9 @@ final class ControlServer {
         for (int i = 0; i < want.length(); i++) {
             String w = want.optString(i);
             // "control" (PROTOCOL.md 4o): a paired device that only watches and controls the show.
-            if (!w.equals(LogShare.MODE) && !w.equals("reports") && !w.equals("control")) return false;
+            // "calls" (4r): a paired computer that only hears of this phone's calls.
+            if (!w.equals(LogShare.MODE) && !w.equals("reports") && !w.equals("control")
+                    && !w.equals(CallsWire.WANT)) return false;
         }
         return true;
     }
@@ -283,7 +285,7 @@ final class ControlServer {
                         if (how == Arrival.PROBE) {
                             // The show in full only to a paired sender's probe (its menu's query, 4e, 4o).
                             boolean paired = secure && gate(context).isPaired(Pairing.hex(fp));
-                            JSONObject w = welcome(secure, paired).put("probe", true);
+                            JSONObject w = welcome(secure, paired, paired ? Pairing.hex(fp) : null).put("probe", true);
                             if (token != null) w.put("token", token);
                             send(out, w);
                             break;
@@ -302,10 +304,13 @@ final class ControlServer {
                         if (secure && !admit(s, in, out, fp, peerId, peerName, address, pairAgain)) return;
                         freshPair = secure && !known;
                         // Past admit a TLS sender is paired: it sees the show in full (4o).
-                        JSONObject w = welcome(secure, secure);
+                        JSONObject w = welcome(secure, secure, secure ? Pairing.hex(fp) : null);
                         if (token != null) w.put("token", token);
                         send(out, w);
                         MirrorSession.Control ctl = control;
+                        // A paired computer that asks hears of calls from now on, or, while off, may set them up (4r).
+                        CallsHub calls = secure && wants(msg, CallsWire.WANT) ? Calls.hub(context) : null;
+                        String callsFp = secure ? Pairing.hex(fp) : null;
                         Luch.Peer peer = new Luch.Peer(peerId, peerName, address);
                         boolean quiet = onlyReport;
                         // A paired one that asks watches the show: show_state from now on (4o). Only on asking: an
@@ -314,6 +319,7 @@ final class ControlServer {
                         Runnable letIn = () -> {
                             allowed.set(true);
                             if (watches) ShowWatch.joined(ctl);
+                            if (calls != null) calls.joined(ctl, callsFp, true, ctl::send);
                             if (quiet) return;   // no toast, no bench, not in the list: nothing on the TV
                             SENDERS.add(ctl);
                             Bench.autoRun(context, ControlServer::broadcastBench);
@@ -625,6 +631,41 @@ final class ControlServer {
                         // The other way round from a mirror's: the computer needs an IDR of the camera (4q).
                         if (secure) CameraHost.session(context).keyframe(control);
                         break;
+                    case "call_cmd": {
+                        // Phone calls on a computer (4r): only a paired computer switched on for them is obeyed.
+                        CallsHub calls = Calls.hub(context);
+                        JSONObject no = calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.command(secure ? Pairing.hex(fp) : null, secure, msg);
+                        if (no != null) send(out, no);
+                        break;
+                    }
+                    case "calls_setup": {
+                        // The three settings (4r): more than the computer has is asked about on the phone.
+                        CallsHub calls = Calls.hub(context);
+                        JSONObject no = calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.setup(control, secure ? Pairing.hex(fp) : null, secure, peerName, msg);
+                        if (no != null) send(out, no);
+                        break;
+                    }
+                    case "calls_bt": {
+                        // Bluetooth paired over Luch (4r): only for a computer whose setting is voice.
+                        CallsHub calls = Calls.hub(context);
+                        JSONObject no = calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.bt(control, secure ? Pairing.hex(fp) : null, secure, msg);
+                        if (no != null) send(out, no);
+                        else Calls.ticking(calls);
+                        break;
+                    }
+                    case "call_voice": {
+                        CallsHub calls = Calls.hub(context);
+                        send(out, calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.voice(control, secure ? Pairing.hex(fp) : null, secure, s.getInetAddress(), msg));
+                        break;
+                    }
                     case "bye":
                         return;
                     default:
@@ -651,6 +692,8 @@ final class ControlServer {
             if (control != null) {
                 SENDERS.remove(control);
                 ShowWatch.left(control);
+                CallsHub calls = Calls.hub(context);
+                if (calls != null) calls.left(control);
                 MirrorSession.stopFromSender(control);
                 PhotoSession.closeFrom(control);
                 MediaCast.closeFrom(control);
@@ -1086,7 +1129,7 @@ final class ControlServer {
     }
 
     /** The welcome; {@code paired}: the sender's certificate is pinned here, it sees the show in full (4o). */
-    private JSONObject welcome(boolean secure, boolean paired) throws JSONException {
+    private JSONObject welcome(boolean secure, boolean paired, String fp) throws JSONException {
         Welcome w = new Welcome();
         w.secure = secure;
         w.tlsPort = tlsPort;
@@ -1114,6 +1157,9 @@ final class ControlServer {
         w.bench = Bench.cached(context);
         // Its camera and microphone for a computer (4q): said over TLS only, where they can be asked for.
         w.camera = secure ? CameraHost.welcome(context) : null;
+        // Phone calls (4r): a paired computer hears its setting (off too, to offer the setup); anyone else, nothing.
+        CallsHub calls = fp == null ? null : Calls.hub(context);
+        if (calls != null) w.calls = calls.welcome(fp, secure);
         return w.json();
     }
 

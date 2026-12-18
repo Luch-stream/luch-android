@@ -41,6 +41,8 @@ final class Welcome {
     int touchPoints;
     /** The kept bench result, or null until there is one. */
     JSONObject bench;
+    /** Phone calls on a computer (PROTOCOL.md 4r): only for a paired sender switched on for them, else null. */
+    JSONObject calls;
 
     JSONObject json() throws JSONException {
         JSONObject w = new JSONObject()
@@ -68,6 +70,7 @@ final class Welcome {
         // The music volume, when apps may set it (4e).
         if (volume != null) w.put("volume", volume);
         if (show != null) w.put("show", show);
+        if (calls != null) w.put("calls", calls);
         return w
                 // Android version, and what works worse on it than on 8.0+ (PROTOCOL.md, section 5).
                 .put("sdk", sdk)

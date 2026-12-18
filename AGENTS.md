@@ -67,6 +67,25 @@ sides together.
     and examples/camera_media.json as luch-linux's fake phone is. `CameraHost`, `CameraAsk` (the question and its
     notification), `CameraService` (the foreground service, types camera and microphone) and `PhoneCamera` (Camera2
     into MediaCodec, AudioRecord) are Android's side, not run by any test here.
+  - Phone calls on a computer (PROTOCOL.md 4r, docs/calls.md), a phone only (`Calls.supported`). Plain Java with
+    JVM tests driven by protocol/examples (`CallsFakes`): `CallsConsent` (off, notify or voice per pinned
+    certificate), `CallsHub` (who hears what over TLS, `calls_setup` with its asking and denials, `call_cmd`,
+    `calls_bt`, `call_voice`), `CallTracker` (the list of calls from idle/ringing/off the hook), `CallsWire` (the
+    messages), `CallsBt` (the Bluetooth pairing's steps over a `Radio`), `CallsFlow` (the phone's own setup: the
+    two questions, the screen of why before any permission, the pairing, a plain result), `ShellSteps` (the
+    experimental voice's setup over a `Shell`), `CallRedact` (what the log may say of a call: never a number, a
+    name, an address or a passkey; log through it), `CallerLine` (the dialer's notification title as a number or a
+    name), `CallVoice` (the experimental voice's two sealed sound streams, `audio/pcm` only). The Android side:
+    `Calls` (the one hub, the phone's card for a computer's request, the line to its ask port), `CallsWatch` (the
+    telephony; READ_CALL_LOG and READ_CONTACTS are not in the play build), `CallNotes` (who is calling from the
+    dialer's notification), `TelecomActions` (answer, end, dial, mute), `BtRadio` (`createBond`, the passkey, the
+    headset profile), `CallsActivity` (the settings page: no permission is asked before its screen of why).
+    Shell access is in `src/shell` (github and fdroid only, with Shizuku's client and provider in those flavors'
+    manifests): `ShizukuShell` and `CallShell`, the user service that runs as the shell uid; `src/play` has a
+    `ShizukuShell` that says it is not there. Keep the play build free of it and of any permission Play restricts:
+    `tools/check_permissions.sh` checks the built APKs. `CallsLinkTest` goes through the real control port on a
+    phone emulator; `-e call 1`, `2` and `3` wait for `adb -s <emulator> emu gsm call 5550100` (3: the voice
+    through the shell, with Shizuku started and allowed by hand first).
   - `Nearby`: Bluetooth LE (the card, PROTOCOL.md 1c, and another TV's wake for a sender, 4l); `BleWake`: the
     wake request's checks, plain Java with a JVM test.
   - "Direct" (PROTOCOL.md 4m): `BleLink` (the L2CAP server whose PSM is in the card, each channel bridged to the TLS
@@ -223,6 +242,10 @@ sides together.
   (`BuildConfig.SELF_UPDATE`; the install permissions are only in `src/github`). See [docs/updates.md](docs/updates.md).
 - `cd android && ./gradlew assembleFdroidRelease`: unsigned, as F-Droid builds it; `assembleGithubRelease
   -PluchDebugSign` signs with the debug key.
+- `tools/check_permissions.sh <apk>...`: each build asks for what it should (docs/calls.md): the play APK for no
+  permission Google Play restricts (the call log, contacts, SMS and the rest of its list), github and fdroid for
+  the full set, none requires a telephone. The flavor is read from the APK's path. CI runs it on the three release
+  APKs.
 - `tools/check_16kb.sh <apk>...`: every native library of every ABI loads with 16 KB pages (LOAD segments aligned to
   16 KB, zipalign -P 16); both CIs run it on the release APKs. libluchaudio links with `-z max-page-size=16384`; a new
   native dependency must be aligned too (CameraX 1.4+, the jellyfin FFmpeg decoder are).

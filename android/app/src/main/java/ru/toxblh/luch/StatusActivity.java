@@ -1664,6 +1664,15 @@ public class StatusActivity extends Activity {
             if (cameras.offered() && paired > 0) camera.add(cameraAtOnceRow(gate, cameras));
             group(getString(R.string.group_camera), camera.toArray(new View[0]));
         }
+        // Phone calls on the paired computers (PROTOCOL.md 4r): only a device that makes calls has the row.
+        CallsHub calls = demo ? null : Calls.hub(this);
+        if (calls != null) {
+            int on = 0;
+            for (Gate.Sender p : gate.paired()) if (calls.consent().on(p.fp)) on++;
+            group(getString(R.string.calls_setting), valueRow(getString(R.string.calls_setting),
+                    on == 0 ? getString(R.string.calls_setting_off) : getString(R.string.calls_setting_on, on),
+                    v -> startActivity(new Intent(this, CallsActivity.class))));
+        }
 
         if (Updater.offered(this)) {
             group(getString(R.string.group_updates),

@@ -95,6 +95,8 @@ public class LuchService extends Service {
         browseReceivers();
         // Where mDNS does not get through: the card over Bluetooth LE too, when the TV has it (PROTOCOL.md 1c).
         Nearby.start(this);
+        // Phone calls on the computers switched on for them (PROTOCOL.md 4r); nothing on a device without a modem.
+        Calls.refresh(this);
         // After install or a firmware update there is no measurement yet: take it once things have settled.
         main.postDelayed(() -> Bench.autoRun(this, ControlServer::broadcastBench), 20_000);
         // Whether a show's wake-up brings the TV along (a box on HDMI with CEC on), for the log; off the main thread.
@@ -146,6 +148,7 @@ public class LuchService extends Service {
         if (standby != null) unregisterReceiver(standby);
         Nearby.stop();
         DirectGroup.stop();
+        Calls.stop();
         DeviceState.detach(this);
         Luch.notifyListeners();   // the tile says the receiver is off
         super.onDestroy();

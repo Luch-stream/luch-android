@@ -59,6 +59,9 @@ final class Compat {
         else if (type == PowerManager.class) name = Context.POWER_SERVICE;
         else if (type == WifiManager.class) name = Context.WIFI_SERVICE;
         else if (type == android.view.WindowManager.class) name = Context.WINDOW_SERVICE;
+        else if (type == android.telephony.TelephonyManager.class) name = Context.TELEPHONY_SERVICE;
+        else if (type == android.telecom.TelecomManager.class) name = Context.TELECOM_SERVICE;
+        else if (type == android.bluetooth.BluetoothManager.class) name = Context.BLUETOOTH_SERVICE;
         else throw new IllegalArgumentException("no service name for " + type);
         return (T) context.getSystemService(name);
     }
