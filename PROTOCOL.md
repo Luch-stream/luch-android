@@ -5,7 +5,7 @@ Luch pushes a screen, a window, a video or photos from a computer (the *sender*)
 finds and starts a session. v0 is discovery and the control channel in plain TCP; v1 is the same channel over TLS,
 with pairing (section 3a) and sealed media (section 4). How it is kept safe, and why so, is in section 8.
 
-The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`) are written down exactly,
+The control messages that have a schema (`welcome`, `hello`, `display`, `start`, `error`, `screen_request`, `screen_answer`, `report_started`, `camera_start`, `camera_state`, `camera_set`) are written down exactly,
 field by field, in [protocol/schema](protocol/schema) (JSON Schema, draft 2020-12): every implementation checks what it
 sends against them, and reads what older versions sent (`protocol/legacy`). [protocol/README.md](protocol/README.md)
 says how. Where this text and a schema differ, fix whichever is wrong in the same change.
@@ -1601,6 +1601,101 @@ after those of 4o.
 - **A mirror** is started on the new TV as a second session while the first goes on; once its first picture is
   shown the first session ends. A sender that can hold one session only ends the old one right after the new one's
   `start` is accepted; a failure then says the words without `Still on` (the old show is gone).
+
+## 4q. A phone's camera and microphone for a computer
+
+A phone or tablet with Luch gives its camera, its microphone or both to a paired computer, which offers them to its
+own programs as a webcam and a microphone (luchd: PipeWire nodes, luch-linux `docs/camera.md`). The media goes the
+other way from everything in section 4: the receiver sends and the sender receives. Everything else is section 4's:
+the control connection and its pairing (3, 3a), the packets, the codecs, the sealing. "Computer" below is the sender
+of section 3 (the side that said `hello`), "phone" the receiver.
+
+1. **Who offers.** A phone whose welcome has `camera` (schema `welcome`, `$defs/camera`): `v` 1, its `lenses` (each
+   an `id`, where it faces: `front`, `back`, `external`, the largest picture `max`, its frame rates `fps`, whether it
+   has a `torch`, its largest `zoom`), the video MIME types it encodes (`video`, best first) and the
+   formats its microphone is sent in (`audio`). Only over TLS, and only by a device that has a camera or a microphone
+   and whose person has not turned "Camera for computers" off; a TV says none. A receiver without `camera` answers
+   `camera_start` as any unknown `t` (section 3).
+2. **Asking.** On the computer's control connection, over TLS only (the plain port answers `not_allowed`):
+
+```
+sender   → {"t":"camera_start","video":{"lens":"back","width":1280,"height":720,"fps":30,
+            "codecs":["video/hevc","video/avc"]},           left out: the microphone alone
+            "audio":{"codecs":["audio/pcm","audio/opus"]},    left out: the camera alone
+            "video_port":P,"audio_port":Q,"crypt":"aes-128-gcm","key":"<base64, 16 bytes>"}
+receiver → {"t":"camera_state","state":"asking"}             the phone's person is asked (only when they are)
+receiver → {"t":"camera_state","state":"on","video":{"codec":"video/hevc","width":1280,"height":720,"fps":30,
+            "lens":"0","facing":"back","torch":false,"zoom":1.0,"rotation":0,"mirrored":false},
+            "audio":{"codec":"audio/pcm","rate":48000,"channels":1,"frame_ms":5}}
+         or {"t":"camera_state","state":"off","reason":R,"detail":"..."}
+sender   → {"t":"camera_set","lens":"front","torch":true,"zoom":2.0,"width":1920,"height":1080,"fps":30}
+sender   → {"t":"keyframe"}                                  an IDR is needed (the start, or after a loss)
+sender   → {"t":"camera_stop"}                               answered {"t":"camera_state","state":"off","reason":"stopped"}
+```
+
+   Who receives the media opens the ports and makes the key, as in section 4: here that is the computer, so both
+   come in `camera_start`, a new key with each one. `video.codecs` and `audio.codecs` are what the computer takes,
+   best first; the phone sends the first of each it can make and says which in `camera_state`. The size is the picture on its side (`width` the longer); the phone takes the nearest size its
+   lens and encoder make, never a larger one, and the rate at most `fps`. `lens` is a lens's `id` or a facing; left
+   out, the lens last used for this computer, else the back one.
+3. **The media.** UDP from the phone, from the address of its end of the control connection, to the computer's
+   address on that connection at `video_port` and `audio_port`; the computer takes it from that address alone. The
+   packets are section 4's, byte for byte: the 24-byte header (kind 1 video, 2 audio; `host latency` the phone's
+   capture to send; D = 0), frames cut into shards, every frame sealed under `key` (there is no unsealed camera).
+   Video: one access unit a frame, no B-frames, an IDR with its parameter sets first and whenever the computer says
+   `keyframe` (the computer applies section 4's receiver rules: a lost frame drops everything until an IDR, asked
+   for again after 300 ms). Audio: `audio/pcm` (16-bit little-endian, 48000 Hz, frames of 5 ms) or `audio/opus` with
+   its OpusHead packets, as section 4 says; a microphone is sent in one channel (`channels` 1: PCM frames of 480
+   bytes), which is the one thing a camera's sound may differ in from a mirror's. No redundant copies. `pts` is the
+   capture time on one clock for both.
+4. **Turning.** The stream's frames are the sensor's, on their side, never turned or mirrored. `rotation` says how
+   many degrees clockwise they are to be turned to stand upright as the phone is held now, `mirrored` that the lens
+   faces its person. A new `camera_state` `on` comes whenever something in it changes (the phone turned, another
+   lens, the torch, the zoom, a new size); the computer turns the picture itself.
+5. **Changing.** `camera_set` while `on`: any of `lens` (an id, a facing, or `next`), `torch`, `zoom`, `width` and
+   `height` together, `fps`. The stream goes on with the same ports and key and its sequence numbers running on; a
+   new lens or size begins with an IDR. What the phone cannot do (a torch the lens has not, a zoom beyond its range)
+   stays as it was or is held to the range, and the `camera_state` that answers says what is in use. A later
+   `camera_start` on the same connection while `on` (the computer wants the microphone too, or no longer the
+   picture) replaces the first: new ports and key, nobody asked again.
+6. **The phone's person decides**, per paired computer (by its certificate), a setting on the phone:
+
+| Setting | A `camera_start` is |
+|---|---|
+| Ask (default) | asked about with Allow, Always allow and Deny; `asking` goes out first |
+| Start at once | started, `on` with `"remembered":true`, nobody asked |
+| Never | `off`, `never`, without asking |
+
+   Allow is a yes for this connection; Always allow also sets "Start at once" for this computer; Deny is `denied`.
+   The question waits 60 s (`timeout`); closed without a button it is `dismissed`. The question is a notification
+   (and the screen it opens): a phone asks for the camera's and the microphone's permission there, the first time.
+   Forgetting the computer's pairing forgets its setting. `R` is also `busy` (another computer has the camera, or
+   another question is up), `no_permission` (Luch may not use the camera or the microphone there), `background`
+   (the system did not let Luch open them from the background and nobody tapped its notification: "Android"
+   below), `no_camera`, `no_microphone`, `failed` (the camera, the microphone or an encoder failed, `detail`),
+   `stopped` (the computer's `camera_stop`) and `stopped_here` (Stop on the phone). An unknown reason is shown by
+   its `detail`.
+7. **While on.** The phone says so where its person sees it: a notification that stays ("Linux Laptop is using this
+   phone's camera", with Stop), besides the system's own camera and microphone indicators. One computer at a time.
+   The camera ends with `camera_stop`, with Stop on the phone, when the control connection closes or is silent for
+   30 s (section 3), and when the computer's media ports answer nothing: the phone sends no media without a control
+   connection that asked for it.
+8. **When the computer asks.** A computer should ask only while something there uses the camera or the microphone,
+   and stop when nothing does (luchd: while a program has the PipeWire node open, and 5 s after the last one closed
+   it), so that a phone standing by a monitor does not run its camera all day.
+
+**Android.** The camera and the microphone are opened by a foreground service of the types `camera` and
+`microphone`. Android lets an app start one, and use either, only while the person can see the app or has just
+answered its notification (Android 11+ for the use, 14+ for the start): that is how the first yes works on every
+version. "Start at once" has no person at the phone, so it needs one of the exemptions Android gives: Luch on the
+screen, or the "display over other apps" permission (Android 11 to 14: the permission alone; Android 15+: the
+permission and a window of it on the screen, which Luch puts up for the start: a small "camera in use" mark). Without
+one the start is refused by the system: the phone then says `asking` and shows a notification whose tap starts it
+(no question, the yes is the setting's); with no tap in 60 s, `off` with `background`. The same when Luch has not
+been given the camera's or the microphone's permission yet: it is asked for on that screen. Android 9+ gives a camera only to an app with a foreground service or on the screen; Android 5 to 8 have
+none of these limits. Opus from the microphone needs Android 10+ (the system's encoder); older ones send PCM.
+
+Schemas: `camera_start`, `camera_state`, `camera_set`; `camera_stop` is `{"t":"camera_stop"}` alone.
 
 ## 5. What the receiver can do (`hw`, `bench` in welcome)
 
