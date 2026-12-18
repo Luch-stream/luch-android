@@ -338,7 +338,9 @@ Modelled on Sunshine and Moonlight: UDP, no jitter buffer, loss answered with a 
 ```
 sender   → {"t":"start","mode":"mirror","video":{"codec":"video/hevc","width":1920,"height":1080,"fps":60,
             "color":{"primaries":"bt709","transfer":"bt709","matrix":"bt709","range":"limited","bits":8}},
-            "audio":{"codec":"audio/opus","rate":48000,"channels":2,"frame_ms":5,"sync":false},
+            "audio":{"codec":"audio/opus","rate":48000,"channels":2,"frame_ms":5,"sync":false,
+                     "repair":{"mode":"code","window":4,"repairs":1}},   optional, only to a receiver with
+                                                             hw.audio_code: how the sound is protected (below)
             "watch_device":true}                             optional: the heat badge on the TV (section 5)
 receiver → {"t":"ready","video_port":P,"audio_port":Q,       or {"t":"error","code":"start_failed","detail":"..."}
             "crypt":"aes-128-gcm","key":"<base64, 16 bytes>"}  over TLS only: the media key of this session
@@ -462,7 +464,7 @@ the sequence never repeats under one key.
 | Offset | Size | Field |
 |---|---|---|
 | 0 | u8 | kind: 1 video, 2 audio, 3 clock (section 4k) |
-| 1 | u8 | flags: bit0 IDR, bit1 codec config, bit2 parity shard, bit3 new timeline, bit4 clock reply (4k), bit5 redundant sound copies follow (audio) |
+| 1 | u8 | flags: bit0 IDR, bit1 codec config, bit2 parity shard, bit3 new timeline, bit4 clock reply (4k), bit5 redundant sound copies follow (audio), bit6 sound repair symbols follow (audio, the code) |
 | 2 | u16 | shard index |
 | 4 | u16 | data shards in the frame |
 | 6 | u16 | parity shards (0 for now; Reed-Solomon FEC later) |
@@ -528,6 +530,47 @@ The datagram stays within the header and one shard (1400 bytes): a copy that doe
 frame it has not had, and ignores the rest; while losses come, its playout delay also covers the copies' wait. An older
 receiver reads `frame length` bytes and never looks past them.
 
+**The code** (an option for testing, next to the copies; luchd to luch-recv so far). To a receiver whose welcome has
+`hw.audio_code` (section 5), a sender may protect the sound with a sliding-window code instead: each packet carries
+its own frame and a few repair symbols, each a sum over GF(2⁸) of the frames before it, and the receiver solves for
+the frames it misses as soon as the symbols it holds allow. A frame lost alone comes back with the next packet (5 ms
+later with 5 ms frames, where its copy comes after 10), a burst once as many symbols as frames lost have come, and
+nothing later than the window. A packet carries copies or symbols, never both.
+
+- **Saying so.** `start`'s `audio` block carries `"repair":{"mode":"none"|"copies"|"code"}`, with `"window"` (W, the
+  frames summed, 1 to the receiver's `hw.audio_code.window`) and `"repairs"` (R, the symbols a packet, 1 to its
+  `hw.audio_code.repairs`) for `code`, and optionally `"wait_ms"` (how long the receiver's playout waits for a frame
+  to come back; left out: one frame's length). A sender puts `repair` into `start` only for a receiver with
+  `hw.audio_code`, so no older receiver sees it; to one without, it falls back to copies (with `hw.audio_red`) and
+  says nothing. In a group the sound is one format for all: the code only when every receiver of the sound decodes
+  these W and R, else copies; a receiver that joins later gets the group's, or copies if it does not decode the code.
+- **A symbol's source.** Frame s as a source symbol is a u16 (big-endian) length, then that frame's datagram exactly
+  as it was sent: its 24-byte header (its flags, its D) and its payload (sealed, with its tag). Shorter symbols count
+  as padded with zeros. A recovered frame is therefore the original's bytes: the receiver opens it with its own
+  header as associated data, as it does a copy, and a forged symbol can cost a frame at most. Nothing new is sent
+  under any nonce: a repair symbol is a sum of bytes that went already. An OpusHead is no source symbol and carries
+  no repair symbols.
+- **The field** is GF(2⁸) with the polynomial x⁸+x⁴+x³+x²+1 (0x11d), generator 2. The coefficient of frame `src` in
+  symbol `id` of packet `seq` is never sent; both sides compute it: with 64-bit wrapping arithmetic,
+  `z = (seq << 32) ^ src ^ (id << 56) ^ 0x9e3779b97f4a7c15`; `z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9`;
+  `z = (z ^ (z >> 27)) * 0x94d049bb133111eb`; `z ^= z >> 31`; the coefficient is `z mod 255 + 1` (1 to 255).
+- **In the datagram.** Flags bit6 set (in the header as sealed). After the frame's `frame length` bytes comes a u8
+  count of symbols. When it is not 0: a u8 `back` (the first frame summed is `seq − back`), a u8 `span` (the frames
+  summed are `span` in a row from there, all before this one: `span ≤ back`), a u16 length, then `count` symbols of
+  that length, the k-th with id k: Σ coefficient(seq, k, s) · symbol(s) over those frames. The length is the longest
+  of the frames summed plus 2. The datagram stays within the header and one shard (1400 bytes): symbols that do not
+  fit are left out, so raw PCM carries none, and the first packet of a stream (nothing before it) has a count of 0.
+  After a jump of the sequence (a new stream) the window starts over. A trailer that does not add up has no symbols.
+- **The receiver** keeps the datagrams that came and the symbols it could not use yet for 2·W + 2 frames, takes what
+  it knows out of each symbol, and solves (Gauss-Jordan) whenever a packet comes. A frame brought back is played in
+  its place if its time has not come; the playout waits for it as it does for a copy on its way, for `wait_ms`, and
+  while losses come its delay covers that wait.
+
+What the code costs and gives against the copies was measured on simulated networks before it went on the wire
+(luch-linux docs/audio.md): at 5 % of packets lost one at a time, W 4 and R 1 played everything at two thirds of the
+copies' bytes and 10 ms less delay; on bursts of 3 it did worse than the copies, and W 16 with R 3 best, at more
+bytes. That is why it is an option, and why the stats below say what each did.
+
 **Playout.** Every sound frame is played at its `pts + D`. With a group (4k) D is the group's, on the group's clock:
 a new D is taken at once, rising by whole pitch periods of the sound just played where it has them (no fade, no step
 in the wave; the regulator takes the remainder), else behind a fade. The playout keeps the track filled to its buffer
@@ -581,11 +624,26 @@ from the session's start:
 A receiver may add its own fields; Android adds `stretches` (with a group: rises of D taken as whole pitch periods of
 the sound just played, not counted in `resyncs`; without one: pitch periods stretched while nothing was there to play,
 also counted in `plc`), without a group `accelerated` (periods left out to catch up) and `faded_out` (stretches that
-ran out, the sound faded to silence), `repaired` (frames played from a redundant copy), `decoder_full`
+ran out, the sound faded to silence), `repaired` (frames played from a redundant copy or from the code), `decoder_full`
 (packets the Opus decoder had no room for), `decode_ms` (the Opus decoder's lag, p99, which D also covers), `output_ms` (the output's own path that D covers: `audio_ms_p50` less it is the receiver's own share), `track_rate` (the rate the track runs at: the output's own, 44100 on some
 TVs, the sound resampled to it), `fast` (the track got the system's low-latency path, Android 8+), and without a group
 `jitter_ms` (the lateness D covers), `sender_ppm` (the sender's clock against this one) and `target_rises`.
 `out.audio_concealed` (section 4k) is `plc` again, for older senders.
+
+A receiver that decodes the code (`hw.audio_code`) also says how each way of repair fares, so that a test of one
+against the other can be read from the stats alone (luch-recv; counted from the session's start):
+
+| Field | |
+|---|---|
+| `repair` | `none`, `copies` or `code`: what `start` said, else what the packets carry |
+| `repair_window`, `repair_repairs`, `repair_wait_ms` | with `code`: W, R and the wait in use |
+| `frames` | sound frames that came in their own packets |
+| `frames_lost` | of the sequence so far, those that never came in their own packet |
+| `bytes_per_packet` | the sound datagrams' mean size, trailer included |
+| `repaired_copy`, `repaired_code` | frames played from a copy, and from the code (`repaired` is their sum) |
+| `code_symbols`, `code_recovered` | repair symbols that came, and frames the code brought back, played or not |
+| `concealed_ms`, `stretched_ms` | sound made up for frames lost, and stretched while nothing was there |
+| `lag_ms_p50`, `lag_ms_p95` | arrival to the ear over the whole session (`audio_ms_p50` is the last 2 s) |
 
 **Receiver rules**: a frame goes to the decoder the moment its last shard arrives. A frame is lost when a packet of a
 later frame arrives; after a loss everything is dropped until an IDR, which is asked for once a frame completes
@@ -1611,7 +1669,9 @@ after those of 4o.
   false), and on desktop receivers `hardware` (false: the decoder runs on the processor). `audio`: the sound formats the
   receiver plays, best first: first the two a session's sound may come in (section 4), then every other MIME type it
   has a decoder for (for cast media, 4b; a session never sends those). `audio_red`: true when it reads redundant
-  copies in sound packets (section 4, audio). The Android receiver lists
+  copies in sound packets (section 4, audio). `audio_code`: `{"window":W,"repairs":R}` when it decodes the
+  sliding-window code (section 4, "The code"): the longest window and the most repair symbols a packet it takes
+  (luch-recv: 32 and 4); left out by a receiver that does not, which gets copies. The Android receiver lists
   `["audio/opus","audio/pcm",...]`: Opus first, a twelfth of PCM's bits over Wi-Fi; `audio/opus` only with a decoder for
   it. Its "Sound format: PCM" setting puts `audio/pcm` first, for a person who wants no codec. A receiver without
   Opus (the iOS app) lists `["audio/pcm"]`. A welcome without the list is from an older receiver: it plays Opus only. `display`: `modes` ("WxH@Hz"), `hdr` (the HDR formats the screen shows: `hdr10`, `hlg`, `hdr10plus`, `dolby_vision`, or Android's number for one not named yet; `[]` for none; an older Mac or Windows receiver's Boolean: `true` reads as `["hdr10"]`, `false` as none), `game_mode` (minimal post-processing / ALLM). `device`: a snapshot
