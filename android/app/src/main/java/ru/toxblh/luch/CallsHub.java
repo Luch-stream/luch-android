@@ -110,6 +110,11 @@ final class CallsHub {
     private boolean watching;
     private CallVoice voice;
     private Object voiceOwner;
+    private CallsBook.Source book = () -> null;
+    /** When {@code contacts changed} was last sent, and whether one is owed since. */
+    private long bookToldAt = Long.MIN_VALUE / 2;
+    private boolean bookOwed;
+    static final long BOOK_EVERY_MS = 60_000;
 
     CallsHub(CallsConsent consent, Paired paired, CallActions actions, Watch watch, Voices voices, Lines log) {
         this.consent = consent;
@@ -130,6 +135,76 @@ final class CallsHub {
         if (teller != null) this.teller = teller;
         if (bt != null) this.bt = bt;
         if (clock != null) this.clock = clock;
+    }
+
+    /** Where the contacts and recent calls come from ({@link PhoneBook}). */
+    synchronized void book(CallsBook.Source source) {
+        if (source != null) book = source;
+    }
+
+    /**
+     * A {@code contacts get} (4r, "Contacts and recent calls"): only a computer in {@code voice}, and only while the
+     * person lets computers see who calls. The answer, in parts, goes to its sink; returned is only an error.
+     * The book is read outside the hub's lock: a big one takes a moment.
+     */
+    JSONObject contacts(Object who, String fp, boolean secure, JSONObject msg) {
+        Sub sub;
+        CallsBook.Source from;
+        synchronized (this) {
+            sub = subs.get(who);
+            if (sub == null || !allowed(fp, secure) || !CallsConsent.VOICE.equals(consent.mode(fp))) {
+                return CallsWire.error("not_allowed", "contacts",
+                        "Contacts go only to a computer that takes this phone's calls.");
+            }
+            if (!consent.who()) {
+                return CallsWire.error("not_allowed", "contacts",
+                        "The phone's person keeps who calls to the phone.");
+            }
+            from = book;
+        }
+        CallsBook.Book b = from.read();
+        if (b == null) {
+            return CallsWire.error("no_permission", "contacts", "The phone may not read its contacts.");
+        }
+        try {
+            java.util.List<JSONObject> parts = CallsBook.answer(b, CallsBook.have(msg));
+            for (JSONObject part : parts) sub.sink.send(part);
+            log.line("calls: the book to a computer: " + b.contacts.size() + " contacts"
+                    + (b.recent == null ? "" : ", " + b.recent.size() + " recent") + ", "
+                    + parts.get(0).getString("state") + (parts.size() > 1 ? " in " + parts.size() + " parts" : ""));
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        return null;
+    }
+
+    /**
+     * The contacts or the call log changed: the computers in {@code voice} are told, at most once a minute; one
+     * that comes sooner is told when the minute is up, on the next {@link #tick}.
+     */
+    synchronized void bookChanged() {
+        bookOwed = true;
+        bookTell();
+    }
+
+    /** A minute after a change: tells what {@link #bookChanged} still owes. */
+    synchronized void bookDue() {
+        bookTell();
+    }
+
+    private void bookTell() {
+        long now = clock.now();
+        if (!bookOwed || now - bookToldAt < BOOK_EVERY_MS) return;
+        bookOwed = false;
+        bookToldAt = now;
+        int told = 0;
+        for (Sub s : new ArrayList<>(subs.values())) {
+            if (allowed(s.fp, true) && CallsConsent.VOICE.equals(consent.mode(s.fp)) && consent.who()) {
+                s.sink.send(CallsBook.changed());
+                told++;
+            }
+        }
+        if (told > 0) log.line("calls: the book changed, " + told + " computer(s) told");
     }
 
     /** At the receiver's start, and whenever a switch or a permission changed: watch the telephony, or stop. */
@@ -306,6 +381,9 @@ final class CallsHub {
     void tick() {
         CallsBt b = bt;
         if (b != null) b.tick();
+        synchronized (this) {
+            bookTell();
+        }
     }
 
     /** The phone's page watches a pairing (null: no more). */

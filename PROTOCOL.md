@@ -1835,6 +1835,41 @@ with `stop`, or with the control connection; `R`: `call_ended`, `stopped`, `fail
 cancelling is each end's own business, on its microphone before it sends (luchd: PipeWire's
 `libpipewire-module-echo-cancel` between the microphone and the up stream, with the down stream as its reference).
 
+**Contacts and recent calls.** In `voice` the computer keeps a copy of the phone's contacts and recent calls, as a
+car does over Bluetooth's PBAP, so that its "Call" window finds a person at once and without the phone near. Over
+Luch:
+
+```
+sender   → {"t":"contacts","do":"get","have":"<tag>"}       "have": the tag of the copy it holds, or left out
+receiver → {"t":"contacts","state":"list","tag":"T","part":0,"parts":3,
+            "contacts":[{"name":"Alice","numbers":[{"n":"+15550100","kind":"mobile"}],"star":true}],
+            "recent":[{"number":"+15550100","dir":"in","end":"missed","at":1766070000,"line":"SIM 1"}]}
+         | {"t":"contacts","state":"same","tag":"T"}         the copy with that tag is the phone's as it is now
+         | {"t":"error","code":"not_allowed"|"no_permission","for":"contacts"}
+receiver → {"t":"contacts","state":"changed"}                the book or the recent calls changed: get again
+```
+
+- **`tag`** names the book and the recent calls as they are: the same tag, the same content. The list comes in
+  `parts` lines (`part` 0 to `parts`−1, each within the 64 KiB of a line); the copy is replaced only when every part of
+  one tag came, else the old one stands.
+- **`contacts`**: every contact with at least one number, at most 5000. `name` as the phone shows it; `numbers`:
+  `n` as stored, `kind` `mobile`, `home`, `work`, `main`, `other`, or the label the person gave; `star`: a
+  favourite. **`recent`**: the last 100 calls, newest first: `number` (left out when withheld), `dir` `in` or `out`,
+  `end` `missed`, `declined` or `answered`, `at` in Unix seconds, `line` on a phone with several. The name is the
+  contact's, which the computer finds itself. Left out (not empty) when the phone may not read its call log:
+  `recent` absent keeps the computer's own list of calls it saw.
+- **`changed`** is sent at most once a minute, on every calls connection in `voice`.
+- **Who.** Only in `voice` and only while the phone's person shares who is calling (else `not_allowed`);
+  `no_permission` when the phone may not read its contacts. Android: `READ_CONTACTS` and `READ_CALL_LOG`, asked for
+  with "Show who is calling" and explained there; Google Play's build declares neither, and there the copy comes over
+  Bluetooth (below). `end` of an `out` call: `answered`, or `missed` when nobody answered.
+- **Over Bluetooth instead.** Where the two are paired over Bluetooth, the computer may take the same from the
+  phone's PBAP (BlueZ's obexd: `pb` and `cch`), with the phone's own "contacts and call history" question; the copy is
+  the same either way. A phone's copy is the newest of the two.
+- **On the computer.** The copy is the person's: in a file only they read (luchd:
+  `$XDG_DATA_HOME/luch/contacts/<receiver id>.json`, mode 0600), never in a log, crash or problem report (the
+  privacy rule above holds for it), and deleted when the phone's pairing is forgotten or its setting leaves `voice`.
+
 ## 5. What the receiver can do (`hw`, `bench` in welcome)
 
 `welcome` also carries:

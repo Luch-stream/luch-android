@@ -659,6 +659,15 @@ final class ControlServer {
                         else Calls.ticking(calls);
                         break;
                     }
+                    case "contacts": {
+                        // The contacts and recent calls for the computer's copy (4r): only in voice.
+                        CallsHub calls = Calls.hub(context);
+                        JSONObject no = calls == null
+                                ? CallsWire.error("not_allowed", t, "This device makes no phone calls.")
+                                : calls.contacts(control, secure ? Pairing.hex(fp) : null, secure, msg);
+                        if (no != null) send(out, no);
+                        break;
+                    }
                     case "call_voice": {
                         CallsHub calls = Calls.hub(context);
                         send(out, calls == null

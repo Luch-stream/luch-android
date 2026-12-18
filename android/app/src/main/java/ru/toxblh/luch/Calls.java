@@ -97,6 +97,12 @@ final class Calls {
             made.wire((fp, name, want, answer) -> ask(c, made, fp, name, want, answer), (fp, mode) -> tell(c, fp, mode),
                     new CallsBt(new BtRadio(c), () -> android.os.SystemClock.elapsedRealtime()),
                     () -> android.os.SystemClock.elapsedRealtime());
+            PhoneBook book = new PhoneBook(c);
+            made.book(book);
+            book.watch(() -> {
+                made.bookChanged();
+                MAIN.postDelayed(made::bookDue, CallsHub.BOOK_EVERY_MS + 1000);
+            });
             hub = made;
             return made;
         }
