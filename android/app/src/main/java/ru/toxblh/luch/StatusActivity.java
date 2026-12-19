@@ -2577,7 +2577,7 @@ public class StatusActivity extends Activity {
         }
         if (!screens.isEmpty()) {
             Intent cast = new Intent("android.settings.CAST_SETTINGS");
-            if (cast.resolveActivity(getPackageManager()) != null) {
+            if (Wfd.castSettingsUseful(systemWifiDisplay(), cast.resolveActivity(getPackageManager()) != null)) {
                 note.addView(Ui.button(this, getString(R.string.refresh_open_cast), false, R.drawable.ic_way_miracast,
                         v -> {
                             try {
@@ -2589,6 +2589,18 @@ public class StatusActivity extends Activity {
             }
         }
         return note;
+    }
+
+    /** The framework's config_enableWifiDisplay: whether the system's Cast has Miracast; null when it has no such flag. */
+    private static Boolean systemWifiDisplay() {
+        android.content.res.Resources sys = android.content.res.Resources.getSystem();
+        int id = sys.getIdentifier("config_enableWifiDisplay", "bool", "android");
+        if (id == 0) return null;
+        try {
+            return sys.getBoolean(id);
+        } catch (android.content.res.Resources.NotFoundException e) {
+            return null;
+        }
     }
 
     /** The TVs page's line of each TV's volume and battery, by receiver id; filled anew with the page. */
