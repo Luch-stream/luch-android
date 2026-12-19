@@ -21,8 +21,8 @@ import java.util.List;
 
 /**
  * The refresh's Wi-Fi Direct search (source "wfd"): Miracast sinks such as Samsung and LG TVs answer it even off the
- * phone's network. The phone cannot show anything on them (Android keeps Miracast to the system), so what it finds is
- * only named on the TVs page ({@link Wfd#unlisted}). Needs "Nearby Wi-Fi devices" on Android 13+, the location
+ * phone's network. What it finds is listed among the TVs without Luch (OtherTvs.direct, way "miracast"), and
+ * MiracastDirect tries to show the screen on one without Android's own Cast. Needs "Nearby Wi-Fi devices" on Android 13+, the location
  * permission (and location on) on 10 to 12, the coarse one on 6 to 9; Wi-Fi on.
  */
 final class WfdScout {
@@ -115,6 +115,7 @@ final class WfdScout {
             private void forget() {
                 if (peers.isEmpty()) return;
                 peers = Collections.emptyList();
+                OtherTvs.direct(peers);
                 Luch.notifyListeners();
             }
 
@@ -213,6 +214,7 @@ final class WfdScout {
                 }
                 List<Wfd.Peer> was = peers;
                 peers = Collections.unmodifiableList(out);
+                OtherTvs.direct(peers);   // each screen a row of its own, or a way of the TV of its name
                 if (!Wfd.unlisted(was, Collections.emptyList()).equals(Wfd.unlisted(out, Collections.emptyList()))) {
                     Luch.notifyListeners();
                 }

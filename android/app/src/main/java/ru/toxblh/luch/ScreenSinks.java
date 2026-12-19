@@ -7,8 +7,7 @@ import java.util.Map;
 
 /**
  * Which TVs without Luch can be shown this phone's screen, and the {@link ScreenSink} each way makes: "show the screen
- * on a TV without Luch". One factory per way ({@link OtherTv#way}); a new way is one {@link #register} line here (a
- * Miracast, Google Cast or DLNA sink later), and its TVs get the "mirror" ability ({@link OtherTv#can}), the "Show
+ * on a TV without Luch". One factory per way ({@link OtherTv#way}); a new way is one {@link #register} line here, and its TVs get the "mirror" ability ({@link OtherTv#can}), the "Show
  * screen" button and a place in {@link Ways} (a Luch receiver stays first: Ways ranks Luch above all). Plain Java.
  */
 final class ScreenSinks {
@@ -74,6 +73,44 @@ final class ScreenSinks {
         });
     }
 
+    static {
+        // Miracast on the network (MS-MICE): a plain invitation, and the PIN the sink shows when it asks for one
+        register(OtherTv.MICE, new Factory() {
+            @Override
+            public boolean takes(OtherTv tv) {
+                return tv.address != null && !tv.address.isEmpty();
+            }
+
+            @Override
+            public ScreenSink make(OtherTv tv, Link.Ui ui) {
+                return new MiceScreen(tv, android.os.Build.MODEL, ui, new WfdSession.Wish());
+            }
+        });
+    }
+
+    static {
+        // Miracast over Wi-Fi Direct: every way to a group with the TV tried (MiracastDirect), on a phone's radio
+        register(OtherTv.MIRACAST, new Factory() {
+            @Override
+            public boolean takes(OtherTv tv) {
+                return radios != null && tv.p2pAddress != null;
+            }
+
+            @Override
+            public ScreenSink make(OtherTv tv, Link.Ui ui) {
+                Radios r = radios;
+                return r == null ? null : new MiracastDirect(r.radio(tv.p2pAddress), tv.name, new WfdSession.Wish());
+            }
+        });
+    }
+
+    /** Makes a Wi-Fi Direct radio for one TV (P2pRadio on a phone); set by the app, null in plain Java. */
+    interface Radios {
+        MiracastDirect.Radio radio(String tvP2pAddress);
+    }
+
+    static volatile Radios radios;
+
     private ScreenSinks() {
     }
 
@@ -92,10 +129,16 @@ final class ScreenSinks {
         return f != null && f.takes(tv) ? f.make(tv, ui) : null;
     }
 
-    /** Of a TV's ways (best first), the one the screen goes by: the picked one when it takes it, else the first that does. */
+    /**
+     * Of a TV's ways, the one the screen goes by: the picked one when it takes it, else the best that does by the
+     * screen's ranking (Ways.screenRank: Cast, Miracast on the network, then over Wi-Fi Direct, AirPlay, DLNA).
+     */
     static OtherTv pick(List<OtherTv> ways, String picked) {
         if (picked != null) for (OtherTv t : ways) if (t.way.equals(picked) && takes(t)) return t;
-        for (OtherTv t : ways) if (takes(t)) return t;
-        return null;
+        OtherTv best = null;
+        for (OtherTv t : ways) {
+            if (takes(t) && (best == null || Ways.screenRank(t.way) < Ways.screenRank(best.way))) best = t;
+        }
+        return best;
     }
 }

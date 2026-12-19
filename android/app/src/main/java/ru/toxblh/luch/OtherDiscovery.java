@@ -23,13 +23,14 @@ import java.util.Set;
 
 /**
  * Looks for TVs without Luch while a list of TVs is on the screen (the TVs page, the gallery, the share screen):
- * Google Cast devices and AirPlay receivers by mDNS (NsdManager), DLNA renderers by SSDP (an M-SEARCH, then each
+ * Google Cast devices, AirPlay receivers and Miracast sinks on the network (MS-MICE) by mDNS (NsdManager), DLNA renderers by SSDP (an M-SEARCH, then each
  * new one's description). What it finds goes to {@link OtherTvs}; when the last screen lets go, the look stops and
  * forgets them (nothing would say when they go). {@code _raop._tcp} is not looked for: it is AirPlay's sound, which
  * the phone does not send; a TV that takes videos announces {@code _airplay._tcp}.
  */
 final class OtherDiscovery {
-    static final String TYPE_CAST = "_googlecast._tcp", TYPE_AIRPLAY = "_airplay._tcp";
+    static final String TYPE_CAST = "_googlecast._tcp", TYPE_AIRPLAY = "_airplay._tcp", TYPE_MICE = "_display._tcp";
+    private static final String[] TYPES = {TYPE_CAST, TYPE_AIRPLAY, TYPE_MICE};
     /** M-SEARCH again this often while looking: a TV switched on later answers the next one. */
     private static final long SEARCH_EVERY_MS = 30_000;
 
@@ -94,7 +95,8 @@ final class OtherDiscovery {
     }
 
     private void start() {
-        for (String type : new String[]{TYPE_CAST, TYPE_AIRPLAY}) {
+        OtherTvs.direct(WfdScout.peers());   // the last Wi-Fi Direct search's screens, forgotten when the look stopped
+        for (String type : TYPES) {
             NsdManager.DiscoveryListener l = listener(type);
             try {
                 nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l);
@@ -140,7 +142,7 @@ final class OtherDiscovery {
                 }
                 if (d == null) return Refresh.Start.UNSUPPORTED;
                 d.browseFailed = false;
-                for (String type : new String[]{TYPE_CAST, TYPE_AIRPLAY}) {
+                for (String type : TYPES) {
                     NsdManager.DiscoveryListener l = d.listener(type);
                     try {
                         d.nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, l);
@@ -285,9 +287,11 @@ final class OtherDiscovery {
         // as Luch's receivers are picked (IPv4 first, PROTOCOL.md 2), so one TV with both is one TV in the list
         String host = Compat.nsdHost(context, s);
         if (host.isEmpty()) return;
-        OtherTv t = type.contains("googlecast") ? OtherTv.cast(txt, s.getServiceName(), host, s.getPort())
+        String base = type.contains("googlecast") ? TYPE_CAST : type.contains("_display") ? TYPE_MICE : TYPE_AIRPLAY;
+        OtherTv t = TYPE_CAST.equals(base) ? OtherTv.cast(txt, s.getServiceName(), host, s.getPort())
+                : TYPE_MICE.equals(base) ? OtherTv.mice(txt, s.getServiceName(), host, s.getPort())
                 : OtherTv.airplay(txt, s.getServiceName(), host, s.getPort());
-        if (t != null) OtherTvs.found(key(type.contains("googlecast") ? TYPE_CAST : TYPE_AIRPLAY, s.getServiceName()), t);
+        if (t != null) OtherTvs.found(key(base, s.getServiceName()), t);
     }
 
     // ---- SSDP ----

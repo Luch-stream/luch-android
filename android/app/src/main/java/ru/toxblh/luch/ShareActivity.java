@@ -172,7 +172,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
     /** The TVs this share can go to: Luch receivers, and for anything but this screen the TVs without Luch too. */
     private List<Luch.Receiver> tvs() {
-        return mirror ? Luch.receivers() : OtherTvs.listed(Luch.receivers());
+        return mirror ? Luch.receivers() : OtherTvs.listedForFiles(Luch.receivers());
     }
 
     private String last() {

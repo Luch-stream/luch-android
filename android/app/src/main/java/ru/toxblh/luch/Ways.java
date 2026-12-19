@@ -183,7 +183,23 @@ final class Ways {
      */
     private static int rank(Way w, String need) {
         if ("airplay".equals(w.key) && !("mirror".equals(need) && w.can.contains("mirror"))) return ALL.size();
-        return ALL.indexOf(w.key);
+        return place(w.key);
+    }
+
+    /**
+     * A way's place in {@link #ALL}, Miracast's two ways the other way round: on the network (MS-MICE) before Wi-Fi
+     * Direct, which takes the phone's Wi-Fi while it shows, as luchd tries a sink's MICE first. ALL's order is the
+     * lists' (luch-parity ways.json) and stays.
+     */
+    private static int place(String key) {
+        if ("mice".equals(key)) return ALL.indexOf("miracast");
+        if ("miracast".equals(key)) return ALL.indexOf("mice");
+        return ALL.indexOf(key);
+    }
+
+    /** Where way {@code key} stands for the screen (lower is better): Luch, Cast, Miracast (MICE, then Wi-Fi Direct), AirPlay, browser, DLNA. */
+    static int screenRank(String key) {
+        return rank(new Way(key, "", Collections.singletonList("mirror")), "mirror");
     }
 
     /** Whose line to show: a way that cannot show the screen here says what it does instead, where it has words. */

@@ -18,5 +18,6 @@ public class LuchApp extends Application {
         AirPlayPlay.pairings = AirPlayPairings.of(this); // the AirPlay TVs paired with, kept across runs
         AirPlayGate.say = line -> Log.i("Luch", line); // each AirPlay pairing step, a code only by its length
         StillEncoder.install(); // photos as stills on AirPlay TVs without PUT /photo
+        ScreenSinks.radios = tv -> new P2pRadio(this, tv); // Miracast over Wi-Fi Direct (MiracastDirect)
     }
 }

@@ -9,12 +9,15 @@ import java.util.Map;
 
 /**
  * One way to a TV without Luch, as discovery found it: a Google Cast device (mDNS {@code _googlecast._tcp}), a DLNA
- * renderer (SSDP, then its description) or an AirPlay receiver (mDNS {@code _airplay._tcp}). Its id is the way and the
- * device's own id ("cast:…", "dlna:…", "airplay:…", as luchd names them), so it stays the same across addresses and
- * restarts. Plain Java: made from what an announcement says, in the app and in tests alike.
+ * renderer (SSDP, then its description), an AirPlay receiver (mDNS {@code _airplay._tcp}), a Miracast sink on the
+ * network (MS-MICE, mDNS {@code _display._tcp}) or a Miracast screen over Wi-Fi Direct (the refresh's search,
+ * WfdScout). Its id is the way and the device's own id ("cast:…", "dlna:…", "airplay:…", "mice:…", "miracast:…"), so
+ * it stays the same across addresses and restarts. Plain Java: made from what an announcement says, in the app and in tests alike.
  */
 final class OtherTv {
-    static final String CAST = "cast", DLNA = "dlna", AIRPLAY = "airplay";
+    static final String CAST = "cast", DLNA = "dlna", AIRPLAY = "airplay", MICE = "mice", MIRACAST = "miracast";
+    /** MS-MICE's port when the announcement names none. */
+    static final int MICE_PORT = 7250;
 
     final String way, id, name, model, address;
     final int port;
@@ -33,6 +36,8 @@ final class OtherTv {
     boolean homeOnly;
     /** AirPlay: the port of its {@code _raop._tcp} announcement when heard (the old way's RTSP), else 0. */
     int raopPort;
+    /** Miracast over Wi-Fi Direct: the TV's Wi-Fi Direct device address (it has no IP address before a group). */
+    String p2pAddress;
 
     private OtherTv(String way, String id, String name, String model, String address, int port, String avTransport,
                     String avType, String rendering, String renderingType, long features) {
@@ -78,6 +83,37 @@ final class OtherTv {
         tv.statusFlags = word(orEmpty(txt.get("flags")));
         tv.manufacturer = orEmpty(txt.get("manufacturer"));
         tv.homeOnly = "1".equals(orEmpty(txt.get("acl")).trim());
+        return tv;
+    }
+
+    /**
+     * A Miracast sink on the network from its {@code _display._tcp} announcement, as luchd's wfd::mice::device: the
+     * instance name is its name, {@code container_id} its stable id (MS-MICE 3.1.3; braces dropped, lower case); one
+     * without a container id is known by its name and address. Null without an address.
+     */
+    static OtherTv mice(Map<String, String> txt, String instance, String address, int port) {
+        if (address == null || address.isEmpty()) return null;
+        String name = instance == null || instance.isEmpty() ? "Miracast" : instance;
+        String c = orEmpty(txt.get("container_id")).trim();
+        while (c.startsWith("{")) c = c.substring(1);
+        while (c.endsWith("}")) c = c.substring(0, c.length() - 1);
+        String key = c.isEmpty() ? name + "@" + address : c.toLowerCase(Locale.ROOT);
+        return new OtherTv(MICE, "mice:" + key, name, "Miracast", address, port <= 0 ? MICE_PORT : port, null, null,
+                null, null, 0);
+    }
+
+    /**
+     * A Miracast screen the Wi-Fi Direct search found ({@link Wfd.Listing#SINK} or {@code POSSIBLE}); null for one that
+     * is no screen or has no name or device address. Its address is empty: it has none until a group is made.
+     */
+    static OtherTv direct(Wfd.Peer p) {
+        if (p == null || p.listing() == Wfd.Listing.NO || p.name.trim().isEmpty() || p.address == null
+                || p.address.isEmpty()) {
+            return null;
+        }
+        OtherTv tv = new OtherTv(MIRACAST, "miracast:" + p.address.toLowerCase(Locale.ROOT), p.name.trim(), "Miracast",
+                "", 0, null, null, null, null, 0);
+        tv.p2pAddress = p.address;
         return tv;
     }
 

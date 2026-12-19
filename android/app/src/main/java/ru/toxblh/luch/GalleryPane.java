@@ -377,7 +377,7 @@ final class GalleryPane implements CastService.Watcher {
 
     /** The TV picked here (or used last for anything), if it is around; else the first one found. */
     private Luch.Receiver target() {
-        List<Luch.Receiver> found = ReceiverChoice.order(OtherTvs.listed(Luch.receivers()), lastTv());
+        List<Luch.Receiver> found = ReceiverChoice.order(OtherTvs.listedForFiles(Luch.receivers()), lastTv());
         return found.isEmpty() ? null : found.get(0);
     }
 
@@ -387,7 +387,7 @@ final class GalleryPane implements CastService.Watcher {
 
     /** Which TV: the list of those around; a show going on moves to the one picked. */
     private void pickTv() {
-        List<Luch.Receiver> found = ReceiverChoice.order(OtherTvs.listed(Luch.receivers()), lastTv());
+        List<Luch.Receiver> found = ReceiverChoice.order(OtherTvs.listedForFiles(Luch.receivers()), lastTv());
         if (found.isEmpty()) {
             Toast.makeText(a, R.string.no_receivers, Toast.LENGTH_LONG).show();
             return;

@@ -19,10 +19,12 @@ final class OtherTvs {
     /**
      * The phone's order for what it does on these TVs (media and photos): Cast tells what plays and turns a photo by a
      * LOAD; DLNA tells its state when polled; AirPlay 1's /play tells little or nothing on many TVs, so it comes last,
-     * as luchd ranks an AirPlay way it uses only for /play after DLNA.
+     * as luchd ranks an AirPlay way it uses only for /play after DLNA. Miracast (on the network, then over Wi-Fi
+     * Direct) shows the screen alone, so it comes last, as luchd's rank puts it: a row is named by a way that plays
+     * files. The screen's own order is Ways' (ScreenSinks.pick).
      */
     static final List<String> ORDER = Collections.unmodifiableList(Arrays.asList(
-            OtherTv.CAST, OtherTv.DLNA, OtherTv.AIRPLAY));
+            OtherTv.CAST, OtherTv.DLNA, OtherTv.AIRPLAY, OtherTv.MICE, OtherTv.MIRACAST));
 
     private OtherTvs() {
     }
@@ -64,21 +66,79 @@ final class OtherTvs {
 
     /**
      * The rows for {@code found}: grouped by address, each way once (a device seen twice, on IPv6 and IPv4, keeps its
-     * IPv4 sighting), none at an address a Luch receiver ({@code luch}) has. In the order first found.
+     * IPv4 sighting), none at an address a Luch receiver ({@code luch}) has. A TV's Miracast found alone (over Wi-Fi
+     * Direct, which has no address; or on the network at an address of its own) joins the one row of the same name
+     * ({@link #mergeByName}), and is left out when a Luch receiver has that name. In the order first found.
      */
     static List<Row> rows(List<OtherTv> found, List<Luch.Receiver> luch) {
         // addresses compared as addresses: spelling and a link-local zone left out
-        List<String> luchAt = new ArrayList<>();
-        for (Luch.Receiver r : luch) luchAt.add(key(r.address));
-        List<Row> out = new ArrayList<>();
+        List<String> luchAt = new ArrayList<>(), luchNames = new ArrayList<>();
+        for (Luch.Receiver r : luch) {
+            luchAt.add(key(r.address));
+            luchNames.add(norm(r.name));
+        }
+        List<List<OtherTv>> groups = new ArrayList<>();
         for (Map.Entry<String, List<OtherTv>> e : byAddress(found).entrySet()) {
-            if (luchAt.contains(e.getKey())) continue;
-            List<OtherTv> ways = e.getValue();
+            if (!luchAt.contains(e.getKey())) groups.add(e.getValue());
+        }
+        List<Row> out = new ArrayList<>();
+        for (List<OtherTv> ways : mergeByName(groups, luchNames)) {
             OtherTv first = ways.get(0);
             sort(ways);
             out.add(new Row(ways, first));
         }
         return out;
+    }
+
+    /** Whether a group holds Miracast alone: it may be another group's TV, found by another search. */
+    private static boolean miracastOnly(List<OtherTv> ways) {
+        for (OtherTv t : ways) if (!OtherTv.MICE.equals(t.way) && !OtherTv.MIRACAST.equals(t.way)) return false;
+        return true;
+    }
+
+    /**
+     * Each Miracast-only group joins the one other group whose first way has its name (as Wfd.unlisted matches a
+     * Samsung's or an LG's Wi-Fi Direct name with its DLNA and AirPlay): two such groups, or none, leave it on its own;
+     * a Luch receiver of that name hides it (Luch shows the screen there). A way the group has already is not added
+     * twice.
+     */
+    static List<List<OtherTv>> mergeByName(List<List<OtherTv>> groups, List<String> luchNames) {
+        List<List<OtherTv>> copies = new ArrayList<>(), others = new ArrayList<>();
+        for (List<OtherTv> g : groups) {
+            List<OtherTv> c = new ArrayList<>(g);
+            copies.add(c);
+            if (!miracastOnly(c)) others.add(c);
+        }
+        List<List<OtherTv>> out = new ArrayList<>();
+        for (List<OtherTv> g : copies) {
+            if (!miracastOnly(g)) {
+                out.add(g);
+                continue;
+            }
+            String name = norm(g.get(0).name);
+            if (luchNames.contains(name)) continue;
+            List<OtherTv> into = null;
+            int matches = 0;
+            for (List<OtherTv> o : others) {
+                if (!norm(o.get(0).name).equals(name)) continue;
+                matches++;
+                into = o;
+            }
+            if (matches != 1) {
+                out.add(g);
+                continue;
+            }
+            for (OtherTv t : g) {
+                boolean has = false;
+                for (OtherTv w : into) has |= w.way.equals(t.way);
+                if (!has) into.add(t);
+            }
+        }
+        return out;
+    }
+
+    private static String norm(String s) {
+        return s == null ? "" : s.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     /**
@@ -87,7 +147,8 @@ final class OtherTvs {
      * and luchd's groups do (luch-parity spec/ways.json).
      */
     static List<OtherTv> beside(Luch.Receiver r, List<OtherTv> found) {
-        List<OtherTv> ways = byAddress(found).get(key(r.address));
+        String k = key(r.address);
+        List<OtherTv> ways = k == null ? null : byAddress(found).get(k);
         if (ways == null) return Collections.emptyList();
         sort(ways);
         return Collections.unmodifiableList(ways);
@@ -107,8 +168,10 @@ final class OtherTvs {
         }
         Map<String, List<OtherTv>> byAddress = new LinkedHashMap<>();
         for (OtherTv t : byId.values()) {
-            List<OtherTv> ways = byAddress.get(key(t.address));
-            if (ways == null) byAddress.put(key(t.address), ways = new ArrayList<>());
+            String k = key(t.address);
+            if (k == null) k = "id:" + t.id;
+            List<OtherTv> ways = byAddress.get(k);
+            if (ways == null) byAddress.put(k, ways = new ArrayList<>());
             boolean sameWay = false;
             for (OtherTv w : ways) sameWay |= w.way.equals(t.way);
             if (!sameWay) ways.add(t);
@@ -121,6 +184,7 @@ final class OtherTvs {
     }
 
     private static String key(String address) {
+        if (address == null || address.isEmpty()) return null;   // no address (Wi-Fi Direct): a group of its own
         Address a = Address.parse(address);
         return a == null ? String.valueOf(address) : a.bare();
     }
@@ -279,6 +343,31 @@ final class OtherTvs {
         return rows(found(), luch);
     }
 
+    /**
+     * The Miracast screens the last Wi-Fi Direct search found ({@code peers}), kept under "wfd:" keys: what it found
+     * comes (or stays), what it no longer lists leaves. Nothing searched: an empty list.
+     */
+    static void direct(List<Wfd.Peer> peers) {
+        Map<String, OtherTv> now = new LinkedHashMap<>();
+        for (Wfd.Peer p : peers) {
+            OtherTv t = OtherTv.direct(p);
+            if (t != null) now.put("wfd:" + t.id, t);
+        }
+        for (String k : keys()) if (k.startsWith("wfd:") && !now.containsKey(k)) gone(k);
+        for (Map.Entry<String, OtherTv> e : now.entrySet()) found(e.getKey(), e.getValue());
+    }
+
+    /** The TVs to send files to (the gallery, the share sheet): as {@link #listed}, without those that only mirror. */
+    static List<Luch.Receiver> listedForFiles(List<Luch.Receiver> luch) {
+        List<Luch.Receiver> out = new ArrayList<>(luch);
+        for (Row r : rows(luch)) {
+            boolean files = false;
+            for (OtherTv t : r.ways) files |= !OtherTv.MICE.equals(t.way) && !OtherTv.MIRACAST.equals(t.way);
+            if (files) out.add(r.receiver);
+        }
+        return out;
+    }
+
     /** The TVs the lists show: the Luch receivers, then the TVs without Luch. */
     static List<Luch.Receiver> listed(List<Luch.Receiver> luch) {
         List<Luch.Receiver> out = new ArrayList<>(luch);
@@ -318,7 +407,8 @@ final class OtherTvs {
 
     /** Whether {@code id} names a TV without Luch (by its way's prefix). */
     static boolean isOther(String id) {
-        return id != null && (id.startsWith("cast:") || id.startsWith("dlna:") || id.startsWith("airplay:"));
+        return id != null && (id.startsWith("cast:") || id.startsWith("dlna:") || id.startsWith("airplay:")
+                || id.startsWith("mice:") || id.startsWith("miracast:"));
     }
 
     private static void tell() {
