@@ -52,6 +52,10 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
     }
 
     static final String TV_STOPPED = "the TV stopped the screen";
+    /** The TV did not answer three asks in a row (luchd's dlna.rs ends its session as "gone" then). */
+    static final String TV_GONE = "the TV went away";
+    /** Failed asks of the TV's state in a row that end the show, as luchd's dlna.rs. */
+    static final int GONE_AFTER = 3;
     private static final int POLL_MS = 2000;
     private final Control tv;
     private final String title;
@@ -272,6 +276,7 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
     private void watch() {
         long started = System.currentTimeMillis(), lastPoll = 0;
         boolean played = false;
+        int failures = 0;
         while (!closing) {
             keyFrame.run();
             try {
@@ -289,11 +294,20 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
             String st;
             try {
                 st = tv.state();
+                failures = 0;
             } catch (IOException e) {
+                if (++failures >= GONE_AFTER && !closing) {
+                    finish(TV_GONE);
+                    return;
+                }
                 continue;
             }
-            if ("PLAYING".equals(st)) played = true;
-            else if (played && ("STOPPED".equals(st) || "NO_MEDIA_PRESENT".equals(st))) {
+            if (closing) return;
+            if ("PLAYING".equals(st) || "PAUSED_PLAYBACK".equals(st)) played = true;
+            else if ("ERROR".equals(st)) {
+                finish(DlnaLive.failure(live.fetched()));
+                return;
+            } else if (played && ("STOPPED".equals(st) || "NO_MEDIA_PRESENT".equals(st))) {
                 finish(TV_STOPPED);
                 return;
             }

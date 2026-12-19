@@ -530,4 +530,33 @@ public class DlnaScreenTest {
         }
         tv.letStopGo.countDown();
     }
+
+    @Test
+    public void aTvThatIsGoneEndsTheShowAfterThreeFailedAsks() throws Exception {
+        OddRenderer tv = new OddRenderer();
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), throwing(tv), "", null);
+        s.pollMs = 100;
+        FakeCapture cap = new FakeCapture(s);
+        playing(cap, tv);
+        Thread.sleep(1500);
+        assertNull("answers come: on", cap.ended);
+        tv.gone = true;
+        long until = System.currentTimeMillis() + 8000;
+        while (cap.ended == null && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertEquals(DlnaScreen.TV_GONE, cap.ended);
+        assertFalse("not told to stop: it is gone", tv.stopped);
+    }
+
+    @Test
+    public void aTvThatSaysErrorEndsTheShowAsAFailureToPlay() throws Exception {
+        OddRenderer tv = new OddRenderer();
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), throwing(tv), "", null);
+        s.pollMs = 100;
+        FakeCapture cap = new FakeCapture(s);
+        playing(cap, tv);
+        tv.sayState = "ERROR";
+        long until = System.currentTimeMillis() + 8000;
+        while (cap.ended == null && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertEquals(DlnaLive.LIVE_FAILED, cap.ended);
+    }
 }
