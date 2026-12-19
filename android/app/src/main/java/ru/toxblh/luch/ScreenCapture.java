@@ -167,10 +167,21 @@ final class ScreenCapture {
                 e.setParameters(b);
             }
             synchronized (this) {
-                encoder = e;
-                input = s;
+                if (!ended) {
+                    encoder = e;
+                    input = s;
+                    return e;
+                }
             }
-            return e;
+            // finish() ran meanwhile and released what it found: these would be nobody's
+            try {
+                e.stop();
+            } catch (RuntimeException ignored) {
+                // not started
+            }
+            e.release();
+            s.release();
+            throw new IOException("the show ended");
         } catch (RuntimeException failed) {
             e.release();
             throw failed;
