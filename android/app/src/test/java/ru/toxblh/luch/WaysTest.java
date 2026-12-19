@@ -135,6 +135,16 @@ public class WaysTest {
                 Ways.line(new Ways.Way("cast", "cast:1", Arrays.asList("media", "photo", "volume"))));
     }
 
+    /** A Cast TV's row says the phone shows its screen there: CastScreen is a ScreenSink of ScreenSinks. */
+    @Test
+    public void aCastRowOffersTheScreen() {
+        OtherTv tv = OtherTv.cast(java.util.Collections.singletonMap("id", "c1"), "Chromecast-c1", "192.168.1.40", 8009);
+        assertTrue(tv.can().contains("mirror"));
+        assertEquals(R.string.way_cast_line, Ways.line(tv.asWay()));
+        assertEquals(Arrays.asList("mirror", "media"), Ways.badges(tv.asWay(), true));
+        assertEquals("cast", Ways.forShow(Collections.singletonList(tv.asWay()), null, "mirror").key);
+    }
+
     @Test
     public void everyWayAndBadgeHasItsWordsInEveryLanguageAndItsIcons() throws Exception {
         for (String dir : new String[] {"values", "values-ru", "values-it", "values-uk"}) {

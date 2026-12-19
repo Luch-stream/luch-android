@@ -131,7 +131,7 @@ final class OtherTv {
 
     private List<String> files() {
         switch (way) {
-            case CAST:
+            case CAST: return Arrays.asList("media", "photo", "volume");
             case DLNA: return Arrays.asList("media", "photo", "volume");
             // Videos and sound by link: the play queue of a paired AirPlay 2 TV, else AirPlay 1's /play. Photos as a
             // JPEG's bytes (PUT /photo) on a paired TV that says it shows them (feature 1); without it a photo is

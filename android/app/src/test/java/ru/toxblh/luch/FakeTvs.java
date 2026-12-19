@@ -168,7 +168,7 @@ final class FakeTvs {
             super(tls());
         }
 
-        private static ServerSocket tls() throws Exception {
+        static ServerSocket tls() throws Exception {
             KeyStore ks = KeyStore.getInstance("PKCS12");
             try (InputStream in = FakeTvs.class.getResourceAsStream("/fake-cast.p12")) {
                 ks.load(in, "fakecast".toCharArray());

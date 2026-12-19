@@ -39,6 +39,21 @@ final class ScreenSinks {
         });
     }
 
+    static {
+        // Google Cast: Cast Streaming to the mirroring receiver every Chromecast and Google TV has
+        register(OtherTv.CAST, new Factory() {
+            @Override
+            public boolean takes(OtherTv tv) {
+                return true;
+            }
+
+            @Override
+            public ScreenSink make(OtherTv tv, Link.Ui ui) {
+                return new CastScreen(tv, CastSoundCodec.FACTORY);
+            }
+        });
+    }
+
     private ScreenSinks() {
     }
 

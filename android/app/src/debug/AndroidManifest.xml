@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug builds only: CameraDemo, a computer played from adb for a look at the camera's screens on an emulator. -->
+<!-- Debug builds only: CameraDemo, a computer played from adb for a look at the camera's screens on an emulator;
+     CastScreenDev, this phone's screen on a Google Cast TV by CastScreen, started from adb. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <receiver
             android:name=".CameraDemo"
             android:exported="true" />
+        <activity
+            android:name=".CastScreenDev"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".CastScreenDev$Run"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 </manifest>
