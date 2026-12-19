@@ -38,4 +38,5 @@
     <string name="ways_other_ways">Other ways…</string>
     <string name="ways_ways">How to reach it</string>
     <string name="ways_via">via %1$s</string>
+    <string name="ways_picked_gone">Can\'t find %1$s by %2$s right now, so the automatic way is used.</string>
 </resources>

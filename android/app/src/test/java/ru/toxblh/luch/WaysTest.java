@@ -145,6 +145,19 @@ public class WaysTest {
         assertEquals("cast", Ways.forShow(Collections.singletonList(tv.asWay()), null, "mirror").key);
     }
 
+    /** A way picked by hand that is not found now is said, and the automatic one goes instead. */
+    @Test
+    public void aPickedWayNotFoundNowIsSaid() {
+        OtherTv cast = OtherTv.cast(java.util.Collections.singletonMap("id", "c1"), "Chromecast-c1", "192.168.1.40", 8009);
+        // beside a Luch receiver: Google Cast picked, not found, so Luch's own way (null)
+        assertTrue(ScreenSinks.pickedGone("cast", null));
+        assertFalse(ScreenSinks.pickedGone("cast", cast));
+        // a TV without Luch: AirPlay picked, only Google Cast found
+        assertTrue(ScreenSinks.pickedGone("airplay", cast));
+        assertFalse("nothing picked", ScreenSinks.pickedGone(null, cast));
+        assertFalse("Luch picked: Luch's own way", ScreenSinks.pickedGone("luch", null));
+    }
+
     @Test
     public void everyWayAndBadgeHasItsWordsInEveryLanguageAndItsIcons() throws Exception {
         for (String dir : new String[] {"values", "values-ru", "values-it", "values-uk"}) {

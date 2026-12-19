@@ -37,4 +37,5 @@
     <string name="ways_other_ways">Другие способы…</string>
     <string name="ways_ways">Как подключаться</string>
     <string name="ways_via">через %1$s</string>
+    <string name="ways_picked_gone">Сейчас не удаётся найти %1$s через %2$s, поэтому способ выбран автоматически.</string>
 </resources>

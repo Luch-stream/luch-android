@@ -966,6 +966,11 @@ public class StatusActivity extends Activity {
             Log.w(LuchService.TAG, "show screen: no way to that TV now");
             return;
         }
+        String picked = pickedWay(r.id);
+        if (ScreenSinks.pickedGone(picked, way)) {
+            Toast.makeText(this, getString(R.string.ways_picked_gone, r.name, getString(Ways.name(picked))),
+                    Toast.LENGTH_LONG).show();
+        }
         if (way != null && OtherTv.MIRACAST.equals(way.way)) {
             if (DirectGroup.up()) {
                 Toast.makeText(this, R.string.miracast_direct_busy, Toast.LENGTH_LONG).show();

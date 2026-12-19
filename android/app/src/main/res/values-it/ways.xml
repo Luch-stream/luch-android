@@ -37,4 +37,5 @@
     <string name="ways_other_ways">Altri modi…</string>
     <string name="ways_ways">Come raggiungerla</string>
     <string name="ways_via">tramite %1$s</string>
+    <string name="ways_picked_gone">Ora non trovo %1$s tramite %2$s, quindi uso il modo automatico.</string>
 </resources>

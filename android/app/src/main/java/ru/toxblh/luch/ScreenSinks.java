@@ -142,6 +142,15 @@ final class ScreenSinks {
         return best;
     }
 
+    /**
+     * Whether the way picked by hand for a TV ({@code picked}: a way's key, "luch" or null for none) is not the one
+     * {@code chosen} (null: Luch's own) because it is not found now: the person is told, the automatic way goes.
+     */
+    static boolean pickedGone(String picked, OtherTv chosen) {
+        if (picked == null || "luch".equals(picked)) return false;
+        return chosen == null || !picked.equals(chosen.way);
+    }
+
     /** A sink's close going on aside: {@link #await} says whether it is done. */
     static final class Closing {
         private final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
