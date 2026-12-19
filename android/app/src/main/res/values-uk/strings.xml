@@ -64,6 +64,8 @@
     <string name="setting_sleep_set_up">Налаштувати</string>
     <string name="setting_sleep_on">Увімкнено</string>
     <string name="calibration_run">Перевірити детектор калібрування синхронізації на штучному записі (без звуку)</string>
+    <string name="other_screen_test">Тестова картинка на іншому ТБ (Miracast, DLNA): 30 с кольорових смуг</string>
+    <string name="other_screen_looking">Шукаю телевізори</string>
     <string name="calibration_measured">Виміряно %1$.2f мс (насправді %2$.2f мс), свіп-сигнали на %3$.0f дБ гучніші за шум</string>
     <string name="calibration_refused">Відхилено: %1$s</string>
     <string name="app_title">Luch</string>
@@ -485,6 +487,7 @@
     <string name="cast_app_hidden_stopped">Показ на «%1$s» зупинено: цей телефон припиняє показ одного застосунку, коли він зникає з екрана. Щоб перемикатися між застосунками, виберіть увесь екран.</string>
     <string name="refresh_miracast_found">Лише Miracast: %1$s</string>
     <string name="refresh_miracast_why">З телефона Luch не показує на Miracast: Android залишає його своїй трансляції. Телевізор, що має ще AirPlay чи DLNA, є у списку вище.</string>
+    <string name="refresh_miracast_try">Luch пробує показати екран на них через Wi-Fi Direct, без трансляції Android. Телевізор, що перевіряє, чи телефон уміє Miracast, може відмовити.</string>
     <string name="refresh_open_cast">Відкрити трансляцію</string>
     <string name="refresh_wfd_permission">Дозвольте «Пристрої поблизу», щоб оновлення шукало й Miracast-телевізори.</string>
     <string name="refresh_allow">Дозволити</string>

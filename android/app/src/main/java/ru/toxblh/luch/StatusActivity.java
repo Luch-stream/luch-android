@@ -1691,6 +1691,7 @@ public class StatusActivity extends Activity {
         diag.add(reportRow());
         if (AutoReports.available()) diag.add(autoReportsRow());
         if (BuildConfig.DEBUG) diag.add(dryRunRow());
+        if (BuildConfig.DEBUG) diag.add(otherScreenRow());
         group(getString(R.string.group_diagnostics), diag.toArray(new View[0]));
 
         // Last, as in a computer's tray menu.
@@ -1936,6 +1937,19 @@ public class StatusActivity extends Activity {
                     : getString(R.string.calibration_refused, o.why);
             runOnUiThread(() -> t.setText(text));
         }, "luch-calibration-dry-run").start());
+        return t;
+    }
+
+    /** Debug builds: a test picture to a Miracast or DLNA TV through the new screen ways (OtherScreenDev). */
+    private View otherScreenRow() {
+        TextView t = Ui.text(this, getString(R.string.other_screen_test), 15, Ui.AMBER, true);
+        t.setPadding(dp(20), dp(14), dp(20), dp(14));
+        t.setFocusable(true);
+        t.setClickable(true);
+        t.setOnClickListener(v -> {
+            t.setText(R.string.other_screen_looking);
+            OtherScreenDev.start(this, out -> t.setText(getString(R.string.other_screen_test) + "\n" + out));
+        });
         return t;
     }
 
@@ -2554,7 +2568,7 @@ public class StatusActivity extends Activity {
         View.OnClickListener tap = null;
         if (!screens.isEmpty()) {
             text = getString(R.string.refresh_miracast_found, android.text.TextUtils.join(", ", screens)) + "\n"
-                    + getString(R.string.refresh_miracast_why);
+                    + getString(Ways.OTHER_SCREEN ? R.string.refresh_miracast_try : R.string.refresh_miracast_why);
         } else if (refreshHints.contains(Refresh.Start.NO_PERMISSION)) {
             text = getString(R.string.refresh_wfd_permission);
             String[] p = WfdScout.permissions();

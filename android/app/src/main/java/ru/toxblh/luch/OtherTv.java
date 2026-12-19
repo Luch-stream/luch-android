@@ -117,8 +117,10 @@ final class OtherTv {
     /** What the phone does over this way: media by link everywhere, photos where the way shows a picture by link. */
     List<String> can() {
         switch (way) {
-            case CAST:
-            case DLNA: return Arrays.asList("media", "photo", "volume");
+            case CAST: return Arrays.asList("media", "photo", "volume");
+            // the screen as a live MPEG-TS (DlnaScreen), seconds late, once the capture drives it
+            case DLNA: return Ways.OTHER_SCREEN ? Arrays.asList("media", "photo", "volume", "mirror")
+                    : Arrays.asList("media", "photo", "volume");
             // Videos and sound by link: the play queue of a paired AirPlay 2 TV, else AirPlay 1's /play. Photos as a
             // JPEG's bytes (PUT /photo) on a paired TV that says it shows them (feature 1); without it luchd mirrors a
             // photo as a still, which needs the screen stream: not on the phone.
