@@ -165,7 +165,13 @@ sides together.
     not, and the events one); crypto from BouncyCastle's lightweight API (minSdk 21 has no X25519, Ed25519 or
     ChaCha20-Poly1305). `AirPlayPairings` keeps the phone's one identity and each TV's pairing, so the code is asked
     once; `PairCode` asks it (`AirPlayCodes`: 4 to 8 digits, never sent by itself); Settings forgets one. Photos to DLNA and AirPlay TVs are all JPEGs made here (`PhotoFit`, JVM test; `CastService.jpeg` with `fit`, `PhotoFitDeviceTest`): within 3840x2160 either way round, upright, sRGB, no Ultra HDR gain map, baseline, made before the SetAVTransportURI so the first request has a length, named `JPEG_LRG` alike in the DIDL-Lite and in `contentFeatures.dlna.org`, which a picture always says, with `transferMode.dlna.org: Interactive` (an LG webOS renderer showed black for a Pixel's original and asked for neither). `ShareServer.fetched` counts what the TV took of a link; `OtherLink.Diag` logs each picture's way, state and fetch, and 10 s after its Play keeps an error report (`photo_not_fetched`, `photo_cut_short`, `photo_not_shown`, `photo_error`; the TV's way and model, no names or links); none of fetching for AirPlay, whose `PUT /photo` carries the bytes from `ShareServer.readOwn`). Their volume is asked when the TVs page opens (`TvLevels`: Cast's
-    RECEIVER_STATUS, DLNA's GetVolume and GetMute). The phone mirrors nothing to them. All plain Java with JVM tests
+    RECEIVER_STATUS, DLNA's GetVolume and GetMute). The phone's screen goes to them through a `ScreenSink` per way:
+    `CastScreen` for Cast (Cast Streaming as luchd's tv/cast_stream and the Mac's CastMirror: `CastV2.launch` of the
+    mirroring receiver, `CastOffer` OFFER/ANSWER, `CastStream` per stream with `CastCrypt` AES-CTR, `CastRtp`,
+    `CastRtcp`; sound from PCM by `CastSound`, Android's encoders in `CastSoundCodec`), JVM-tested with luchd's
+    vectors (`CastWireTest`, `CastStreamTest`) and against `FakeCastMirror` (`CastScreenTest`); a Cast row offers
+    the screen once its way is in `OtherTv.screenWays`. Debug builds start one from adb (`CastScreenDev`, src/debug).
+    All plain Java with JVM tests
     against fake TVs (`FakeTvs`: a TLS Chromecast with the test key `fake-cast.p12`, a renderer, an AirPlay TV, an
     AirPlay 2 TV that wants its code: `HapDevice` is its side of the pairing);
     luch-parity runs its scenarios through them too (`drivers/android`).

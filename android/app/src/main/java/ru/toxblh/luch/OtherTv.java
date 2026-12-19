@@ -114,10 +114,21 @@ final class OtherTv {
         return tv;
     }
 
-    /** What the phone does over this way: media by link everywhere, photos where the way shows a picture by link. */
+    /**
+     * The ways whose screen the phone shows (a ScreenSink of its own routed from "Show screen"): CastScreen's
+     * "cast" once the show screen hook sends it there. Empty until then, so a row never offers a screen that would go
+     * to Luch's sender.
+     */
+    static volatile java.util.Set<String> screenWays = Collections.emptySet();
+
+    /**
+     * What the phone does over this way: media by link everywhere, photos where the way shows a picture by link, the
+     * screen where it is in {@link #screenWays} (Cast Streaming for a Cast TV).
+     */
     List<String> can() {
         switch (way) {
-            case CAST:
+            case CAST: return screenWays.contains(CAST) ? Arrays.asList("mirror", "media", "photo", "volume")
+                    : Arrays.asList("media", "photo", "volume");
             case DLNA: return Arrays.asList("media", "photo", "volume");
             // Videos and sound by link: the play queue of a paired AirPlay 2 TV, else AirPlay 1's /play. Photos as a
             // JPEG's bytes (PUT /photo) on a paired TV that says it shows them (feature 1); without it luchd mirrors a

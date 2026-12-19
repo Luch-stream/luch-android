@@ -135,6 +135,23 @@ public class WaysTest {
                 Ways.line(new Ways.Way("cast", "cast:1", Arrays.asList("media", "photo", "volume"))));
     }
 
+    /** A Cast TV's row says the phone shows its screen there once CastScreen is routed from "Show screen". */
+    @Test
+    public void aCastRowOffersTheScreenOnceCastScreenIsThere() {
+        OtherTv tv = OtherTv.cast(java.util.Collections.singletonMap("id", "c1"), "Chromecast-c1", "192.168.1.40", 8009);
+        assertFalse(tv.can().contains("mirror"));
+        assertEquals(R.string.way_cast_line_no_mirror, Ways.line(tv.asWay()));
+        OtherTv.screenWays = java.util.Collections.singleton(OtherTv.CAST);
+        try {
+            assertTrue(tv.can().contains("mirror"));
+            assertEquals(R.string.way_cast_line, Ways.line(tv.asWay()));
+            assertEquals(Arrays.asList("mirror", "media"), Ways.badges(tv.asWay(), true));
+            assertEquals("cast", Ways.forShow(Collections.singletonList(tv.asWay()), null, "mirror").key);
+        } finally {
+            OtherTv.screenWays = Collections.emptySet();
+        }
+    }
+
     @Test
     public void everyWayAndBadgeHasItsWordsInEveryLanguageAndItsIcons() throws Exception {
         for (String dir : new String[] {"values", "values-ru", "values-it", "values-uk"}) {
