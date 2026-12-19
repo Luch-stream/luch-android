@@ -227,4 +227,36 @@ public class AirPlayScreenTest {
             AirPlayScreen.writeStallMs = stall;
         }
     }
+
+    @Test
+    public void stopDuringThePairingLeavesNoConnectionOpen() throws Exception {
+        try (FakeMirrorTv tv = new FakeMirrorTv(false)) {
+            CountDownLatch held = new CountDownLatch(1), go = new CountDownLatch(1);
+            tv.before = what -> {
+                if (what.equals("POST /pair-setup") && held.getCount() > 0) {
+                    held.countDown();
+                    go.await(5, TimeUnit.SECONDS);
+                }
+            };
+            AirPlayScreen s = new AirPlayScreen(tv.tv(), null);
+            AtomicReference<Throwable> failed = new AtomicReference<>();
+            Thread t = new Thread(() -> {
+                try {
+                    s.open(1920, 1080, Collections.singleton("video/avc"), false);
+                } catch (Throwable e) {
+                    failed.set(e);
+                }
+            });
+            t.start();
+            assertTrue(held.await(3, TimeUnit.SECONDS));
+            s.close();
+            go.countDown();
+            t.join(5000);
+            assertNotNull("the open ends with the stop", failed.get());
+            long until = System.currentTimeMillis() + 3000;
+            while (!tv.open.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20);
+            assertTrue("the connection made after the stop is closed too", tv.open.isEmpty());
+            assertFalse("no session set up after the stop", tv.log.contains("SETUP session"));
+        }
+    }
 }

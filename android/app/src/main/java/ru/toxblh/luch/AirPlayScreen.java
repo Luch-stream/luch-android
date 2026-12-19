@@ -54,11 +54,12 @@ final class AirPlayScreen implements ScreenSink {
     private volatile Ended endedBy;
     private volatile boolean closed;
 
-    private AirPlayConn rtsp;
-    private AirPlayConn events;
-    private DatagramSocket timing, control, data;
+    // volatile: a Stop on another thread closes what the open made, even what it made after the Stop
+    private volatile AirPlayConn rtsp;
+    private volatile AirPlayConn events;
+    private volatile DatagramSocket timing, control, data;
     private InetSocketAddress theirControl;
-    private Socket picture;
+    private volatile Socket picture;
     private String sessionUuid;
     private AirPlayMirror.Packer packer;
     private AirPlayMirror.Sealer sealer;
@@ -131,7 +132,7 @@ final class AirPlayScreen implements ScreenSink {
             how = l.how;
             fair = l.fair;
         }
-        if (closed) throw new IOException("closed");
+        stopped();
         long features = info.get("features") instanceof Number ? ((Number) info.get("features")).longValue() : tv.features;
         if (!OtherTv.bit(features, OtherTv.F_SCREEN) && fair == null) {
             throw new Link.Failure("unsupported", "it takes no screen mirroring, only sound");
@@ -142,6 +143,7 @@ final class AirPlayScreen implements ScreenSink {
         boolean lg = m.equals("lg") || m.startsWith("lg ");
         InetAddress local = rtsp.local, peer = rtsp.peer;
         timing = new DatagramSocket(new InetSocketAddress(local, 0));
+        stopped();
         Thread t = new Thread(this::answerTiming, "luch-airplay-screen-timing");
         t.setDaemon(true);
         t.start();
@@ -168,6 +170,7 @@ final class AirPlayScreen implements ScreenSink {
         }
         int[] said = first != null ? answer(first) : new int[3];
         if (said[0] > 0) connectEvents(said[0], evSecret);
+        stopped();
         // 2. the screen: in the SETUP's answer, else from /info now that a session exists
         Map<String, Object> screenInfo = null;
         if (first != null && first.get("info") instanceof Map && AirPlayMirror.Canvas.known(cast(first.get("info")))) {
@@ -188,6 +191,7 @@ final class AirPlayScreen implements ScreenSink {
         // 4. the sound, set up even without sound (the picture's session wants it), in the layout the TV has
         sound = AirPlayMirror.sound(screenInfo != null ? screenInfo : info, features);
         control = new DatagramSocket(new InetSocketAddress(local, 0));
+        stopped();
         byte[] akey = Hap.random(32);
         boolean layoutS = OtherTv.bit(features, 59);
         r = rtsp.request("SETUP", audioUri, null, BPlist.MIME, audioSetup(mediaFirst, layoutS, akey));
@@ -207,6 +211,7 @@ final class AirPlayScreen implements ScreenSink {
         int dp = portOf(st, "streamConnectionTypeRTP", "dataPort");
         if (sound != null && dp > 0 && withSound) {
             data = new DatagramSocket(new InetSocketAddress(local, 0));
+            stopped();
             data.connect(new InetSocketAddress(peer, dp));
             int cp = portOf(st, "streamConnectionTypeRTCP", "controlPort");
             theirControl = new InetSocketAddress(peer, cp > 0 ? cp : dp + 1);
@@ -243,7 +248,9 @@ final class AirPlayScreen implements ScreenSink {
         if (events == null && va.get("eventPort") instanceof Number && ((Number) va.get("eventPort")).intValue() > 0) {
             connectEvents(((Number) va.get("eventPort")).intValue(), evSecret);
         }
+        stopped();
         picture = new Socket();
+        stopped();
         OtherTvs.bind(picture, tv.address);
         picture.setSendBufferSize(64 * 1024);   // a short queue keeps the delay short on a slow network
         try {
@@ -274,6 +281,7 @@ final class AirPlayScreen implements ScreenSink {
                         String.format(Locale.ROOT, "volume: %.6f\r\n", db).getBytes(StandardCharsets.US_ASCII));
             }
         }
+        stopped();
         this.audioUri = audioUri;
         startThreads();
         int fps = Math.min(60, Math.max(24, cv.maxFps));
@@ -285,6 +293,11 @@ final class AirPlayScreen implements ScreenSink {
     }
 
     private String audioUri;
+
+    /** A Stop came during the open: it ends there, and open's close frees what was made after the Stop too. */
+    private void stopped() throws IOException {
+        if (closed) throw new IOException("closed");
+    }
 
     private Map<String, Object> sessionKeys(boolean mediaFirst) {
         AirPlayPairings store = AirPlayPlay.pairings;
@@ -719,15 +732,17 @@ final class AirPlayScreen implements ScreenSink {
         closeQuietly(true);
     }
 
-    /** Ends the session once: a TEARDOWN with an empty dictionary when we end it (an LG restarts its AirPlay service
-     * on one without a body), then everything closed. */
+    /** Ends the session: a TEARDOWN with an empty dictionary the first time, when we end it (an LG restarts its AirPlay
+     * service on one without a body), then everything closed; again on every call, for what an open still going on
+     * made after the first. */
     private void closeQuietly(boolean teardown) {
+        boolean first;
         synchronized (this) {
-            if (closed) return;
+            first = !closed;
             closed = true;
         }
         AirPlayConn c = rtsp;
-        if (teardown && c != null && audioUri != null) {
+        if (first && teardown && c != null && audioUri != null) {
             try {
                 c.request("TEARDOWN", audioUri, null, BPlist.MIME, BPlist.encodeAny(new LinkedHashMap<String, Object>()),
                         AirPlayPlay.TEARDOWN_MS);
