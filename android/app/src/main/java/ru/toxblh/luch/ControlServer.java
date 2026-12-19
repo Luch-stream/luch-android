@@ -601,6 +601,30 @@ final class ControlServer {
                         ask.show(peerName);
                         break;
                     }
+                    case CameraWire.START: {
+                        // This phone's camera and microphone for a paired computer (PROTOCOL.md 4q): never on the
+                        // plain port, never over Bluetooth (its media is UDP between the two addresses).
+                        if (!secure || ble != null || !CameraHost.possible(context)) {
+                            send(out, secure && ble == null
+                                    ? new JSONObject().put("t", "error").put("code", "unknown").put("for", t)
+                                    : new JSONObject().put("t", "error").put("code", "not_allowed").put("for", t)
+                                            .put("detail", "only a paired computer, over TLS"));
+                            break;
+                        }
+                        CameraHost.session(context).start(control, Pairing.hex(fp), peerName, msg,
+                                s.getLocalAddress(), s.getInetAddress());
+                        break;
+                    }
+                    case CameraWire.SET:
+                        if (secure) CameraHost.session(context).set(control, msg);
+                        break;
+                    case CameraWire.STOP:
+                        if (secure) CameraHost.session(context).stop(control);
+                        break;
+                    case "keyframe":
+                        // The other way round from a mirror's: the computer needs an IDR of the camera (4q).
+                        if (secure) CameraHost.session(context).keyframe(control);
+                        break;
                     case "bye":
                         return;
                     default:
@@ -632,6 +656,7 @@ final class ControlServer {
                 MediaCast.closeFrom(control);
                 DocActivity.closeFrom(control);
                 MirrorActivity.setLatencyLab(control, false);
+                if (secure) CameraHost.session(context).closeFrom(control);
             }
             if (peerId != null && allowed.get() && ble == null && !onlyReport) Luch.disconnected(peerId);
         }
@@ -1087,6 +1112,8 @@ final class ControlServer {
         w.input = Caps.input(context);
         w.touchPoints = Caps.touchPoints(context);
         w.bench = Bench.cached(context);
+        // Its camera and microphone for a computer (4q): said over TLS only, where they can be asked for.
+        w.camera = secure ? CameraHost.welcome(context) : null;
         return w.json();
     }
 

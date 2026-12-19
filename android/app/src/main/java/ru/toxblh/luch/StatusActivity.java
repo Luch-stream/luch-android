@@ -1650,6 +1650,37 @@ public class StatusActivity extends Activity {
         if (SleepService.supported()) security.add(sleepRow());
         group(getString(R.string.group_security), security.toArray(new View[0]));
 
+        // This phone's camera and microphone for a paired computer (PROTOCOL.md 4q).
+        if (CameraHost.possible(this)) {
+            CameraConsent cameras = CameraHost.consent(this);
+            java.util.Set<String> fps = new java.util.HashSet<>();
+            for (Gate.Sender p : gate.paired()) fps.add(p.fp);
+            cameras.keepOnly(fps);   // a forgotten computer's setting goes with its pairing
+            List<View> camera = new ArrayList<>();
+            camera.add(switchRow(getString(R.string.setting_camera_offer), cameras.offered(), (b, on) -> {
+                cameras.setOffered(on);
+                render();
+            }));
+            if (cameras.offered()) {
+                camera.add(switchRow(getString(R.string.setting_camera_mic_only), cameras.micOnly(), (b, on) -> {
+                    cameras.setMicOnly(on);
+                    render();
+                }));
+                if (!cameras.micOnly()) {
+                    camera.add(cameraFacingRow(cameras));
+                    camera.add(cameraSizeRow(cameras));
+                    camera.add(cameraRateRow(cameras));
+                }
+                if (paired > 0) camera.add(cameraAtOnceRow(gate, cameras));
+                if (!cameras.rules().isEmpty()) camera.add(cameraRulesRow(gate, cameras));
+                if (CameraHost.session(this).usedBy() != null) {
+                    camera.add(valueRow(getString(R.string.camera_preview_title), CameraHost.session(this).usedBy(),
+                            v -> startActivity(new android.content.Intent(this, CameraPreview.class))));
+                }
+            }
+            group(getString(R.string.group_camera), camera.toArray(new View[0]));
+        }
+
         if (Updater.offered(this)) {
             group(getString(R.string.group_updates),
                     valueRow(getString(R.string.version_label), Updater.currentVersion(this), v -> { }),
@@ -1685,6 +1716,122 @@ public class StatusActivity extends Activity {
         row.setClickable(true);
         row.setOnClickListener(v -> QuitReceiver.quit(this));
         return row;
+    }
+
+    /** A choice of a few, in a dialog: the row shows the chosen one's name. */
+    private View choiceRow(String label, String[] names, int chosen, Ui.Pick pick) {
+        return valueRow(label, names[Math.max(0, Math.min(chosen, names.length - 1))], v ->
+                new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                        .setTitle(label)
+                        .setSingleChoiceItems(names, chosen, (d, which) -> {
+                            d.dismiss();
+                            pick.accept(which);
+                            render();
+                        })
+                        .show());
+    }
+
+    /** The lens a computer gets when it names none (and has used none yet): the phone's own pick, back or front. */
+    private View cameraFacingRow(CameraConsent cameras) {
+        List<String> codes = new ArrayList<>(), names = new ArrayList<>();
+        codes.add("");
+        names.add(getString(R.string.setting_camera_lens_auto));
+        if (CameraHost.hasFacing(this, "back")) {
+            codes.add("back");
+            names.add(getString(R.string.setting_camera_lens_back));
+        }
+        if (CameraHost.hasFacing(this, "front")) {
+            codes.add("front");
+            names.add(getString(R.string.setting_camera_lens_front));
+        }
+        int at = Math.max(0, codes.indexOf(cameras.facing()));
+        return choiceRow(getString(R.string.setting_camera_lens), names.toArray(new String[0]), at,
+                i -> cameras.setFacing(codes.get(i)));
+    }
+
+    private static final int[] CAMERA_HEIGHTS = {0, 1080, 720, 480};
+    private static final int[] CAMERA_RATES = {0, 30, 24, 15};
+
+    private View cameraSizeRow(CameraConsent cameras) {
+        String[] names = new String[CAMERA_HEIGHTS.length];
+        int at = 0;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = CAMERA_HEIGHTS[i] == 0 ? getString(R.string.setting_camera_as_asked) : CAMERA_HEIGHTS[i] + "p";
+            if (CAMERA_HEIGHTS[i] == cameras.maxHeight()) at = i;
+        }
+        return choiceRow(getString(R.string.setting_camera_size), names, at, i -> cameras.setMaxHeight(CAMERA_HEIGHTS[i]));
+    }
+
+    private View cameraRateRow(CameraConsent cameras) {
+        String[] names = new String[CAMERA_RATES.length];
+        int at = 0;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = CAMERA_RATES[i] == 0 ? getString(R.string.setting_camera_as_asked)
+                    : getString(R.string.setting_camera_fps, CAMERA_RATES[i]);
+            if (CAMERA_RATES[i] == cameras.maxFps()) at = i;
+        }
+        return choiceRow(getString(R.string.setting_camera_rate), names, at, i -> cameras.setMaxFps(CAMERA_RATES[i]));
+    }
+
+    /**
+     * "Computers with a decision": each one that starts at once or is never given the camera, by name; one picked is
+     * asked about again from then on (its decision taken back), after a question.
+     */
+    private View cameraRulesRow(Gate gate, CameraConsent cameras) {
+        java.util.Map<String, CameraConsent.Rule> rules = cameras.rules();
+        return valueRow(getString(R.string.setting_camera_decided), String.valueOf(rules.size()), v -> {
+            List<String> fps = new ArrayList<>(rules.keySet());
+            String[] names = new String[fps.size()];
+            for (int i = 0; i < names.length; i++) {
+                String name = fps.get(i);
+                for (Gate.Sender c : gate.paired()) {
+                    if (c.fp.equals(fps.get(i))) name = c.name.isEmpty() ? c.id : c.name;
+                }
+                names[i] = getString(rules.get(fps.get(i)) == CameraConsent.Rule.START
+                        ? R.string.camera_decided_start : R.string.camera_decided_never, name);
+            }
+            new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                    .setTitle(R.string.camera_decided_title)
+                    .setItems(names, (d, which) -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                            .setMessage(getString(R.string.camera_decided_revoke, names[which]))
+                            .setPositiveButton(R.string.camera_decided_revoke_yes, (x, w) -> {
+                                cameras.setRule(fps.get(which), CameraConsent.Rule.ASK);
+                                render();
+                            })
+                            .setNegativeButton(R.string.rename_cancel, null)
+                            .show())
+                    .setPositiveButton(R.string.camera_at_once_done, null)
+                    .show();
+        });
+    }
+
+    /**
+     * "Start without asking": which paired computers get the camera at once (the phone stands by a monitor), ticked
+     * in a list; the others are asked about each time.
+     */
+    private View cameraAtOnceRow(Gate gate, CameraConsent cameras) {
+        List<Gate.Sender> computers = gate.paired();
+        List<String> at = new ArrayList<>();
+        for (Gate.Sender c : computers) {
+            if (cameras.rule(c.fp) == CameraConsent.Rule.START) at.add(c.name.isEmpty() ? c.id : c.name);
+        }
+        String value = at.isEmpty() ? getString(R.string.setting_camera_at_once_none) : android.text.TextUtils.join(", ", at);
+        return valueRow(getString(R.string.setting_camera_at_once), value, v -> {
+            String[] names = new String[computers.size()];
+            boolean[] on = new boolean[computers.size()];
+            for (int i = 0; i < names.length; i++) {
+                Gate.Sender c = computers.get(i);
+                names[i] = c.name.isEmpty() ? c.id : c.name;
+                on[i] = cameras.rule(c.fp) == CameraConsent.Rule.START;
+            }
+            new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                    .setTitle(R.string.camera_at_once_title)
+                    .setMultiChoiceItems(names, on, (d, which, checked) -> cameras.setRule(computers.get(which).fp,
+                            checked ? CameraConsent.Rule.START : CameraConsent.Rule.ASK))
+                    .setPositiveButton(R.string.camera_at_once_done, null)
+                    .setOnDismissListener(d -> render())
+                    .show();
+        });
     }
 
     /** "AirPlay TVs paired (N)": the list, one picked is forgotten after a question ("Cancel" in focus). */

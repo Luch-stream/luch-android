@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- This phone's camera and microphone given to a paired computer as its webcam (PROTOCOL.md 4q, CameraService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- A session wakes the TV from its screensaver (MirrorSession.wakeScreen): from Android 14 a wake lock's
          ACQUIRE_CAUSES_WAKEUP needs it. -->
@@ -326,6 +329,33 @@
             android:name=".SenderService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- This phone's camera and microphone for a paired computer (PROTOCOL.md 4q): Android gives them only to a
+             foreground service of these types. -->
+        <service
+            android:name=".CameraService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone" />
+
+        <!-- "May <computer> use this phone's camera?" (CameraAsk), and the system's permissions the first time. Its
+             own task: asked from the background, answering goes back to the app that was open, not Luch. -->
+        <activity
+            android:name=".CameraAsk"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- What the phone sends a computer as its webcam, on its own screen, from the camera's notification
+             (CameraPreview): upright, as the texture's frames are turned for. -->
+        <activity
+            android:name=".CameraPreview"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:screenOrientation="portrait"
+            android:configChanges="screenSize|screenLayout|keyboard|keyboardHidden|navigation" />
 
         <!-- A tile in the quick settings shade (Android 7+): the receiver on and off, and whether a picture is coming. -->
         <service
