@@ -259,4 +259,31 @@ public class AirPlayScreenTest {
             assertFalse("no session set up after the stop", tv.log.contains("SETUP session"));
         }
     }
+
+    @Test
+    public void theTvsReasonIsToldBeforeTheFramesAreRefused() throws Exception {
+        try (FakeMirrorTv tv = new FakeMirrorTv(false)) {
+            AirPlayScreen s = new AirPlayScreen(tv.tv(), null);
+            AtomicReference<String> refused = new AtomicReference<>();
+            CountDownLatch end = new CountDownLatch(1);
+            s.onEnded(why -> {
+                // the capture's thread at this moment: its frame must not fail before the reason is told
+                try {
+                    s.video(P, System.nanoTime(), false, null);
+                } catch (Exception e) {
+                    refused.set(e.getMessage());
+                }
+                end.countDown();
+            });
+            s.open(1920, 1080, Collections.singleton("video/avc"), false);
+            s.video(idr(), System.nanoTime(), true, null);
+            assertTrue(tv.packets(2, 3000));
+            tv.endOnRemote();
+            assertTrue(end.await(3, TimeUnit.SECONDS));
+            assertNull("a frame refused before the TV's reason was told", refused.get());
+            s.close();
+            Thread.sleep(200);
+            assertFalse("no TEARDOWN to a TV that ended it", tv.log.contains("TEARDOWN"));
+        }
+    }
 }

@@ -53,6 +53,8 @@ final class AirPlayScreen implements ScreenSink {
     private volatile Runnable keyWanted;
     private volatile Ended endedBy;
     private volatile boolean closed;
+    /** The TV ended it: no TEARDOWN then. */
+    private volatile boolean tvEnded;
 
     // volatile: a Stop on another thread closes what the open made, even what it made after the Stop
     private volatile AirPlayConn rtsp;
@@ -720,11 +722,16 @@ final class AirPlayScreen implements ScreenSink {
     // ---------- the end ----------
 
     private void ended(String reason, String detail) {
-        if (closed) return;
+        synchronized (this) {
+            if (closed || tvEnded) return;
+            tvEnded = true;
+        }
         AirPlayGate.say.line(tv.name + ": AirPlay mirroring ended (" + reason + "): " + detail);
+        // the TV's reason first: until it is told, the frames still go in, so the capture's next frame does not
+        // fail with "the show ended" and win over it
         Ended e = endedBy;
-        closeQuietly(false);
         if (e != null) e.ended(detail);
+        closeQuietly(false);
     }
 
     @Override
@@ -742,7 +749,7 @@ final class AirPlayScreen implements ScreenSink {
             closed = true;
         }
         AirPlayConn c = rtsp;
-        if (first && teardown && c != null && audioUri != null) {
+        if (first && teardown && !tvEnded && c != null && audioUri != null) {
             try {
                 c.request("TEARDOWN", audioUri, null, BPlist.MIME, BPlist.encodeAny(new LinkedHashMap<String, Object>()),
                         AirPlayPlay.TEARDOWN_MS);
