@@ -59,10 +59,11 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
     private final InetAddress tvAddress;
     private volatile Runnable keyFrame = () -> { };
     private volatile Ended ended = why -> { };
-    private DlnaLive live;
-    private Aac aac;
-    private ServerSocket server;
-    private Thread serving, watching;
+    // volatile: a Stop on another thread frees what the open made, even what it made after the Stop
+    private volatile DlnaLive live;
+    private volatile Aac aac;
+    private volatile ServerSocket server;
+    private volatile Thread serving, watching;
     private volatile boolean closing;
     private String path;
     long pollMs = POLL_MS, fetchWithinMs = DlnaLive.FETCH_WITHIN_MS;
@@ -116,12 +117,24 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
 
     @Override
     public Format open(int screenW, int screenH, Set<String> mimes, boolean sound) throws IOException {
+        try {
+            return start(screenW, screenH, mimes, sound);
+        } catch (IOException | RuntimeException e) {
+            release();   // what was made before the failure, or after a Stop
+            throw e;
+        }
+    }
+
+    private Format start(int screenW, int screenH, Set<String> mimes, boolean sound) throws IOException {
         if (mimes != null && !mimes.contains("video/avc")) throw new IOException("DLNA's screen needs H.264");
         aac = sound && aacMaker != null ? aacMaker.make() : null;
         live = new DlnaLive(aac != null, () -> keyFrame.run());
+        stopped();
         InetAddress local = localTowards(tvAddress);
-        server = new ServerSocket();
-        server.bind(new InetSocketAddress(local, 0));
+        ServerSocket ss = new ServerSocket();
+        server = ss;
+        stopped();
+        ss.bind(new InetSocketAddress(local, 0));
         byte[] r = new byte[8];
         new SecureRandom().nextBytes(r);
         StringBuilder token = new StringBuilder();
@@ -129,7 +142,7 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
         path = "/" + token + "/" + DlnaLive.FILE;
         String host = local.getHostAddress();
         if (host.contains(":")) host = "[" + host + "]";
-        String url = "http://" + host + ":" + server.getLocalPort() + path;
+        String url = "http://" + host + ":" + ss.getLocalPort() + path;
         serving = new Thread(this::serve, "luch-dlna-screen");
         serving.setDaemon(true);
         serving.start();
@@ -139,11 +152,20 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
             release();
             throw new IOException(DlnaLive.LIVE_REFUSED + " (" + e.getMessage() + ")");
         }
+        if (closing) {
+            tv.stop();   // the Stop's own came before the TV took the link: stopped again after it
+            throw new IOException("stopped");
+        }
         watching = new Thread(this::watch, "luch-dlna-watch");
         watching.setDaemon(true);
         watching.start();
         int[] wh = size(screenW, screenH);
         return new Format("video/avc", wh[0], wh[1], DlnaLive.FPS, DlnaLive.BITRATE, aac != null ? 48_000 : 0);
+    }
+
+    /** A Stop came during the open: it goes no further (open frees what it made). */
+    private void stopped() throws IOException {
+        if (closing) throw new IOException("stopped");
     }
 
     @Override
@@ -271,7 +293,7 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
         if (w != null) w.interrupt();
     }
 
-    private void release() {
+    private synchronized void release() {
         DlnaLive l = live;
         if (l != null) l.end();
         WfdSession.closeQuietly(server);

@@ -309,4 +309,69 @@ public class DlnaScreenTest {
         assertEquals(DlnaLive.LIVE_UNFETCHED, cap.ended);
         assertEquals(1, shown.size());
     }
+
+    @Test
+    public void stopWhileTheTvTakesTheLinkStopsItAfterAndFreesEverything() throws Exception {
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1),
+                go = new java.util.concurrent.CountDownLatch(1);
+        List<String> said = java.util.Collections.synchronizedList(new ArrayList<String>());
+        String[] link = {null};
+        DlnaScreen.Control slow = new DlnaScreen.Control() {
+            @Override
+            public void show(String url, String didl) {
+                link[0] = url;
+                held.countDown();
+                try {
+                    go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    // on
+                }
+                said.add("shown");
+            }
+
+            @Override
+            public String state() {
+                return "PLAYING";
+            }
+
+            @Override
+            public void stop() {
+                said.add("stop");
+            }
+        };
+        boolean[] aacClosed = {false};
+        DlnaScreen.AacMaker aac = () -> new DlnaScreen.Aac() {
+            @Override
+            public void push(byte[] pcm, int len, long ptsUs, Frames out) {
+            }
+
+            @Override
+            public void close() {
+                aacClosed[0] = true;
+            }
+        };
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), slow, "", aac);
+        Throwable[] failed = {null};
+        Thread t = new Thread(() -> {
+            try {
+                s.open(1920, 1080, null, true);
+            } catch (Throwable e) {
+                failed[0] = e;
+            }
+        });
+        t.start();
+        assertTrue(held.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        s.close();
+        go.countDown();
+        t.join(5000);
+        assertTrue("the open ends with the stop", failed[0] != null);
+        assertEquals("the TV stopped after it took the link", "stop", said.get(said.size() - 1));
+        assertTrue("the sound's encoder closed", aacClosed[0]);
+        URL u = new URL(link[0]);
+        try (Socket c = new Socket(u.getHost(), u.getPort())) {
+            fail("the link is still served");
+        } catch (IOException refused) {
+            // closed
+        }
+    }
 }
