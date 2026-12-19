@@ -94,7 +94,9 @@ public class SenderService extends Service {
         String otherId = intent.getStringExtra("other");
         if (otherId != null) {
             OtherTv tv = OTHER.remove(otherId);
-            goForeground(tv != null ? tv.name : getString(R.string.app_name), null);
+            // over Wi-Fi Direct the phone's Wi-Fi is with the TV while it shows: the notification says so
+            goForeground(tv != null ? tv.name : getString(R.string.app_name), null,
+                    tv != null && OtherTv.MIRACAST.equals(tv.way) ? getString(R.string.miracast_direct_notification) : null);
             if (tv == null) {
                 stopSelf();
                 return START_NOT_STICKY;
@@ -181,11 +183,39 @@ public class SenderService extends Service {
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         ScreenCapture.begin(this, sink, tv.name, p, intent.getBooleanExtra("audio", false), (why, failed) -> main.post(() -> {
             if (why != null) {
+                String said = failed ? miracastWords(sink, why) : why;
                 android.widget.Toast.makeText(this, getString(failed ? R.string.screen_other_failed
-                        : R.string.screen_other_ended, tv.name, why), android.widget.Toast.LENGTH_LONG).show();
+                        : R.string.screen_other_ended, tv.name, said), android.widget.Toast.LENGTH_LONG).show();
             }
             if (!Sender.active() && !ScreenCapture.active()) stopSelf();
         }));
+    }
+
+    /**
+     * A Miracast show's failure in plain words, the Wi-Fi Direct step codes on a line of their own (what the owner of
+     * the TV reports); another way's as it was said.
+     */
+    private String miracastWords(ScreenSink sink, String why) {
+        boolean direct = sink instanceof MiracastDirect;
+        if (!direct && !(sink instanceof MiceScreen)) return why;
+        String said;
+        switch (MiracastWords.kind(why)) {
+            case MiracastWords.BUSY: said = getString(R.string.miracast_direct_busy); break;
+            case MiracastWords.CANNOT: said = getString(R.string.miracast_direct_cannot) + " ("
+                    + MiracastWords.detail(why) + ")"; break;
+            case MiracastWords.NO_GROUP: said = getString(R.string.miracast_direct_no_group); break;
+            case MiracastWords.NO_PIN: said = getString(R.string.mice_no_pin); break;
+            case MiracastWords.WRONG_PIN: said = getString(R.string.mice_wrong_pins); break;
+            case MiracastWords.REFUSED: said = getString(R.string.mice_refused); break;
+            case MiracastWords.UNREACHABLE: said = getString(R.string.mice_unreachable); break;
+            default: said = getString(direct ? R.string.miracast_direct_no_session : R.string.mice_no_session) + " (" + why
+                    + ")";
+        }
+        if (!direct) return said;
+        String report = ((MiracastDirect) sink).report();
+        Log.i(LuchService.TAG, "miracast: wi-fi direct failed, kind " + MiracastWords.kind(why) + ": " + report);
+        String codes = MiracastWords.codes(report);
+        return codes.isEmpty() ? said : said + "\n" + codes;
     }
 
     /** What a TV without Luch asks of the person while its screen starts: an AirPlay TV's code or password. */
@@ -223,6 +253,11 @@ public class SenderService extends Service {
         public void airPlayCodeWaits(String name) {
             PairCode.again(context, tvName);
         }
+
+        @Override
+        public String micePin(String name, boolean wrong) throws InterruptedException {
+            return PairCode.askMicePin(context, tvName, wrong);
+        }
     }
 
     /** The receiver from the intent: the list's entry when it is still there, else the one the intent carries. */
@@ -241,6 +276,12 @@ public class SenderService extends Service {
     /** In the foreground, sending to {@code to}; {@code id}: its receiver, whose show "Move to ▸" moves (4p). */
     @SuppressWarnings("deprecation")   // addAction(icon, …): the one that works from Android 5
     private void goForeground(String to, String id) {
+        goForeground(to, id, null);
+    }
+
+    /** As above; {@code text}: the notification's line instead of "Stop sending" (tapping still stops). */
+    @SuppressWarnings("deprecation")
+    private void goForeground(String to, String id, String text) {
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager.class).createNotificationChannel(
@@ -252,7 +293,7 @@ public class SenderService extends Service {
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SenderService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         b.setSmallIcon(R.drawable.ic_tray_showing).setContentTitle(getString(R.string.sender_notification, to))
-                .setContentText(getString(R.string.action_stop_send)).setContentIntent(stop).setOngoing(true);
+                .setContentText(text != null ? text : getString(R.string.action_stop_send)).setContentIntent(stop).setOngoing(true);
         if (id != null) {
             b.addAction(android.R.drawable.ic_menu_share, getString(R.string.move_to), PendingIntent.getActivity(this, 2,
                     new Intent(this, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK

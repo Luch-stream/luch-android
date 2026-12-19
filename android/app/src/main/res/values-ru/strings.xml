@@ -484,9 +484,7 @@
     <string name="no_picture_unknown">Звук от %1$s идёт, изображения пока нет. Если оно не появится, остановите показ там и начните снова.</string>
     <string name="cast_app_hidden">На «%1$s» показывается одно приложение, а сейчас его нет на экране: ТВ получает только звук. Откройте это приложение снова или в следующий раз выберите весь экран.</string>
     <string name="cast_app_hidden_stopped">Показ на «%1$s» остановлен: этот телефон прекращает показ одного приложения, когда оно уходит с экрана. Чтобы переключаться между приложениями, выберите весь экран.</string>
-    <string name="refresh_miracast_found">Только Miracast: %1$s</string>
-    <string name="refresh_miracast_why">С телефона Луч не показывает на Miracast: Android оставляет его своей трансляции. Телевизор, у которого есть ещё AirPlay или DLNA, есть в списке выше.</string>
-    <string name="refresh_miracast_try">Луч пробует показать экран на них через Wi-Fi Direct, без трансляции Android. Телевизор, который проверяет, что телефон умеет Miracast, может отказать.</string>
+    <string name="refresh_miracast_try">Экраны Miracast, найденные через Wi-Fi Direct, есть в списке выше. Луч пробует показать на них экран без трансляции Android; телевизор, который проверяет, что телефон умеет Miracast, может отказать.</string>
     <string name="refresh_open_cast">Открыть трансляцию</string>
     <string name="refresh_wfd_permission">Разрешите «Устройства поблизости», чтобы обновление искало и Miracast-телевизоры.</string>
     <string name="refresh_allow">Разрешить</string>
@@ -544,4 +542,18 @@
     <string name="screen_other_format">%1$s %2$s</string>
     <string name="screen_other_failed">Не удалось показать экран на %1$s: %2$s</string>
     <string name="screen_other_ended">%1$s закончил показ экрана: %2$s</string>
+    <string name="mice_pin_text">Введите PIN из 8 цифр, который Miracast показывает на телевизоре.</string>
+    <string name="mice_pin_wrong">PIN неверный. Телевизор теперь показывает новый.</string>
+    <string name="mice_no_pin">PIN не введён</string>
+    <string name="mice_wrong_pins">PIN был неверным три раза</string>
+    <string name="mice_refused">телевизор отказал</string>
+    <string name="mice_unreachable">до телевизора не достучаться по сети</string>
+    <string name="mice_no_session">телевизор не начал показ</string>
+    <string name="miracast_direct_busy">Wi-Fi Direct занят собственным прямым подключением Луча для отправителя. Остановите его и попробуйте снова.</string>
+    <string name="miracast_direct_cannot">телефон сейчас не может использовать Wi-Fi Direct</string>
+    <string name="miracast_direct_no_group">телевизор не установил с телефоном подключение Wi-Fi Direct</string>
+    <string name="miracast_direct_no_session">подключение Wi-Fi Direct есть, но телевизор не начал показ</string>
+    <string name="miracast_direct_wifi">Miracast через Wi-Fi Direct: Wi-Fi телефона занят телевизором, пока идёт показ, другие подключения могут прерываться.</string>
+    <string name="miracast_direct_notification">Wi-Fi занят телевизором, пока идёт показ. Нажмите, чтобы остановить.</string>
+    <string name="miracast_direct_where">Wi-Fi Direct</string>
 </resources>

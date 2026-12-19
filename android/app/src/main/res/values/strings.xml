@@ -485,9 +485,7 @@
     <string name="no_picture_unknown">Sound comes from %1$s, but no picture yet. If it does not come, stop the show there and start it again.</string>
     <string name="cast_app_hidden">Only one app is shown on “%1$s”, and it is not on this screen now: the TV gets its sound alone. Open that app again, or share the whole screen next time.</string>
     <string name="cast_app_hidden_stopped">Sharing to “%1$s” stopped: this phone ends sharing one app when that app leaves the screen. To switch apps while sharing, share the whole screen.</string>
-    <string name="refresh_miracast_found">Miracast only: %1$s</string>
-    <string name="refresh_miracast_why">Luch cannot show on Miracast from a phone: Android keeps it to its own Cast. A TV that also has AirPlay or DLNA is listed above.</string>
-    <string name="refresh_miracast_try">Luch tries to show the screen on these over Wi-Fi Direct, without Android\'s Cast. A TV that checks for a Miracast phone may say no.</string>
+    <string name="refresh_miracast_try">Miracast screens found over Wi-Fi Direct are listed above. Luch tries to show the screen on them without Android\'s Cast; a TV that checks for a Miracast phone may say no.</string>
     <string name="refresh_open_cast">Open Cast</string>
     <string name="refresh_wfd_permission">Allow Nearby devices so a refresh also looks for Miracast TVs.</string>
     <string name="refresh_allow">Allow</string>
@@ -545,4 +543,18 @@
     <string name="screen_other_format">%1$s %2$s</string>
     <string name="screen_other_failed">Could not show the screen on %1$s: %2$s</string>
     <string name="screen_other_ended">%1$s ended the screen: %2$s</string>
+    <string name="mice_pin_text">Type the 8-digit PIN that Miracast shows on the TV.</string>
+    <string name="mice_pin_wrong">That PIN was wrong. The TV shows a new one now.</string>
+    <string name="mice_no_pin">no PIN was typed</string>
+    <string name="mice_wrong_pins">the PIN was wrong three times</string>
+    <string name="mice_refused">the TV said no</string>
+    <string name="mice_unreachable">the TV cannot be reached over the network</string>
+    <string name="mice_no_session">the TV did not start the show</string>
+    <string name="miracast_direct_busy">Wi-Fi Direct is in use by Luch\'s own direct connection for a sender. Stop it, then try again.</string>
+    <string name="miracast_direct_cannot">this phone cannot use Wi-Fi Direct now</string>
+    <string name="miracast_direct_no_group">the TV made no Wi-Fi Direct connection with the phone</string>
+    <string name="miracast_direct_no_session">the Wi-Fi Direct connection was made, but the TV did not start the show</string>
+    <string name="miracast_direct_wifi">Miracast over Wi-Fi Direct: the phone\'s Wi-Fi is with the TV while it shows, other connections may pause.</string>
+    <string name="miracast_direct_notification">Wi-Fi is with the TV while it shows. Tap to stop.</string>
+    <string name="miracast_direct_where">Wi-Fi Direct</string>
 </resources>

@@ -484,9 +484,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="no_picture_unknown">Arriva l\'audio da %1$s, ma ancora nessuna immagine. Se non arriva, ferma la trasmissione lì e riavviala.</string>
     <string name="cast_app_hidden">Su “%1$s” viene mostrata una sola app, che ora non è su questo schermo: la TV riceve solo l\'audio. Riapri quell\'app, o la prossima volta condividi tutto lo schermo.</string>
     <string name="cast_app_hidden_stopped">La condivisione su “%1$s” si è interrotta: questo telefono smette di condividere una sola app quando lascia lo schermo. Per passare da un\'app all\'altra, condividi tutto lo schermo.</string>
-    <string name="refresh_miracast_found">Solo Miracast: %1$s</string>
-    <string name="refresh_miracast_why">Da un telefono Luch non trasmette su Miracast: Android lo riserva alla sua trasmissione. Una TV che ha anche AirPlay o DLNA è nell\'elenco sopra.</string>
-    <string name="refresh_miracast_try">Luch prova a mostrare lo schermo su queste via Wi-Fi Direct, senza la trasmissione di Android. Una TV che controlla se il telefono è Miracast può rifiutare.</string>
+    <string name="refresh_miracast_try">Gli schermi Miracast trovati via Wi-Fi Direct sono nell\'elenco sopra. Luch prova a mostrarvi lo schermo senza la trasmissione di Android; una TV che controlla se il telefono è Miracast può rifiutare.</string>
     <string name="refresh_open_cast">Apri Trasmetti</string>
     <string name="refresh_wfd_permission">Consenti Dispositivi nelle vicinanze perché l\'aggiornamento cerchi anche le TV Miracast.</string>
     <string name="refresh_allow">Consenti</string>
@@ -544,4 +542,18 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="screen_other_format">%1$s %2$s</string>
     <string name="screen_other_failed">Impossibile mostrare lo schermo su %1$s: %2$s</string>
     <string name="screen_other_ended">%1$s ha chiuso lo schermo: %2$s</string>
+    <string name="mice_pin_text">Digita il PIN di 8 cifre che Miracast mostra sulla TV.</string>
+    <string name="mice_pin_wrong">Il PIN era sbagliato. Ora la TV ne mostra uno nuovo.</string>
+    <string name="mice_no_pin">nessun PIN digitato</string>
+    <string name="mice_wrong_pins">il PIN era sbagliato per tre volte</string>
+    <string name="mice_refused">la TV ha rifiutato</string>
+    <string name="mice_unreachable">la TV non si raggiunge in rete</string>
+    <string name="mice_no_session">la TV non ha avviato la trasmissione</string>
+    <string name="miracast_direct_busy">Wi-Fi Direct è occupato dalla connessione diretta di Luch per un mittente. Fermala e riprova.</string>
+    <string name="miracast_direct_cannot">ora questo telefono non può usare Wi-Fi Direct</string>
+    <string name="miracast_direct_no_group">la TV non ha fatto una connessione Wi-Fi Direct con il telefono</string>
+    <string name="miracast_direct_no_session">la connessione Wi-Fi Direct c\'è, ma la TV non ha avviato la trasmissione</string>
+    <string name="miracast_direct_wifi">Miracast via Wi-Fi Direct: il Wi-Fi del telefono resta alla TV mentre mostra, le altre connessioni possono fermarsi.</string>
+    <string name="miracast_direct_notification">Il Wi-Fi resta alla TV mentre mostra. Tocca per fermare.</string>
+    <string name="miracast_direct_where">Wi-Fi Direct</string>
 </resources>

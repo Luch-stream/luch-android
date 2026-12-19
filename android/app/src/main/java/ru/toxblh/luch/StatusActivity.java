@@ -955,6 +955,15 @@ public class StatusActivity extends Activity {
 
     /** Android asks once per session whether this app may record the screen; the answer starts the capture. */
     private void startSend(Luch.Receiver r) {
+        // Miracast over Wi-Fi Direct: not while this phone's own group serves a sender; the Wi-Fi goes to the TV
+        OtherTv way = OtherTvs.isOther(r.id) || pickedWay(r.id) != null ? SenderService.otherWay(this, r) : null;
+        if (way != null && OtherTv.MIRACAST.equals(way.way)) {
+            if (DirectGroup.up()) {
+                Toast.makeText(this, R.string.miracast_direct_busy, Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, R.string.miracast_direct_wifi, Toast.LENGTH_LONG).show();
+        }
         pending = r;
         // the sound of the phone is captured under the microphone permission (Android 10+): asked once, here
         if (Build.VERSION.SDK_INT >= 29 && getSharedPreferences("luch", MODE_PRIVATE).getBoolean("send_audio", true)
@@ -2577,14 +2586,16 @@ public class StatusActivity extends Activity {
      * or why Wi-Fi Direct was not searched. Null when there is nothing to say.
      */
     private View miracastNote(List<Luch.Receiver> listed) {
-        List<String> names = new ArrayList<>();
-        for (Luch.Receiver r : listed) names.add(r.name);
-        List<String> screens = Wfd.unlisted(WfdScout.peers(), names);
+        // the screens themselves are rows now (way "miracast", OtherTvs.direct): the note says what that way does
+        boolean screens = false;
+        for (Luch.Receiver r : listed) {
+            if (!OtherTvs.isOther(r.id)) continue;
+            for (Ways.Way w : Ways.forReceiver(r)) screens |= "miracast".equals(w.key);
+        }
         String text = null;
         View.OnClickListener tap = null;
-        if (!screens.isEmpty()) {
-            text = getString(R.string.refresh_miracast_found, android.text.TextUtils.join(", ", screens)) + "\n"
-                    + getString(Ways.OTHER_SCREEN ? R.string.refresh_miracast_try : R.string.refresh_miracast_why);
+        if (screens) {
+            text = getString(R.string.refresh_miracast_try);
         } else if (refreshHints.contains(Refresh.Start.NO_PERMISSION)) {
             text = getString(R.string.refresh_wfd_permission);
             String[] p = WfdScout.permissions();
@@ -2605,7 +2616,7 @@ public class StatusActivity extends Activity {
             note.setOnClickListener(tap);
             note.addView(Ui.button(this, getString(R.string.refresh_allow), false, tap), pill(10));
         }
-        if (!screens.isEmpty()) {
+        if (screens) {
             Intent cast = new Intent("android.settings.CAST_SETTINGS");
             if (Wfd.castSettingsUseful(systemWifiDisplay(), cast.resolveActivity(getPackageManager()) != null)) {
                 note.addView(Ui.button(this, getString(R.string.refresh_open_cast), false, R.drawable.ic_way_miracast,
@@ -2765,7 +2776,9 @@ public class StatusActivity extends Activity {
         nm.setSingleLine(true);
         nm.setEllipsize(android.text.TextUtils.TruncateAt.END);
         col.addView(nm);
-        col.addView(Ui.text(this, showing ? getString(R.string.tv_showing) : r.address, 14, showing ? Ui.AMBER : Ui.MUTED, false));
+        // a screen found over Wi-Fi Direct has no address: the way says where it is
+        String where = r.address.isEmpty() ? getString(R.string.miracast_direct_where) : r.address;
+        col.addView(Ui.text(this, showing ? getString(R.string.tv_showing) : where, 14, showing ? Ui.AMBER : Ui.MUTED, false));
         TextView levels = Ui.text(this, "", 14, Ui.MUTED, false);
         levelViews.put(r.id, levels);
         col.addView(levels);

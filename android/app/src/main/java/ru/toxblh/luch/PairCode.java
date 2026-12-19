@@ -39,7 +39,7 @@ public class PairCode extends Activity {
     private static final class Ask {
         final CodeAsk q;
         final String tv;
-        final boolean airPlay, password;
+        final boolean airPlay, password, mice;
         final Integer hint;
         final String why;
         /** Until when (SystemClock.elapsedRealtime) the TV refuses tries: the field counts it down; 0 for none. */
@@ -54,6 +54,7 @@ public class PairCode extends Activity {
             tv = q.tv;
             airPlay = q.airPlay;
             password = q.password;
+            mice = q.mice;
             hint = q.hint;
             why = q.why;
         }
@@ -86,9 +87,21 @@ public class PairCode extends Activity {
         return ask(context, tvName, true, isPassword, digits, reason, waitMs);
     }
 
+    /** A Miracast sink's PIN (MS-MICE, 8 digits) for the screen; {@code wrong}: the last one was wrong. */
+    static String askMicePin(Context context, String tvName, boolean wrong) throws InterruptedException {
+        return ask(context, new Ask(CodeAsk.micePin(tvName, wrong), 0), MICE_WAIT_S);
+    }
+
+    /** A sink drops a source that has not proved its PIN within MS-MICE's two minutes from the connection. */
+    private static final long MICE_WAIT_S = 100;
+
     private static String ask(Context context, String tvName, boolean ap, boolean pw, Integer digits, String reason,
                               long waitMs) throws InterruptedException {
-        Ask a = new Ask(new CodeAsk(tvName, ap, pw, digits, reason), waitMs);
+        return ask(context, new Ask(new CodeAsk(tvName, ap, pw, digits, reason), waitMs),
+                ap ? AIRPLAY_WAIT_S + (waitMs + 999) / 1000 : WAIT_S);
+    }
+
+    private static String ask(Context context, Ask a, long waitS) throws InterruptedException {
         current = a;
         Intent open = new Intent(context, PairCode.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         notify(context, a, open);
@@ -99,7 +112,7 @@ public class PairCode extends Activity {
             a.windowAsked = false;   // the notification is the way then
         }
         try {
-            return a.q.await(ap ? AIRPLAY_WAIT_S + (waitMs + 999) / 1000 : WAIT_S);
+            return a.q.await(waitS);
         } finally {
             if (current == a) current = null;
             ((NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIFICATION);
@@ -142,7 +155,7 @@ public class PairCode extends Activity {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         nm.notify(NOTIFICATION, b.setSmallIcon(R.drawable.ic_tray_attention)
                 .setContentTitle(context.getString(R.string.pair_code_title, tvName))
-                .setContentText(context.getString(!a.airPlay ? R.string.pair_code_text
+                .setContentText(context.getString(a.mice ? R.string.mice_pin_text : !a.airPlay ? R.string.pair_code_text
                         : a.password ? R.string.airplay_password_text : R.string.airplay_code_text))
                 .setContentIntent(tap).setAutoCancel(true)
                 .build());
@@ -168,7 +181,12 @@ public class PairCode extends Activity {
         Ui.theme(this, false);   // the dialog in the phone's dark or light; the field drawn in the dialog's theme
         boolean ap = a.airPlay, pw = a.password;
         EditText digits = new EditText(new android.view.ContextThemeWrapper(this, Compat.alertTheme()));
-        if (pw) {
+        if (a.mice) {
+            // the phone pad: digits, and the spaces or dashes some type between them (dropped by Mice.cleanPin)
+            digits.setInputType(InputType.TYPE_CLASS_PHONE);
+            digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(12)});
+            digits.setHint("00000000");
+        } else if (pw) {
             digits.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
             digits.setHint(R.string.airplay_password_hint);
         } else if (ap) {
@@ -246,6 +264,10 @@ public class PairCode extends Activity {
 
     /** The dialog's words: why it is asked (again), what to type, and the TV's wait while it lasts. */
     private String text(Ask a) {
+        if (a.mice) {
+            String t = getString(R.string.mice_pin_text);
+            return CodeAsk.MICE_WRONG.equals(a.why) ? getString(R.string.mice_pin_wrong) + "\n\n" + t : t;
+        }
         boolean ap = a.airPlay, pw = a.password;
         String why = a.why;
         String text = !ap ? getString(R.string.pair_code_text)
