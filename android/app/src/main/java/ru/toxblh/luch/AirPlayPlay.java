@@ -110,6 +110,31 @@ final class AirPlayPlay implements OtherLink.Player {
         return null;   // the TV tells no volume
     }
 
+    /**
+     * The paired, sealed connection a mirroring session goes on ({@link AirPlayScreen}): the same pairing as a video's
+     * (a kept one verified, transient where allowed, else the TV's code asked through {@code ui}), one try at a time.
+     */
+    AirPlayConn screenLink(Link.Ui ui) throws IOException {
+        AirPlayConn c = link(ui);
+        conn = c;
+        if (closed) {
+            c.close();
+            conn = null;
+            throw new IOException("closed");
+        }
+        return c;
+    }
+
+    /** The pairing's secret of the last link: the keys of the picture, the sound's events and more come from it. */
+    byte[] secret() {
+        return secret;
+    }
+
+    /** The TV's /info, asked before the pairing (empty when it had none). */
+    Map<String, Object> info() {
+        return info;
+    }
+
     // ---------- the link: /info, pairing, sealing ----------
 
     private static final Map<String, String> HKP3 = Collections.singletonMap("X-Apple-HKP", "3");

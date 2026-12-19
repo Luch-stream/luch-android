@@ -31,6 +31,8 @@ final class OtherTv {
     long statusFlags;
     String manufacturer = "";
     boolean homeOnly;
+    /** AirPlay: the port of its {@code _raop._tcp} announcement when heard (the old way's RTSP), else 0. */
+    int raopPort;
 
     private OtherTv(String way, String id, String name, String model, String address, int port, String avTransport,
                     String avType, String rendering, String renderingType, long features) {

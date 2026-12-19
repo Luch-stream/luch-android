@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** The phone's screen and sound on a fake AirPlay TV, the AirPlay 2 way and the old way with FairPlay. */
+public class AirPlayScreenTest {
+    private static final byte[] SPS = {0x67, 0x42, (byte) 0xc0, 0x1f, (byte) 0xda, 0x01};
+    private static final byte[] PPS = {0x68, (byte) 0xce, 0x3c, (byte) 0x80};
+
+    private static byte[] idr() {
+        return Hap.concat(new byte[] {0, 0, 0, 1}, SPS, new byte[] {0, 0, 0, 1}, PPS,
+                new byte[] {0, 0, 0, 1, 0x65, (byte) 0x88, (byte) 0x84, 0x21});
+    }
+
+    private static final byte[] P = {0, 0, 0, 1, 0x41, (byte) 0x9a, 0x3b};
+
+    /** Two packets' worth of little-endian stereo PCM: a ramp. */
+    private static byte[] pcm() {
+        byte[] b = new byte[AirPlayMirror.PAYLOAD * 2];
+        for (int i = 0; i < b.length / 2; i++) {
+            b[2 * i] = (byte) i;
+            b[2 * i + 1] = (byte) (i >> 8);
+        }
+        return b;
+    }
+
+    private void showsTheScreenAndTheSound(boolean legacy) throws Exception {
+        try (FakeMirrorTv tv = new FakeMirrorTv(legacy)) {
+            AirPlayScreen s = new AirPlayScreen(tv.tv(), null);
+            AtomicInteger keys = new AtomicInteger();
+            AtomicReference<String> ended = new AtomicReference<>();
+            CountDownLatch end = new CountDownLatch(1);
+            s.onKeyFrameWanted(keys::incrementAndGet);
+            s.onEnded(why -> {
+                ended.set(why);
+                end.countDown();
+            });
+            ScreenSink.Format f = s.open(1080, 2400, Collections.singleton("video/avc"), true);
+            // a portrait phone into the TV's 1920x1080, the picture as it is
+            assertEquals("video/avc", f.mime);
+            assertEquals(486, f.width);
+            assertEquals(1080, f.height);
+            assertEquals(44100, f.sampleRate);
+            assertEquals(Boolean.TRUE, tv.sessionSetup.get("isScreenMirroringSession"));
+            assertEquals("NTP", tv.sessionSetup.get("timingProtocol"));
+            assertEquals(100L, tv.pictureSetup.get("latencyMs"));
+            assertEquals(2L, tv.soundSetup.get("ct"));
+            if (legacy) {
+                assertEquals(72, ((byte[]) tv.sessionSetup.get("ekey")).length);
+                assertEquals(32L, tv.sessionSetup.get("et"));
+                assertNull("no sound key of its own the old way", tv.shk);
+                assertArrayEquals((byte[]) tv.sessionSetup.get("eiv"), (byte[]) tv.pictureSetup.get("shiv"));
+            } else {
+                assertEquals(32, tv.shk.length);
+                assertTrue(tv.log.contains("RECORD"));
+            }
+            long now = System.nanoTime();
+            s.video(idr(), now, true, null);
+            s.video(P, now + 16_000_000L, false, null);
+            assertTrue(tv.packets(3, 3000));
+            assertNull(tv.openFailure);
+            Object[] codec = tv.packets.get(0), first = tv.packets.get(1), second = tv.packets.get(2);
+            assertEquals(1, codec[0]);
+            assertArrayEquals(AirPlayMirror.avcc(SPS, PPS), (byte[]) codec[2]);
+            assertEquals(0, first[0]);
+            assertEquals("the IDR's flag", 0x10, ((byte[]) first[1])[5]);
+            assertArrayEquals(new byte[] {0, 0, 0, 4, 0x65, (byte) 0x88, (byte) 0x84, 0x21}, (byte[]) first[2]);
+            assertArrayEquals(new byte[] {0, 0, 0, 3, 0x41, (byte) 0x9a, 0x3b}, (byte[]) second[2]);
+            assertTrue("the times go forward", AirPlayMirrorTest.le64(Arrays.copyOfRange((byte[]) second[1], 8, 16))
+                    > AirPlayMirrorTest.le64(Arrays.copyOfRange((byte[]) first[1], 8, 16)));
+            // the sound: verbatim ALAC of the big-endian samples, sealed (or CBC the old way), a sync first
+            byte[] le = pcm();
+            s.audio(le, le.length, System.nanoTime());
+            long until = System.currentTimeMillis() + 3000;
+            while (tv.soundOpen.size() < 2 && System.currentTimeMillis() < until) Thread.sleep(10);
+            assertNull(tv.openFailure);
+            assertEquals(2, tv.soundOpen.size());
+            byte[] be = AirPlayMirror.bigEndian(le, 0, AirPlayMirror.PAYLOAD);
+            byte[] alac = AirPlayMirror.alacVerbatim(be);
+            byte[] got = tv.soundOpen.get(0);
+            if (legacy) {
+                // whole blocks were under CBC, the rest as it was
+                assertArrayEquals(alac, got);
+            } else {
+                assertArrayEquals(alac, got);
+            }
+            assertEquals(0x60, tv.soundRaw.get(0)[1]);
+            assertEquals(1, ((tv.soundRaw.get(0)[2] & 0xFF) << 8) | (tv.soundRaw.get(0)[3] & 0xFF));
+            until = System.currentTimeMillis() + 3000;
+            while (tv.syncs.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(10);
+            assertEquals((byte) 0x90, tv.syncs.get(0)[0]);
+            assertEquals((byte) 0xd4, tv.syncs.get(0)[1]);
+            // the TV's key-frame request reaches the encoder
+            tv.forceKeyFrame();
+            until = System.currentTimeMillis() + 3000;
+            while (keys.get() == 0 && System.currentTimeMillis() < until) Thread.sleep(10);
+            assertEquals(1, keys.get());
+            // a heartbeat each second, /feedback every 2 s
+            until = System.currentTimeMillis() + 4000;
+            boolean beat = false;
+            while (!(beat && tv.feedbacks > 0) && System.currentTimeMillis() < until) {
+                synchronized (tv.packets) {
+                    for (Object[] p : tv.packets) beat |= (Integer) p[0] == 2;
+                }
+                Thread.sleep(20);
+            }
+            assertTrue(beat);
+            assertTrue(tv.feedbacks > 0);
+            // the person ends it on the TV
+            tv.endOnRemote();
+            assertTrue(end.await(3, TimeUnit.SECONDS));
+            assertTrue(ended.get(), ended.get().contains("the TV ended the mirroring"));
+            s.close();
+        }
+    }
+
+    @Test
+    public void anAirPlay2TvShowsTheScreenAndTheSound() throws Exception {
+        showsTheScreenAndTheSound(false);
+    }
+
+    @Test
+    public void aTvOfTheOldWayShowsThemWithFairPlay() throws Exception {
+        showsTheScreenAndTheSound(true);
+    }
+
+    @Test
+    public void stoppingEndsTheSessionWithATeardown() throws Exception {
+        try (FakeMirrorTv tv = new FakeMirrorTv(false)) {
+            AirPlayScreen s = new AirPlayScreen(tv.tv(), null);
+            s.open(1920, 1080, Collections.singleton("video/avc"), false);
+            assertNotNull(tv.pictureSetup);
+            s.video(idr(), System.nanoTime(), true, null);
+            assertTrue(tv.packets(2, 3000));
+            s.close();
+            s.close();   // twice is fine
+            assertTrue(tv.saw("TEARDOWN", 3000));
+            assertTrue("no sound without it", tv.soundRaw.isEmpty());
+        }
+    }
+
+    @Test
+    public void aSpeakerIsNoScreen() throws Exception {
+        try (FakeMirrorTv tv = new FakeMirrorTv(false)) {
+            tv.features &= ~(1L << 7);
+            AirPlayScreen s = new AirPlayScreen(tv.tv(), null);
+            try {
+                s.open(1920, 1080, Collections.singleton("video/avc"), false);
+                throw new AssertionError("opened");
+            } catch (Link.Failure f) {
+                assertTrue(f.detail, f.detail.contains("no screen mirroring"));
+            }
+        }
+    }
+}
