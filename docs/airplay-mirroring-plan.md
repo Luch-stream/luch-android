@@ -1,6 +1,6 @@
 # Showing the phone's screen on an AirPlay TV: a plan
 
-Not built yet. The phone already pairs with AirPlay 2 TVs (`Hap`, `Srp`, `Tlv8`, `AirPlayConn`, `AirPlayPairings`)
+Built (2026-12): `ScreenCapture`, `AirPlayScreen`, `AirPlayMirror`, `AirPlayLegacy`, `FairPlay`, `AirPlayStills`; checked against fake TVs in the JVM tests only, not yet on a real TV. What follows is the plan as it was. The phone already pairs with AirPlay 2 TVs (`Hap`, `Srp`, `Tlv8`, `AirPlayConn`, `AirPlayPairings`)
 and plays videos and links on them (`AirPlayPlay`). Its screen still reaches only Luch's own receivers (`Sender`,
 `MirrorSession`). This note covers what screen mirroring to an AirPlay TV would take, so it can be planned. luchd
 (luch-linux `luchd/src/airplay/screen.rs`) and the Mac (`LuchTV/AirPlay/AirPlayMirror.swift`, `AirPlayScreen.swift`)
