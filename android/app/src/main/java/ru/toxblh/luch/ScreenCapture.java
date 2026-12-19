@@ -64,6 +64,8 @@ final class ScreenCapture {
     private WifiHold wifi;
     private ScreenFeed feed;
     private volatile ScreenSink.Format format;
+    /** The thread that opens the sink and pumps the encoder. */
+    private volatile Thread runner;
 
     private ScreenCapture(Context context, ScreenSink sink, String tvName, MediaProjection projection, boolean sound,
                           Listener listener) {
@@ -84,6 +86,7 @@ final class ScreenCapture {
         current = c;
         lastEnd = null;
         Thread t = new Thread(c::run, "luch-screen-capture");
+        c.runner = t;
         t.start();
         Luch.notifyListeners();
         return c;
@@ -317,6 +320,15 @@ final class ScreenCapture {
 
     private void finish(String why, boolean failed) {
         sink.close();
+        // the pump may be in dequeueOutputBuffer: it sees ended within its 100 ms wait; the encoder is released after
+        Thread p = runner;
+        if (p != null && p != Thread.currentThread()) {
+            try {
+                p.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         AudioRecord r;
         VirtualDisplay d;
         synchronized (this) {
