@@ -539,4 +539,7 @@
     <string name="camera_decided_never">%s: never</string>
     <string name="camera_decided_revoke">Take back the decision for %s? It will be asked about again.</string>
     <string name="camera_decided_revoke_yes">Take back</string>
+    <string name="screen_other_format">%1$s %2$s</string>
+    <string name="screen_other_failed">Could not show the screen on %1$s: %2$s</string>
+    <string name="screen_other_ended">%1$s ended the screen: %2$s</string>
 </resources>

@@ -262,7 +262,7 @@ final class OtherLink implements TvLink {
     public JSONObject hello(JSONObject hello, String receiverId, Link.Pins pins, Link.Ui ui) throws IOException, JSONException {
         JSONObject volume = player.connect(ui);
         JSONArray modes = new JSONArray();
-        for (String c : tv.can()) if (!"volume".equals(c)) modes.put(c);
+        for (String c : tv.can()) if (!"volume".equals(c) && !"mirror".equals(c)) modes.put(c);   // the screen: ScreenCapture
         JSONObject w = new JSONObject().put("t", "welcome").put("id", tv.id).put("name", tv.name).put("model", tv.model)
                 .put("way", tv.way).put("modes", modes).put("image_types", new JSONArray(tv.imageTypes()));
         if (volume != null) {

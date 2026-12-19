@@ -435,7 +435,7 @@ public class StatusActivity extends Activity {
             return;
         }
         pairCard();
-        boolean sending = Sender.active();
+        boolean sending = Sender.active() || ScreenCapture.active();
         if (live != null) tab = 0;
         else if (sending) tab = 1;
         receivingNow = live != null;
@@ -620,6 +620,22 @@ public class StatusActivity extends Activity {
     private void sendContent(boolean sending, boolean receiving) {
         Sender.Session session = Sender.current;
         Sender.Live live = sending && session != null ? session.live : null;
+        ScreenCapture other = ScreenCapture.current;
+        if (sending && session == null && other != null) {
+            // the screen on a TV without Luch (ScreenCapture through a ScreenSink): its name, what it took, Stop
+            statusLine(getString(R.string.state_sending), "");
+            ScreenSink.Format f = other.format();
+            LinearLayout card = Ui.card(this);
+            card.addView(Ui.label(this, getString(R.string.flow_to)));
+            card.addView(Ui.device(this, other.tvName, f == null ? getString(R.string.connecting)
+                    : getString(R.string.screen_other_format, MirrorSession.codecName(f.mime),
+                    f.width + "\u00d7" + f.height), Ui.senderIcon(other.tvName), Ui.TILE, Ui.TEXT));
+            content.addView(card, Ui.below(this, 0));
+            spacer();
+            content.addView(Ui.button(this, getString(R.string.action_stop_send), true, R.drawable.ic_stop,
+                    v -> ScreenCapture.stopCurrent()), pill(0));
+            return;
+        }
         if (sending) {
             statusLine(getString(R.string.state_sending), live == null ? "" : Ui.clock(live.sinceMs));
             if (live == null) {
@@ -2384,7 +2400,7 @@ public class StatusActivity extends Activity {
         boolean asked = PairPrompt.current != null && !PairPrompt.current.overApps() && !demo;
         if (live != null || asked) page = page == PAGE_GALLERY ? PAGE_TVS : page;   // the request's card, not the grid
         receivingNow = live != null;
-        sendingNow = Sender.active();
+        sendingNow = Sender.active() || ScreenCapture.active();
         nav();
         if (scanFab != null) scanFab.setVisibility(page == PAGE_TVS && !sendingNow ? View.VISIBLE : View.GONE);
         boolean grid = page == PAGE_GALLERY;

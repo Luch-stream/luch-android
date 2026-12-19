@@ -145,7 +145,7 @@ final class Ways {
     static Way forShow(List<Way> ways, String picked, String need) {
         if (picked != null) for (Way w : ways) if (w.key.equals(picked) && takes(w, need)) return w;
         Way best = null;
-        for (Way w : ways) if (takes(w, need) && (best == null || rank(w) < rank(best))) best = w;
+        for (Way w : ways) if (takes(w, need) && (best == null || rank(w, need) < rank(best, need))) best = w;
         return best != null ? best : chosen(ways, picked);
     }
 
@@ -168,7 +168,15 @@ final class Ways {
      * comes after DLNA, as luchd ranks an AirPlay way without its media after DLNA: /play tells little of what plays.
      */
     private static int rank(Way w) {
-        if ("airplay".equals(w.key) && !w.can.contains("mirror")) return ALL.size();
+        return rank(w, null);
+    }
+
+    /**
+     * As {@link #rank(Way)} for a show of {@code need}: AirPlay's place among the ways (above DLNA) only for the screen
+     * (ScreenSinks: AirPlayScreen); for files it stays after DLNA, as before the phone mirrored to it.
+     */
+    private static int rank(Way w, String need) {
+        if ("airplay".equals(w.key) && !("mirror".equals(need) && w.can.contains("mirror"))) return ALL.size();
         return ALL.indexOf(w.key);
     }
 

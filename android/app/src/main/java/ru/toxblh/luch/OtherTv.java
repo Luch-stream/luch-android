@@ -116,8 +116,20 @@ final class OtherTv {
         return tv;
     }
 
-    /** What the phone does over this way: media by link everywhere, photos where the way shows a picture by link. */
+    /**
+     * What the phone does over this way: its screen where a ScreenSink takes this TV (ScreenSinks), media by link
+     * everywhere, photos where the way shows a picture by link.
+     */
     List<String> can() {
+        List<String> files = files();
+        if (!ScreenSinks.takes(this)) return files;
+        List<String> out = new java.util.ArrayList<>();
+        out.add("mirror");
+        out.addAll(files);
+        return out;
+    }
+
+    private List<String> files() {
         switch (way) {
             case CAST:
             case DLNA: return Arrays.asList("media", "photo", "volume");

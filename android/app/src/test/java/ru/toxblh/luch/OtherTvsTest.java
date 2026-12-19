@@ -49,7 +49,8 @@ public class OtherTvsTest {
         OtherTv tv = OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E", "model", "AppleTV3,2"),
                 "Living room TV", "192.168.1.41", 7000);
         assertEquals("airplay:aa:bb:cc:00:11:22", tv.id);
-        assertEquals(Collections.singletonList("media"), tv.can());
+        // an Apple TV 3: videos by /play, and its screen the old way with FairPlay (bits 7 and 14)
+        assertEquals(Arrays.asList("mirror", "media"), tv.can());
         assertFalse(tv.homekit());
         // a speaker (sound only, no bit 0) is not listed: the phone sends it nothing
         assertNull(OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:23", "features", "0x200,0x0"), "Kitchen", "192.168.1.42", 7000));

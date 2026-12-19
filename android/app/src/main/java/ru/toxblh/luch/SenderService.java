@@ -21,7 +21,33 @@ public class SenderService extends Service {
     private static final String CHANNEL = "sender";
     private static final String ACTION_STOP = "ru.toxblh.luch.STOP_SENDING";
 
+    /** The TVs without Luch a screen is starting on, by id: an OtherTv is no Parcelable (mDNS may lose it meanwhile). */
+    private static final java.util.Map<String, OtherTv> OTHER = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The way the screen goes to {@code to} when it is not Luch's own: a TV without Luch by the best way a ScreenSink
+     * takes (or the one picked in "Other ways…"); a Luch receiver only when another way was picked there by hand (a
+     * Luch receiver is the screen's way otherwise). Null: Luch.
+     */
+    static OtherTv otherWay(Context context, Luch.Receiver to) {
+        String picked = CastService.picked(context, to.id);
+        if (OtherTvs.isOther(to.id)) return ScreenSinks.pick(OtherTvs.waysTo(to, Luch.receivers()), picked);
+        if (picked == null || "luch".equals(picked)) return null;
+        OtherTv t = ScreenSinks.pick(OtherTvs.beside(to), picked);
+        return t != null && t.way.equals(picked) ? t : null;
+    }
+
     static void start(Context context, int resultCode, Intent projectionData, Luch.Receiver to, String codec) {
+        OtherTv other = otherWay(context, to);
+        if (other != null) {
+            OTHER.put(other.id, other);
+            Intent i = new Intent(context, SenderService.class).putExtra("code", resultCode)
+                    .putExtra("data", projectionData).putExtra("other", other.id).putExtra("rx_name", other.name)
+                    .putExtra("audio", context.getSharedPreferences("luch", Context.MODE_PRIVATE)
+                            .getBoolean("send_audio", true));
+            Compat.startForegroundService(context, i);
+            return;
+        }
         // The receiver itself goes along, not only its id: mDNS may lose it while the capture question is up.
         Intent i = new Intent(context, SenderService.class).putExtra("code", resultCode).putExtra("data", projectionData)
                 .putExtra("rx", to.id).putExtra("rx_name", to.name).putExtra("rx_model", to.model)
@@ -61,7 +87,19 @@ public class SenderService extends Service {
         }
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
             Sender.stop();
+            ScreenCapture.stopCurrent();
             stopSelf();
+            return START_NOT_STICKY;
+        }
+        String otherId = intent.getStringExtra("other");
+        if (otherId != null) {
+            OtherTv tv = OTHER.remove(otherId);
+            goForeground(tv != null ? tv.name : getString(R.string.app_name), null);
+            if (tv == null) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            projectOther(intent, tv);
             return START_NOT_STICKY;
         }
         Luch.Receiver to = receiver(intent);
@@ -117,6 +155,74 @@ public class SenderService extends Service {
         }
         Sender.begin(this, to, intent.getStringExtra("codec"), p, intent.getBooleanExtra("audio", false));
         Luch.notifyListeners();
+    }
+
+    /**
+     * The capture for a TV without Luch: its way's ScreenSink driven by ScreenCapture; an end that was a failure is
+     * said, and the service stops with the show.
+     */
+    private void projectOther(Intent intent, OtherTv tv) {
+        MediaProjectionManager m = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        MediaProjection p;
+        try {
+            p = m.getMediaProjection(intent.getIntExtra("code", 0), intent.getParcelableExtra("data"));
+        } catch (SecurityException refused) {
+            android.widget.Toast.makeText(this, getString(R.string.sender_capture_refused),
+                    android.widget.Toast.LENGTH_LONG).show();
+            stopSelf();
+            return;
+        }
+        ScreenSink sink = p == null ? null : ScreenSinks.make(tv, new ScreenUi(this, tv.name));
+        if (sink == null) {
+            if (p != null) p.stop();
+            stopSelf();
+            return;
+        }
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        ScreenCapture.begin(this, sink, tv.name, p, intent.getBooleanExtra("audio", false), (why, failed) -> main.post(() -> {
+            if (why != null) {
+                android.widget.Toast.makeText(this, getString(failed ? R.string.screen_other_failed
+                        : R.string.screen_other_ended, tv.name, why), android.widget.Toast.LENGTH_LONG).show();
+            }
+            if (!Sender.active() && !ScreenCapture.active()) stopSelf();
+        }));
+    }
+
+    /** What a TV without Luch asks of the person while its screen starts: an AirPlay TV's code or password. */
+    static final class ScreenUi implements Link.Ui {
+        private final Context context;
+        private final String tvName;
+
+        ScreenUi(Context context, String tvName) {
+            this.context = context.getApplicationContext();
+            this.tvName = tvName;
+        }
+
+        @Override
+        public void allowOnTv() {
+            // nothing to say: the TV asks its person itself
+        }
+
+        @Override
+        public String code() {
+            return null;   // Luch's six digits: not asked by a TV without Luch
+        }
+
+        @Override
+        public String airPlayCode(String name, boolean password, Integer hint, String why, long waitMs)
+                throws InterruptedException {
+            return PairCode.askAirPlay(context, tvName, password, hint, why, waitMs);
+        }
+
+        @Override
+        public String airPlayCode(String name, boolean password, Integer hint, String why) throws InterruptedException {
+            return airPlayCode(name, password, hint, why, 0);
+        }
+
+        @Override
+        public void airPlayCodeWaits(String name) {
+            PairCode.again(context, tvName);
+        }
     }
 
     /** The receiver from the intent: the list's entry when it is still there, else the one the intent carries. */

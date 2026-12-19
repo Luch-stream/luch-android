@@ -538,4 +538,7 @@
     <string name="camera_decided_never">%s: никогда</string>
     <string name="camera_decided_revoke">Отменить решение для %s? В следующий раз телефон спросит снова.</string>
     <string name="camera_decided_revoke_yes">Отменить</string>
+    <string name="screen_other_format">%1$s %2$s</string>
+    <string name="screen_other_failed">Не удалось показать экран на %1$s: %2$s</string>
+    <string name="screen_other_ended">%1$s закончил показ экрана: %2$s</string>
 </resources>
