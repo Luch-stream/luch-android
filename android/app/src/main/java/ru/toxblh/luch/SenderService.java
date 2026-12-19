@@ -38,7 +38,16 @@ public class SenderService extends Service {
     }
 
     static void start(Context context, int resultCode, Intent projectionData, Luch.Receiver to, String codec) {
-        OtherTv other = otherWay(context, to);
+        start(context, resultCode, projectionData, to, codec, otherWay(context, to));
+    }
+
+    /** As above, {@code other} the way chosen before the capture question ({@link #otherWay}), null for Luch's. */
+    static void start(Context context, int resultCode, Intent projectionData, Luch.Receiver to, String codec,
+                      OtherTv other) {
+        if (other == null && OtherTvs.isOther(to.id)) {
+            Log.w(LuchService.TAG, "show screen: no way to that TV now");
+            return;
+        }
         if (other != null) {
             OTHER.put(other.id, other);
             Intent i = new Intent(context, SenderService.class).putExtra("code", resultCode)

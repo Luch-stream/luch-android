@@ -78,6 +78,11 @@ public class StatusActivity extends Activity {
     private List<Refresh.Start> refreshHints = Collections.emptyList();
     private boolean receivingNow, sendingNow;
     private Luch.Receiver pending;
+    /**
+     * The way to {@link #pending} other than Luch's, chosen before the capture question: that question pauses this
+     * screen, whose look for TVs without Luch then stops and forgets them, so it would be gone by the answer.
+     */
+    private OtherTv pendingWay;
     private static final int REQUEST_CAPTURE = 77;
     private final Luch.Listener listener = () -> runOnUiThread(() -> {
         render();
@@ -957,6 +962,10 @@ public class StatusActivity extends Activity {
     private void startSend(Luch.Receiver r) {
         // Miracast over Wi-Fi Direct: not while this phone's own group serves a sender; the Wi-Fi goes to the TV
         OtherTv way = OtherTvs.isOther(r.id) || pickedWay(r.id) != null ? SenderService.otherWay(this, r) : null;
+        if (way == null && OtherTvs.isOther(r.id)) {
+            Log.w(LuchService.TAG, "show screen: no way to that TV now");
+            return;
+        }
         if (way != null && OtherTv.MIRACAST.equals(way.way)) {
             if (DirectGroup.up()) {
                 Toast.makeText(this, R.string.miracast_direct_busy, Toast.LENGTH_LONG).show();
@@ -965,6 +974,7 @@ public class StatusActivity extends Activity {
             Toast.makeText(this, R.string.miracast_direct_wifi, Toast.LENGTH_LONG).show();
         }
         pending = r;
+        pendingWay = way;
         // the sound of the phone is captured under the microphone permission (Android 10+): asked once, here
         if (Build.VERSION.SDK_INT >= 29 && getSharedPreferences("luch", MODE_PRIVATE).getBoolean("send_audio", true)
                 && checkSelfPermission("android.permission.RECORD_AUDIO") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1008,9 +1018,11 @@ public class StatusActivity extends Activity {
         if (gallery != null) gallery.onActivityResult(request, result, data);
         if (request != REQUEST_CAPTURE || pending == null) return;
         Luch.Receiver r = pending;
+        OtherTv way = pendingWay;
         pending = null;
+        pendingWay = null;
         if (result == RESULT_OK && data != null) {
-            SenderService.start(this, result, data, r, codecPref());
+            SenderService.start(this, result, data, r, codecPref(), way);
         }
     }
 
