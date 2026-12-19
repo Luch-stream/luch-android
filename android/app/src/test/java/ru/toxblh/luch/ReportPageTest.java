@@ -4,9 +4,9 @@ package ru.toxblh.luch;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
 
 import org.junit.After;
 import org.junit.Before;
@@ -161,8 +161,9 @@ public class ReportPageTest {
         page.close();
         assertFalse(dir.exists());
         try {
-            request("GET " + page.path() + " HTTP/1.1\r\n\r\n", null);
-            fail("still listening");
+            Object[] r = request("GET " + page.path() + " HTTP/1.1\r\n\r\n", null);
+            // The port was any free one: another test's server may have it by now. This page is not there.
+            assertNotEquals("still listening", 200, r[0]);
         } catch (IOException expected) {
             // refused
         }
