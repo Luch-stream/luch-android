@@ -554,7 +554,7 @@
     <string name="miracast_direct_cannot">this phone cannot use Wi-Fi Direct now</string>
     <string name="miracast_direct_no_group">the TV made no Wi-Fi Direct connection with the phone</string>
     <string name="miracast_direct_no_session">the Wi-Fi Direct connection was made, but the TV did not start the show</string>
-    <string name="miracast_direct_wifi">Miracast over Wi-Fi Direct: the phone\'s Wi-Fi is with the TV while it shows, other connections may pause.</string>
-    <string name="miracast_direct_notification">Wi-Fi is with the TV while it shows. Tap to stop.</string>
+    <string name="miracast_direct_wifi">Miracast over Wi-Fi Direct: the phone\'s Wi-Fi may pause while it shows.</string>
+    <string name="miracast_direct_notification">The phone\'s Wi-Fi may pause while it shows. Tap to stop.</string>
     <string name="miracast_direct_where">Wi-Fi Direct</string>
 </resources>

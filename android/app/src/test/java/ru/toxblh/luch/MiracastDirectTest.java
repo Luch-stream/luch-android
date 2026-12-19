@@ -63,8 +63,11 @@ public class MiracastDirectTest {
         int port = freePort();
         try (FakeWfdSink sink = FakeWfdSink.direct(new FakeWfdSink.Profile("SEC-WDH/ME29", WfdProtoTest.SAMSUNG), port)) {
             MiracastDirect d = new MiracastDirect(new MiracastDirect.Air(radio, "Living room TV", port), MiracastMiceTest.quick());
+            int[] ups = {0};
+            d.onGroupUp(() -> ups[0]++);
             FakeCapture cap = new FakeCapture(d);
             ScreenSink.Format f = cap.open(true);
+            assertEquals("told once the group is up (the notification then checks the phone's Wi-Fi)", 1, ups[0]);
             assertEquals(1080, f.height);
             assertEquals("vendor_ie:denied wfd_info:hidden find:ok tv_go:timeout we_go:ok", d.report());
             sink.until("Playing");
@@ -83,6 +86,8 @@ public class MiracastDirectTest {
         Radio radio = new Radio();
         radio.groupAnswers = new String[] {DirectWays.TIMEOUT, DirectWays.BUSY, DirectWays.FAILED};
         MiracastDirect d = new MiracastDirect(new MiracastDirect.Air(radio, "Living room TV", freePort()), MiracastMiceTest.quick());
+        int[] ups = {0};
+        d.onGroupUp(() -> ups[0]++);
         try {
             new FakeCapture(d).open(true);
             fail("no group, opened");
@@ -91,6 +96,7 @@ public class MiracastDirectTest {
             assertTrue(e.getMessage(), e.getMessage().contains("tv_go:timeout we_go:busy auto:failed"));
         }
         assertTrue(radio.removed);
+        assertEquals("no group: not told", 0, ups[0]);
     }
 
     @Test

@@ -103,7 +103,8 @@ public class SenderService extends Service {
         String otherId = intent.getStringExtra("other");
         if (otherId != null) {
             OtherTv tv = OTHER.remove(otherId);
-            // over Wi-Fi Direct the phone's Wi-Fi is with the TV while it shows: the notification says so
+            // over Wi-Fi Direct the phone's Wi-Fi may pause while it shows: the notification says so until the group is
+            // up and the phone is seen still on its Wi-Fi network (many phones run both at once)
             goForeground(tv != null ? tv.name : getString(R.string.app_name), null,
                     tv != null && OtherTv.MIRACAST.equals(tv.way) ? getString(R.string.miracast_direct_notification) : null);
             if (tv == null) {
@@ -190,6 +191,11 @@ public class SenderService extends Service {
             return;
         }
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        if (sink instanceof MiracastDirect) {
+            ((MiracastDirect) sink).onGroupUp(() -> main.post(() -> {
+                if (ScreenCapture.active() && onWifiNetwork()) goForeground(tv.name, null, null);
+            }));
+        }
         ScreenCapture.begin(this, sink, tv.name, p, intent.getBooleanExtra("audio", false), (why, failed) -> main.post(() -> {
             if (why != null) {
                 String said = failed ? miracastWords(sink, why) : why;
@@ -315,6 +321,25 @@ public class SenderService extends Service {
         } else {
             startForeground(3, n);
         }
+    }
+
+    /** Whether the phone is on a Wi-Fi network (a Wi-Fi Direct group is none): its Wi-Fi did not go to the TV. */
+    @SuppressWarnings("deprecation")   // getAllNetworks: its callback replacement waits; this is one look
+    private boolean onWifiNetwork() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            // not allowed to look: the warning stays
+        }
+        return false;
     }
 
     @Override

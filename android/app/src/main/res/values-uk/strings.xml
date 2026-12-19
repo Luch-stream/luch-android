@@ -554,7 +554,7 @@
     <string name="miracast_direct_cannot">телефон зараз не може використати Wi-Fi Direct</string>
     <string name="miracast_direct_no_group">телевізор не встановив з телефоном з\'єднання Wi-Fi Direct</string>
     <string name="miracast_direct_no_session">з\'єднання Wi-Fi Direct є, але телевізор не почав показ</string>
-    <string name="miracast_direct_wifi">Miracast через Wi-Fi Direct: Wi-Fi телефона зайнятий телевізором, поки триває показ, інші з\'єднання можуть перериватися.</string>
-    <string name="miracast_direct_notification">Wi-Fi зайнятий телевізором, поки триває показ. Торкніться, щоб зупинити.</string>
+    <string name="miracast_direct_wifi">Miracast через Wi-Fi Direct: Wi-Fi телефона може перериватися, поки триває показ.</string>
+    <string name="miracast_direct_notification">Wi-Fi телефона може перериватися, поки триває показ. Торкніться, щоб зупинити.</string>
     <string name="miracast_direct_where">Wi-Fi Direct</string>
 </resources>

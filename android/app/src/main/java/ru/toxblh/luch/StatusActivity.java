@@ -960,7 +960,7 @@ public class StatusActivity extends Activity {
 
     /** Android asks once per session whether this app may record the screen; the answer starts the capture. */
     private void startSend(Luch.Receiver r) {
-        // Miracast over Wi-Fi Direct: not while this phone's own group serves a sender; the Wi-Fi goes to the TV
+        // Miracast over Wi-Fi Direct: not while this phone's own group serves a sender; the phone's Wi-Fi may pause
         OtherTv way = OtherTvs.isOther(r.id) || pickedWay(r.id) != null ? SenderService.otherWay(this, r) : null;
         if (way == null && OtherTvs.isOther(r.id)) {
             Log.w(LuchService.TAG, "show screen: no way to that TV now");

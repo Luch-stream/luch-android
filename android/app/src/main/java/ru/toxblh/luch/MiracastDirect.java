@@ -64,6 +64,11 @@ final class MiracastDirect extends WfdSession {
         this.air = air;
     }
 
+    /** {@code r} runs once the group with the TV is up (on the opening thread), before the TV is called. */
+    void onGroupUp(Runnable r) {
+        air.groupUp = r;
+    }
+
     /** What was tried and how it went, in codes: "vendor_ie:denied wfd_info:hidden tv_go:ok rtsp:accepted". */
     String report() {
         return air.report.toString();
@@ -75,6 +80,7 @@ final class MiracastDirect extends WfdSession {
         private final String name;
         private final int port;
         private volatile boolean formed;
+        volatile Runnable groupUp;
 
         Air(Radio radio, String name, int port) {
             this.radio = radio;
@@ -96,6 +102,8 @@ final class MiracastDirect extends WfdSession {
                 if (DirectWays.OK.equals(out)) {
                     formed = true;
                     log("direct: " + report);
+                    Runnable up = groupUp;
+                    if (up != null) up.run();
                     return;
                 }
             }
