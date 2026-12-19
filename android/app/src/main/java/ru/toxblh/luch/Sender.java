@@ -178,6 +178,7 @@ final class Sender {
     static synchronized Session begin(Context context, Luch.Receiver to, String codecPref, MediaProjection projection, boolean audio) {
         Session old = current;
         if (old != null) old.end("replaced");
+        ScreenCapture.stopCurrent();   // the screen on a TV without Luch ends: one capture at a time
         Session s = new Session(context.getApplicationContext(), to, codecPref, projection, audio);
         current = s;
         Thread t = new Thread(s::run, "luch-sender");

@@ -284,6 +284,11 @@ final class AudioFeed {
     }
 
     private void muteLocalVolume() {
+        muteLocal(context);
+    }
+
+    /** The phone's media volume to 0 while its sound goes to a TV, the person's own kept for {@link #restoreVolume}. */
+    static void muteLocal(Context context) {
         AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
         int now = am.getStreamVolume(AudioManager.STREAM_MUSIC);
         // one already kept (a session moved on to another TV, or a crash) is the person's own: not overwritten by 0
