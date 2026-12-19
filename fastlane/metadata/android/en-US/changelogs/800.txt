@@ -1,0 +1,1 @@
+Use the phone as a webcam and microphone for a computer running Luch: in the "Camera for a computer" settings choose which computers may turn the camera on and whether to ask each time, and see a preview of what goes to the computer. Stop it from the notification.
