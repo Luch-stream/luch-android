@@ -364,6 +364,19 @@ final class CastStream {
         return out;
     }
 
+    /**
+     * How long the newest frame's last packet waits for a sign that the receiver knows of it before it goes again:
+     * luchd's twentieth of the delay or two round trips, and also twice the usual time from a frame's first send to its
+     * ACK. A phone's Wi-Fi holds the receiver's answers back for longer than the Sender Reports' round trip says (power
+     * save), and every frame was kickstarted although it had arrived: duplicates by the thousand. Not past the playout
+     * delay: by then the frame is late whatever comes back.
+     */
+    private long kickstartWaitUs() {
+        long least = Math.max(delayMs * 1000L / 20, Math.max(rtt, 0) * 2);
+        long lag = (long) (counts.ackLagMs * 2000);
+        return Math.max(least, Math.min(lag, delayMs * 1000L));
+    }
+
     private Out tickState(long nowUs) {
         Out out = new Out();
         long[] last = reports.peekLast();
@@ -371,7 +384,7 @@ final class CastStream {
         // The receiver may not know of the newest frame if all of it was lost: its last packet tells it.
         long newest = nextId - 1;
         if (known < newest) {
-            long wait = Math.max(delayMs * 1000L / 20, Math.max(rtt, 0) * 2);
+            long wait = kickstartWaitUs();
             Slot s = slot(newest);
             if (s != null) {
                 int lp = s.sent.length - 1;

@@ -154,6 +154,26 @@ public class CastStreamTest {
     }
 
     @Test
+    public void aReceiverWhoseAcksComeLateIsNotKickstartedForEveryFrame() {
+        CastStream s = stream(false, 100);
+        // ten frames, each ACKed 20 ms after it went (a phone's Wi-Fi holding the answers back)
+        for (int i = 0; i < 10; i++) {
+            long t = i * 20_000L;
+            s.sendFrame(new byte[10], true, t, t);
+            byte[] ack = CastRtcp.feedback(9, 1, i, 100, Collections.<CastRtcp.Nack>emptyList(), Collections.<Integer>emptyList());
+            s.onRtcp(CastRtcp.parse(ack, ack.length), t + 20_000);
+        }
+        sent.clear();
+        s.sendFrame(new byte[10], true, 200_000, 200_000);
+        sent.clear();
+        s.tick(215_000);
+        assertEquals("its ACK usually takes 20 ms: not sent again at 15", 0, rtp().size());
+        s.tick(241_000);
+        assertEquals("twice that and nothing: the receiver may not know of it", 1, rtp().size());
+        assertEquals(1, s.counts.kickstarts);
+    }
+
+    @Test
     public void aNewDelayGoesWithTheNextFrame() {
         CastStream s = stream(true, 100);
         s.sendFrame(new byte[10], true, 0, 0);

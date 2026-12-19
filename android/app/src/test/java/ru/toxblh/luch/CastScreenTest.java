@@ -182,6 +182,48 @@ public class CastScreenTest {
         waitFor("a key frame asked for", 3000, () -> keys.get() >= 1);
     }
 
+    /** Two seconds of picture (30 fps) and sound (20 ms at a time) against a receiver whose answers take {@code ms}. */
+    private static int duplicatesAfterTwoSeconds(FakeCastMirror tv, CastScreen s) throws Exception {
+        s.open(1920, 1080, mimes("video/avc"), true);
+        byte[] config = new byte[]{0, 0, 0, 1, 0x67, 1, 2, 3, 0, 0, 0, 1, 0x68, 4};
+        byte[] pcm = new byte[960 * 4];
+        long t0 = System.nanoTime();
+        int sent = 0;
+        for (int i = 0; i < 100; i++) {
+            long at = t0 + i * 20_000_000L;
+            while (System.nanoTime() < at) Thread.sleep(1);
+            if (i % 2 == 0 || i % 3 == 0) {
+                boolean key = sent % 30 == 0;
+                s.video(nal(key ? 0x65 : 0x41, key ? CastRtp.MAX_PAYLOAD * 20 : CastRtp.MAX_PAYLOAD * 3, i), at, key, config);
+                sent++;
+            }
+            s.audio(pcm, pcm.length, at);
+        }
+        Thread.sleep(300);
+        return tv.duplicates;
+    }
+
+    @Test
+    public void framesTheReceiverAckedAreNotSentAgain() throws Exception {
+        FakeCastMirror tv = tv();
+        CastScreen s = screen(tv, new FakeSound(CastOffer.OPUS));
+        int d = duplicatesAfterTwoSeconds(tv, s);
+        assertTrue("duplicates " + d + ", kickstarts " + s.videoStream().counts.kickstarts + "/"
+                + s.audioStream().counts.kickstarts + ", resent " + s.videoStream().counts.retransmits + "/"
+                + s.audioStream().counts.retransmits, d <= 2);
+    }
+
+    @Test
+    public void aSlowWayBackDoesNotSendAckedFramesAgain() throws Exception {
+        FakeCastMirror tv = tv();
+        tv.replyDelayMs = 15;
+        CastScreen s = screen(tv, new FakeSound(CastOffer.OPUS));
+        int d = duplicatesAfterTwoSeconds(tv, s);
+        assertTrue("duplicates " + d + ", kickstarts " + s.videoStream().counts.kickstarts + "/"
+                + s.audioStream().counts.kickstarts + ", resent " + s.videoStream().counts.retransmits + "/"
+                + s.audioStream().counts.retransmits + ", rtt " + s.videoStream().rttUs(), d <= 10);
+    }
+
     @Test
     public void theSoundGoesAsItsOwnStream() throws Exception {
         FakeCastMirror tv = tv();

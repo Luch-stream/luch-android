@@ -52,7 +52,8 @@ final class FakeCastMirror extends FakeTvs.Fake {
         /** Frames being put together: full id → packets by id. */
         final Map<Long, TreeMap<Integer, CastRtp.Packet>> partial = new HashMap<>();
         final Map<Long, Integer> lastOf = new HashMap<>();
-        final List<Long> done = new ArrayList<>();
+        /** Frames complete after the checkpoint. */
+        final java.util.Set<Long> done = new java.util.HashSet<>();
         long newest = -1, checkpoint = -1;
         boolean nacked;
 
@@ -83,6 +84,10 @@ final class FakeCastMirror extends FakeTvs.Fake {
     /** Drop packet 1 of the first frame with three or more, once, and NACK it. */
     volatile boolean dropOne;
     volatile int senderReports, receiverReports;
+    /** Packets of frames already complete (luchd's fake_cast.rs counts them the same way): kickstarts, resends. */
+    volatile int duplicates;
+    /** Sends Cast feedback every 30 ms besides on each change, as luchd's fake and real receivers do. */
+    volatile boolean everyThirty = true;
     private volatile String app;
     private volatile OutputStream out;
     private volatile String peer = "";
@@ -96,6 +101,9 @@ final class FakeCastMirror extends FakeTvs.Fake {
         Thread t = new Thread(this::readUdp, "fake-cast-udp");
         t.setDaemon(true);
         t.start();
+        Thread f = new Thread(this::feedbackClock, "fake-cast-feedback");
+        f.setDaemon(true);
+        f.start();
     }
 
     private JSONObject receiverStatus(int requestId) throws Exception {
@@ -193,16 +201,40 @@ final class FakeCastMirror extends FakeTvs.Fake {
                 p.setLength(buf.length);
                 udp.receive(p);
                 sender = p.getSocketAddress();
-                take(java.util.Arrays.copyOf(buf, p.getLength()));
+                byte[] b = java.util.Arrays.copyOf(buf, p.getLength());
+                synchronized (streams) {
+                    take(b);
+                }
             } catch (Exception e) {
                 if (udp.isClosed()) return;
             }
         }
     }
 
+    /** How long the receiver's RTCP takes to reach the sender (a phone's Wi-Fi), ms. */
+    volatile int replyDelayMs;
+    private final java.util.concurrent.ScheduledExecutorService later =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "fake-cast-later");
+                t.setDaemon(true);
+                return t;
+            });
+
     private void reply(byte[] b) throws java.io.IOException {
         SocketAddress to = sender;
-        if (to != null) udp.send(new DatagramPacket(b, b.length, to));
+        if (to == null) return;
+        int d = replyDelayMs;
+        if (d <= 0) {
+            udp.send(new DatagramPacket(b, b.length, to));
+            return;
+        }
+        later.schedule(() -> {
+            try {
+                udp.send(new DatagramPacket(b, b.length, to));
+            } catch (java.io.IOException ignored) {
+                // closed
+            }
+        }, d, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     private void take(byte[] b) throws Exception {
@@ -227,7 +259,10 @@ final class FakeCastMirror extends FakeTvs.Fake {
         }
         if (rx == null) return;
         long id = rx.newest < 0 ? p.frame : CastRtcp.expand(p.frame, rx.newest + 127);
-        if (id <= rx.checkpoint || rx.done.contains(id)) return;
+        if (id <= rx.checkpoint || rx.done.contains(id)) {
+            duplicates++;
+            return;
+        }
         if (dropOne && !rx.nacked && p.lastPacketId >= 2 && p.packetId == 1) {
             rx.nacked = true;   // lost on the way: NACKed once the frame's last packet is in
             rx.partial.computeIfAbsent(id, k -> new TreeMap<>());
@@ -246,15 +281,48 @@ final class FakeCastMirror extends FakeTvs.Fake {
             CastRtp.Packet first = ps.firstEntry().getValue();
             frames.add(new Got(rx.ssrc, id, first.key, first.rtpTimestamp, first.newDelayMs, rx.crypt.apply((int) id, enc)));
             rx.done.add(id);
-            while (rx.done.contains(rx.checkpoint + 1)) rx.checkpoint++;
-            reply(CastRtcp.feedback(rx.receiverSsrc, (int) rx.ssrc, (int) rx.checkpoint & 0xff, 100,
-                    Collections.<CastRtcp.Nack>emptyList(), Collections.<Integer>emptyList()));
+            while (rx.done.remove(rx.checkpoint + 1)) rx.checkpoint++;
+            reply(feedback(rx));
         } else if (p.packetId == p.lastPacketId) {
-            List<CastRtcp.Nack> missing = new ArrayList<>();
-            for (int i = 0; i <= p.lastPacketId; i++) if (!ps.containsKey(i)) missing.add(new CastRtcp.Nack((int) id, i, 0));
-            reply(CastRtcp.feedback(rx.receiverSsrc, (int) rx.ssrc, (int) rx.checkpoint & 0xff, 100, missing,
-                    Collections.<Integer>emptyList()));
+            reply(feedback(rx));
         }
+    }
+
+    private void feedbackClock() {
+        while (!closed) {
+            try {
+                Thread.sleep(30);
+                if (!everyThirty) continue;
+                synchronized (streams) {
+                    for (Rx rx : streams.values()) if (rx.newest >= 0) reply(feedback(rx));
+                }
+            } catch (Exception e) {
+                if (udp.isClosed()) return;
+            }
+        }
+    }
+
+    /**
+     * luchd's fake_cast.rs {@code feedback}: the checkpoint, every missing packet (a whole frame when none of it came),
+     * later frames complete as ACKs.
+     */
+    private static byte[] feedback(Rx rx) {
+        List<CastRtcp.Nack> nacks = new ArrayList<>();
+        for (long id = rx.checkpoint + 1; id <= rx.newest && nacks.size() < 255; id++) {
+            if (rx.done.contains(id)) continue;
+            TreeMap<Integer, CastRtp.Packet> ps = rx.partial.get(id);
+            if (ps == null) {
+                nacks.add(new CastRtcp.Nack((int) id, CastRtcp.ALL_PACKETS, 0));
+                continue;
+            }
+            // The newest frame's packets after the last one that came may be on their way still.
+            Integer last = rx.lastOf.get(id);
+            int upto = id == rx.newest ? (ps.isEmpty() ? 0 : ps.lastKey()) : last == null ? 0 : last;
+            for (int i = 0; i <= upto && nacks.size() < 255; i++) if (!ps.containsKey(i)) nacks.add(new CastRtcp.Nack((int) id, i, 0));
+        }
+        List<Integer> acks = new ArrayList<>();
+        for (long id : rx.done) if (id - rx.checkpoint >= 2 && id - rx.checkpoint < 2 + 8 * 200) acks.add((int) (id - rx.checkpoint));
+        return CastRtcp.feedback(rx.receiverSsrc, (int) rx.ssrc, (int) rx.checkpoint & 0xff, 100, nacks, acks);
     }
 
     /** Asks the picture's stream for a key frame, as a receiver that lost one does. */
@@ -295,6 +363,7 @@ final class FakeCastMirror extends FakeTvs.Fake {
     @Override
     public void close() {
         super.close();
+        later.shutdownNow();
         udp.close();
     }
 }
