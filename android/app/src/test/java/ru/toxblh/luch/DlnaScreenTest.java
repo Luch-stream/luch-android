@@ -227,9 +227,10 @@ public class DlnaScreenTest {
         assertEquals(486, f.width);
         assertEquals("no AAC encoder given: no sound", 0, f.sampleRate);
         assertEquals("high", s.avcProfile());
+        assertNull("the link goes to the TV once the capture runs", tv.url);
+        cap.play(40, 30);
         assertTrue(tv.url, tv.url.endsWith("/screen.ts") && tv.url.startsWith("http://127.0.0.1:"));
         assertTrue(tv.didl.contains("Pixel 9"));
-        cap.play(40, 30);
         byte[] head = tv.bytes();
         String text = new String(head, 0, Math.min(400, head.length), StandardCharsets.ISO_8859_1);
         assertTrue(text, text.startsWith("HTTP/1.1 200 OK") && text.contains("contentFeatures.dlna.org"));
@@ -257,6 +258,79 @@ public class DlnaScreenTest {
         assertFalse("ended by the TV: not stopped again", tv.stopped);
     }
 
+    /**
+     * A TV probes the link before it answers SetAVTransportURI (luchd's fake_dlna: the first 32 KiB or 3 s, then lets
+     * go): the probe must get the tables and a key frame, so the link is given only once the capture runs, as luchd's
+     * live_ts does ("the TV fetches the link only once the capture runs").
+     */
+    @Test
+    public void theTvsProbeBeforeItAnswersGetsTablesAndAKeyFrame() throws Exception {
+        ByteArrayOutputStream probe = new ByteArrayOutputStream();
+        String[] state = {"STOPPED"};
+        DlnaScreen.Control probing = new DlnaScreen.Control() {
+            @Override
+            public void show(String url, String didl) throws IOException {
+                URL u = new URL(url);
+                try (Socket s = new Socket(u.getHost(), u.getPort())) {
+                    s.setSoTimeout(3000);
+                    s.getOutputStream().write(("GET " + u.getPath() + " HTTP/1.1\r\nHost: x\r\n\r\n")
+                            .getBytes(StandardCharsets.US_ASCII));
+                    InputStream in = s.getInputStream();
+                    byte[] b = new byte[8192];
+                    long until = System.currentTimeMillis() + 3000;
+                    while (probe.size() < 32 * 1024 && System.currentTimeMillis() < until) {
+                        int n;
+                        try {
+                            n = in.read(b);
+                        } catch (java.net.SocketTimeoutException e) {
+                            break;
+                        }
+                        if (n < 0) break;
+                        synchronized (probe) {
+                            probe.write(b, 0, n);
+                        }
+                    }
+                }
+                state[0] = "PLAYING";
+            }
+
+            @Override
+            public String state() {
+                return state[0];
+            }
+
+            @Override
+            public void stop() {
+            }
+        };
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), probing, "", null);
+        FakeCapture cap = new FakeCapture(s);
+        Thread opening = new Thread(() -> {
+            try {
+                cap.open(false);
+                cap.play(90, 30);
+            } catch (IOException e) {
+                cap.ended = "open failed: " + e.getMessage();
+            }
+        });
+        opening.start();
+        opening.join(10_000);
+        s.close();
+        byte[] got;
+        synchronized (probe) {
+            got = probe.toByteArray();
+        }
+        String text = new String(got, 0, Math.min(400, got.length), StandardCharsets.ISO_8859_1);
+        int body = text.indexOf("\r\n\r\n") + 4;
+        assertTrue("the probe got " + got.length + " bytes", body > 3 && got.length > body + 3 * 188);
+        assertEquals("PAT first", 0x47, got[body] & 0xff);
+        assertEquals(0x40, got[body + 1] & 0xff);
+        assertEquals(0x00, got[body + 2] & 0xff);
+        TsCheck t = check(java.util.Arrays.copyOfRange(got, body, body + (got.length - body) / 188 * 188));
+        assertFalse("a key frame in the probe", t.video.isEmpty());
+        assertEquals(java.util.Arrays.asList(9, 7, 8, 5), t.video.get(0).nals());
+    }
+
     @Test
     public void aTvThatRefusesTheLinkSaysSo() throws Exception {
         DlnaScreen.Control no = new DlnaScreen.Control() {
@@ -274,12 +348,13 @@ public class DlnaScreenTest {
             public void stop() {
             }
         };
-        try {
-            new FakeCapture(new DlnaScreen(InetAddress.getLoopbackAddress(), no, "", null)).open(false);
-            fail("a refused link opened");
-        } catch (IOException e) {
-            assertTrue(e.getMessage(), e.getMessage().contains(DlnaLive.LIVE_REFUSED) && e.getMessage().contains("714"));
-        }
+        // the link goes to the TV once the capture runs: its refusal ends the show, in the words of the TV's answer
+        FakeCapture cap = new FakeCapture(new DlnaScreen(InetAddress.getLoopbackAddress(), no, "", null));
+        cap.open(false);
+        cap.play(3, 30);
+        long until = System.currentTimeMillis() + 5000;
+        while (cap.ended == null && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertTrue(cap.ended, cap.ended != null && cap.ended.contains(DlnaLive.LIVE_REFUSED) && cap.ended.contains("714"));
     }
 
     @Test
@@ -355,6 +430,7 @@ public class DlnaScreenTest {
         Thread t = new Thread(() -> {
             try {
                 s.open(1920, 1080, null, true);
+                s.video(FakeCapture.au(true, 100), 1_000_000_000L, true, FakeCapture.CONFIG);
             } catch (Throwable e) {
                 failed[0] = e;
             }
@@ -364,7 +440,7 @@ public class DlnaScreenTest {
         s.close();
         go.countDown();
         t.join(5000);
-        assertTrue("the open ends with the stop", failed[0] != null);
+        assertNull("the open itself went well", failed[0]);
         assertEquals("the TV stopped after it took the link", "stop", said.get(said.size() - 1));
         assertTrue("the sound's encoder closed", aacClosed[0]);
         URL u = new URL(link[0]);

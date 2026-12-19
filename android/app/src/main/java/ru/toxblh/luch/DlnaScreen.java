@@ -66,6 +66,10 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
     private volatile Thread serving, watching;
     private volatile boolean closing;
     private String path;
+    /** The capture's first key frame is in the stream: the TV may be given the link. */
+    private final java.util.concurrent.CountDownLatch firstPicture = new java.util.concurrent.CountDownLatch(1);
+    /** How long the link waits for the capture's first picture before it goes to the TV anyway. */
+    static final long FIRST_PICTURE_MS = 3000;
     long pollMs = POLL_MS, fetchWithinMs = DlnaLive.FETCH_WITHIN_MS;
 
     DlnaScreen(InetAddress tvAddress, Control tv, String title, AacMaker aac) {
@@ -146,21 +150,40 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
         serving = new Thread(this::serve, "luch-dlna-screen");
         serving.setDaemon(true);
         serving.start();
-        try {
-            tv.show(url, DlnaLive.didl(url, title));
-        } catch (IOException e) {
-            release();
-            throw new IOException(DlnaLive.LIVE_REFUSED + " (" + e.getMessage() + ")");
-        }
-        if (closing) {
-            tv.stop();   // the Stop's own came before the TV took the link: stopped again after it
-            throw new IOException("stopped");
-        }
-        watching = new Thread(this::watch, "luch-dlna-watch");
+        // The link goes to the TV once the capture runs (luchd's live_ts too): a TV probes it before it answers
+        // SetAVTransportURI, and that probe must find the tables and a key frame, not a stream that has not begun.
+        String didl = DlnaLive.didl(url, title);
+        watching = new Thread(() -> {
+            if (show(url, didl)) watch();
+        }, "luch-dlna-watch");
         watching.setDaemon(true);
         watching.start();
         int[] wh = size(screenW, screenH);
         return new Format("video/avc", wh[0], wh[1], DlnaLive.FPS, DlnaLive.BITRATE, aac != null ? 48_000 : 0);
+    }
+
+    /**
+     * Gives the TV the link once the first picture is in the stream (or after {@link #FIRST_PICTURE_MS} without one);
+     * false when the show is over: the TV refused it, or a Stop came meanwhile (the TV stopped again after it took it).
+     */
+    private boolean show(String url, String didl) {
+        try {
+            firstPicture.await(FIRST_PICTURE_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            return false;
+        }
+        if (closing) return false;
+        try {
+            tv.show(url, didl);
+        } catch (IOException e) {
+            finish(DlnaLive.LIVE_REFUSED + " (" + e.getMessage() + ")");
+            return false;
+        }
+        if (closing) {
+            tv.stop();   // the Stop's own came before the TV took the link: stopped again after it
+            return false;
+        }
+        return true;
     }
 
     /** A Stop came during the open: it goes no further (open frees what it made). */
@@ -174,6 +197,7 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
         if (l == null) return;
         byte[] au = key && config != null && !WfdSession.hasParameterSets(annexB) ? WfdSession.concat(config, annexB) : annexB;
         l.picture(au, 0, au.length, key, captureNanos / 1000);
+        if (key) firstPicture.countDown();
     }
 
     @Override
