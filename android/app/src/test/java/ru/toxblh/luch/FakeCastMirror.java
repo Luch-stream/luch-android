@@ -73,6 +73,13 @@ final class FakeCastMirror extends FakeTvs.Fake {
     volatile long maxBitRate = 5_000_000;
     /** The audio receiver is missing (an XGIMI's mediashell): its LAUNCH fails NOT_FOUND. */
     volatile boolean noAudioApp;
+
+    /** Run before each answer with the request's type: a test holds the TV there. */
+    interface Before {
+        void on(String type) throws Exception;
+    }
+
+    volatile Before before;
     /** Drop packet 1 of the first frame with three or more, once, and NACK it. */
     volatile boolean dropOne;
     volatile int senderReports, receiverReports;
@@ -143,6 +150,8 @@ final class FakeCastMirror extends FakeTvs.Fake {
                 default:
                     break;
             }
+            Before hold = before;
+            if (hold != null) hold.on(type);
             if (answer != null) {
                 synchronized (o) {
                     CastV2.write(o, new CastV2.Message(m.destination, m.source, m.namespace, answer.toString()));

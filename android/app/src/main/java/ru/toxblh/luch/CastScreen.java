@@ -52,7 +52,7 @@ final class CastScreen implements ScreenSink {
 
     private CastV2.Launched launched;
     private String app;
-    private DatagramSocket udp;
+    private volatile DatagramSocket udp;
     private volatile CastStream video, audio;
     private CastSound encoder;
     private final Object encoderLock = new Object();
@@ -126,21 +126,42 @@ final class CastScreen implements ScreenSink {
             app = MIRRORING_APP;
             l = CastV2.launch(host, port, app, web);
         }
-        launched = l;
+        boolean stopped;
+        synchronized (endLock) {
+            // a Stop during the launch found nothing to close on the TV: the app launched since is closed here
+            stopped = over;
+            if (!stopped) launched = l;
+        }
+        if (stopped) {
+            l.closeApp();
+            throw new IOException("stopped");
+        }
         try {
             Format f = negotiate(l, codecs, soundOffer, screenW, screenH, soundOnly);
             format = f;
+            stopped();
             startThreads();
             return f;
         } catch (IOException | RuntimeException e) {
-            release();
-            l.closeApp();
+            boolean mine;
+            synchronized (endLock) {
+                mine = !over;   // else the Stop's finish closed the app already
+                over = true;
+            }
+            release();   // what was made after a Stop too
+            if (mine) l.closeApp();
             throw e;
         }
     }
 
+    /** A Stop came during the open: it goes no further. */
+    private void stopped() throws IOException {
+        if (over) throw new IOException("stopped");
+    }
+
     private Format negotiate(CastV2.Launched l, List<String> codecs, List<String> soundOffer, int screenW, int screenH,
             boolean soundOnly) throws IOException {
+        stopped();
         List<CastOffer.Stream> streams = new ArrayList<>();
         List<String> all = new ArrayList<>(codecs);
         all.addAll(soundOffer);
@@ -175,6 +196,7 @@ final class CastScreen implements ScreenSink {
         int delay = Math.max(1, a.maxDelayMs > 0 ? Math.min(delayMs, a.maxDelayMs) : delayMs);
 
         udp = new DatagramSocket();
+        stopped();
         InetAddress to = InetAddress.getByName(host);
         OtherTvs.Lan lan = OtherTvs.lan;
         if (lan instanceof OtherTvs.DatagramLan) ((OtherTvs.DatagramLan) lan).bind(udp, to);   // the Wi-Fi, past a VPN
@@ -202,13 +224,17 @@ final class CastScreen implements ScreenSink {
         if (v != null) video = new CastStream(new CastStream.Config(v, delay), wire, wall, RANDOM.nextInt(), key);
         if (s != null) {
             try {
-                encoder = sounds.open(s.mime, RATE, CHANNELS, CastOffer.AAC.equals(s.mime) ? CastOffer.AAC_BPS : CastOffer.OPUS_BPS);
+                CastSound made = sounds.open(s.mime, RATE, CHANNELS, CastOffer.AAC.equals(s.mime) ? CastOffer.AAC_BPS : CastOffer.OPUS_BPS);
+                synchronized (encoderLock) {
+                    encoder = made;
+                }
                 audio = new CastStream(new CastStream.Config(s, delay), wire, wall, RANDOM.nextInt(), () -> { });
             } catch (IOException e) {
                 say.line("cast-stream: " + name + ": no sound: " + e.getMessage());
                 if (soundOnly) throw e;
             }
         }
+        stopped();   // the sound's encoder made after a Stop: open's catch frees it
         String mime = v == null ? null : v.mime;
         say.line("cast-stream: " + name + " on UDP " + a.udpPort + ": " + (mime == null ? "no picture" : mime + " "
                 + fit[0] + "x" + fit[1] + " at " + kbps + " kbit/s") + ", "
@@ -353,12 +379,13 @@ final class CastScreen implements ScreenSink {
 
     /** The end, once: the TV let go and whoever listens told why (not when the phone itself ended it). */
     private void finish(String why, boolean closeApp) {
+        CastV2.Launched l;
         synchronized (endLock) {
             if (over) return;
             over = true;
+            l = launched;
         }
         release();
-        CastV2.Launched l = launched;
         if (l != null) {
             if (closeApp) l.closeApp();
             else l.ch.close();
