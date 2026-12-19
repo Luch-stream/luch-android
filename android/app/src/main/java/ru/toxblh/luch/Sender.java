@@ -491,7 +491,23 @@ final class Sender {
      */
     static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color)
             throws IOException {
+        return makeEncoder(name, mime, w, h, fps, extras, color, null);
+    }
+
+    /**
+     * As above, with H.264 {@code avcProfile} asked for ("constrained_baseline", "high"; ScreenProfile: what a
+     * Miracast sink was promised in M4), with the extras only (a rung without them leaves it to the encoder).
+     */
+    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color,
+                                  String avcProfile) throws IOException {
         MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
+        if (extras && avcProfile != null && "video/avc".equals(mime) && Build.VERSION.SDK_INT >= 23) {
+            f.setInteger(MediaFormat.KEY_PROFILE, "high".equals(avcProfile)
+                    ? MediaCodecInfo.CodecProfileLevel.AVCProfileHigh
+                    : Build.VERSION.SDK_INT >= 27 ? MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline
+                    : MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
+            f.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel42);
+        }
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);

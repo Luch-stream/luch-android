@@ -83,6 +83,14 @@ final class Link implements TvLink {
         default void airPlayCodeWaits(String tvName) {
         }
 
+        /**
+         * The 8 digits a Miracast sink on the network shows (MS-MICE's PIN), typed here; null when the person gave
+         * up. {@code wrong}: the last one typed was wrong, and the TV shows a new one now.
+         */
+        default String micePin(String tvName, boolean wrong) throws InterruptedException {
+            return null;
+        }
+
         /** The other show's pairing is over ({@link #airPlayCodeWaits} before): this one connects now. */
         default void airPlayTryGoes(String tvName) {
         }

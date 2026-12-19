@@ -16,9 +16,23 @@ final class CodeAsk {
     final boolean airPlay, password;
     final Integer hint;
     final String why;
+    /** A Miracast sink's PIN (MS-MICE: 8 digits, spaces and dashes dropped) rather than either of those. */
+    final boolean mice;
     private volatile boolean over;
 
     CodeAsk(String tv, boolean airPlay, boolean password, Integer hint, String why) {
+        this(tv, airPlay, password, hint, why, false);
+    }
+
+    /** A Miracast sink's PIN for {@code tv}; {@code why} {@link #MICE_WRONG} after a wrong one. */
+    static CodeAsk micePin(String tv, boolean wrong) {
+        return new CodeAsk(tv, false, false, Mice.PIN_DIGITS, wrong ? MICE_WRONG : null, true);
+    }
+
+    static final String MICE_WRONG = "mice_wrong";
+
+    private CodeAsk(String tv, boolean airPlay, boolean password, Integer hint, String why, boolean mice) {
+        this.mice = mice;
         this.tv = tv;
         this.airPlay = airPlay;
         this.password = password;
@@ -28,6 +42,7 @@ final class CodeAsk {
 
     /** What would go to the TV for {@code typed}: the cleaned code, the password as typed, or null (not yet). */
     String taken(String typed) {
+        if (mice) return Mice.cleanPin(typed);
         if (password) return typed.isEmpty() ? null : typed;
         return airPlay ? AirPlayCodes.clean(typed) : Pairing.cleanCode(typed);
     }

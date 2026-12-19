@@ -157,7 +157,9 @@ final class ScreenCapture {
 
     /** Opens encoder {@code name} for {@code p}, its input surface kept; the bit rate the TV agreed on set. */
     private MediaCodec open(Sender.Plan p, String name, ScreenSink.Format f) throws IOException {
-        MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color);
+        // a Miracast sink was promised a profile (M4): the encoder is told it
+        String profile = sink instanceof ScreenProfile ? ((ScreenProfile) sink).avcProfile() : null;
+        MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color, profile);
         try {
             Surface s = e.createInputSurface();
             e.start();
