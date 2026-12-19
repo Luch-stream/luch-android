@@ -12,6 +12,9 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Photos as stills over a mirroring session on a fake AirPlay TV without PUT /photo. */
 public class AirPlayStillsTest {
@@ -63,6 +66,43 @@ public class AirPlayStillsTest {
     public void withoutAnEncoderNoStills() throws Exception {
         try (FakeMirrorTv tv = new FakeMirrorTv(false)) {
             assertFalse(tv.tv().can().contains("photo"));
+        }
+    }
+
+    @Test
+    public void stopDuringThePairingDoesNotWaitForIt() throws Exception {
+        AirPlayStills.coder = (jpeg, w, h) -> AirPlayStill.pcmIdr(AirPlayStill.I420.filled(64, 64, 80, 128, 128), 0);
+        try (FakeMirrorTv tv = new FakeMirrorTv(false)) {
+            CountDownLatch held = new CountDownLatch(1), go = new CountDownLatch(1);
+            tv.before = what -> {
+                if (what.equals("POST /pair-setup") && held.getCount() > 0) {
+                    held.countDown();
+                    go.await(10, TimeUnit.SECONDS);
+                }
+            };
+            AirPlayStills s = new AirPlayStills(tv.tv(), null);
+            AtomicReference<Throwable> failed = new AtomicReference<>();
+            Thread show = new Thread(() -> {
+                try {
+                    s.show(new byte[] {(byte) 0xff, (byte) 0xd8});
+                } catch (Throwable e) {
+                    failed.set(e);
+                }
+            });
+            show.start();
+            assertTrue(held.await(3, TimeUnit.SECONDS));
+            Thread stop = new Thread(s::close);
+            stop.start();
+            stop.join(1000);
+            boolean waited = stop.isAlive();
+            go.countDown();
+            stop.join(5000);
+            show.join(5000);
+            assertFalse("Stop waited for the pairing", waited);
+            assertTrue("the photo does not go after the Stop", failed.get() != null);
+            long until = System.currentTimeMillis() + 3000;
+            while (!tv.open.isEmpty() && System.currentTimeMillis() < until) Thread.sleep(20);
+            assertTrue("nothing left open", tv.open.isEmpty());
         }
     }
 }
