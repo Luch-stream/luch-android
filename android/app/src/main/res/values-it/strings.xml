@@ -538,4 +538,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="camera_decided_never">%s: mai</string>
     <string name="camera_decided_revoke">Revocare la decisione per %s? Verrà chiesto di nuovo.</string>
     <string name="camera_decided_revoke_yes">Revoca</string>
+    <string name="screen_other_format">%1$s %2$s</string>
+    <string name="screen_other_failed">Impossibile mostrare lo schermo su %1$s: %2$s</string>
+    <string name="screen_other_ended">%1$s ha chiuso lo schermo: %2$s</string>
 </resources>

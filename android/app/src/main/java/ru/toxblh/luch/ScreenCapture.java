@@ -262,7 +262,7 @@ final class ScreenCapture {
             if (r == null) return;
             int got = 0;
             while (got < chunk && !ended) {
-                int n = r.read(b, got, chunk - got, AudioRecord.READ_BLOCKING);
+                int n = r.read(b, got, chunk - got);   // blocking
                 if (n <= 0) {
                     if (!ended) Log.w(TAG, "screen sound: the capture ended (" + n + ")");
                     return;
