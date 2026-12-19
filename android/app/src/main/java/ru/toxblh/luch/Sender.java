@@ -730,7 +730,10 @@ final class Sender {
             } catch (RuntimeException ignored) {
             }
             main.post(() -> {
-                context.stopService(new android.content.Intent(context, SenderService.class));
+                // a show started meanwhile (another session, a TV without Luch) runs in the same service
+                if (!Sender.active() && !ScreenCapture.active()) {
+                    context.stopService(new android.content.Intent(context, SenderService.class));
+                }
                 Luch.notifyListeners();
             });
         }
