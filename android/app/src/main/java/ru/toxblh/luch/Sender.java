@@ -491,11 +491,28 @@ final class Sender {
      */
     static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color)
             throws IOException {
+        return makeEncoder(name, mime, w, h, fps, extras, color, null, 0);
+    }
+
+    /**
+     * As {@link #makeEncoder(String, String, int, int, int, boolean, boolean)}, for a TV without Luch that was promised
+     * an H.264 profile ({@code avcProfile}, {@link ScreenProfile}; null: the encoder's own) and wants a key frame at
+     * least every {@code keyEveryMs} (0: only when asked).
+     */
+    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color,
+                                  String avcProfile, int keyEveryMs) throws IOException {
         MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
         f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 60);   // an IDR when the receiver asks, not on a timer
+        // an IDR when the receiver asks, not on a timer (a minute), unless the TV wants them in time
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, keyFrameSeconds(keyEveryMs));
+        int[] pl = MediaFormat.MIMETYPE_VIDEO_AVC.equals(mime)
+                ? avcProfileLevel(avcProfile, w, h, fps, Build.VERSION.SDK_INT) : null;
+        if (pl != null && Build.VERSION.SDK_INT >= 23) {
+            f.setInteger(MediaFormat.KEY_PROFILE, pl[0]);
+            f.setInteger(MediaFormat.KEY_LEVEL, pl[1]);
+        }
         f.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);   // a still screen still sends something
         // AV1: no frames held back for later (hidden reference frames), as "no B-frames" for the others
         if (Build.VERSION.SDK_INT >= 29 && Av1.MIME.equals(mime)) f.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
@@ -520,6 +537,44 @@ final class Sender {
             throw failed;
         }
         return e;
+    }
+
+    /** KEY_I_FRAME_INTERVAL for a key frame at least every {@code everyMs} (whole seconds, at least 1); 60 for 0. */
+    static int keyFrameSeconds(int everyMs) {
+        return everyMs > 0 ? Math.max(1, everyMs / 1000) : 60;
+    }
+
+    /**
+     * KEY_PROFILE and KEY_LEVEL for a {@link ScreenProfile}'s H.264 profile at this size and rate: the lowest level
+     * that holds them (H.264 Table A-1, frame size and macroblocks a second, from 3.1). Null: none set (no profile or
+     * one not known here, or before Android 6, which has no KEY_LEVEL). Constrained Baseline has its own value from
+     * Android 8.1; before, Baseline, which Android's encoders make without its extra tools anyway.
+     */
+    static int[] avcProfileLevel(String profile, int w, int h, int fps, int sdk) {
+        if (profile == null || sdk < 23) return null;
+        int p;
+        if ("high".equals(profile)) p = MediaCodecInfo.CodecProfileLevel.AVCProfileHigh;
+        else if ("constrained_baseline".equals(profile)) {
+            p = sdk >= 27 ? MediaCodecInfo.CodecProfileLevel.AVCProfileConstrainedBaseline
+                    : MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline;
+        } else return null;
+        long fs = (long) ((w + 15) / 16) * ((h + 15) / 16), mbps = fs * Math.max(1, fps);
+        long[][] table = {
+                {3600, 108_000, MediaCodecInfo.CodecProfileLevel.AVCLevel31},
+                {5120, 216_000, MediaCodecInfo.CodecProfileLevel.AVCLevel32},
+                {8192, 245_760, MediaCodecInfo.CodecProfileLevel.AVCLevel4},
+                {8704, 522_240, MediaCodecInfo.CodecProfileLevel.AVCLevel42},
+                {22_080, 589_824, MediaCodecInfo.CodecProfileLevel.AVCLevel5},
+                {36_864, 983_040, MediaCodecInfo.CodecProfileLevel.AVCLevel51},
+        };
+        int level = MediaCodecInfo.CodecProfileLevel.AVCLevel52;
+        for (long[] t : table) {
+            if (fs <= t[0] && mbps <= t[1]) {
+                level = (int) t[2];
+                break;
+            }
+        }
+        return new int[] {p, level};
     }
 
     /** Where {@link #frame} puts each packet: the first {@code length} bytes of its buffer. */

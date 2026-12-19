@@ -158,9 +158,23 @@ final class ScreenCapture {
         }
     }
 
-    /** Opens encoder {@code name} for {@code p}, its input surface kept; the bit rate the TV agreed on set. */
+    /**
+     * Opens encoder {@code name} for {@code p}, its input surface kept; the bit rate the TV agreed on set, and what a
+     * {@link ScreenProfile} sink was promised: its H.264 profile (an encoder that refuses it is made without, and the
+     * TV may still take that), its key frames in time.
+     */
     private MediaCodec open(Sender.Plan p, String name, ScreenSink.Format f) throws IOException {
-        MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color);
+        ScreenProfile sp = sink instanceof ScreenProfile ? (ScreenProfile) sink : null;
+        String profile = sp != null ? sp.avcProfile() : null;
+        int keyEvery = sp != null ? sp.keyFrameEveryMs() : 0;
+        MediaCodec e;
+        try {
+            e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color, profile, keyEvery);
+        } catch (IOException | RuntimeException refused) {
+            if (profile == null) throw refused;
+            Log.w(TAG, "screen: " + name + " refused the profile " + profile + " (" + refused + "): without it");
+            e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color, null, keyEvery);
+        }
         try {
             Surface s = e.createInputSurface();
             e.start();
