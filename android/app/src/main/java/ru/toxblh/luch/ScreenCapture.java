@@ -64,6 +64,8 @@ final class ScreenCapture {
     private WifiHold wifi;
     private ScreenFeed feed;
     private volatile ScreenSink.Format format;
+    /** The thread that opens the sink and pumps the encoder. */
+    private volatile Thread runner;
 
     private ScreenCapture(Context context, ScreenSink sink, String tvName, MediaProjection projection, boolean sound,
                           Listener listener) {
@@ -84,6 +86,7 @@ final class ScreenCapture {
         current = c;
         lastEnd = null;
         Thread t = new Thread(c::run, "luch-screen-capture");
+        c.runner = t;
         t.start();
         Luch.notifyListeners();
         return c;
@@ -155,11 +158,23 @@ final class ScreenCapture {
         }
     }
 
-    /** Opens encoder {@code name} for {@code p}, its input surface kept; the bit rate the TV agreed on set. */
+    /**
+     * Opens encoder {@code name} for {@code p}, its input surface kept; the bit rate the TV agreed on set, and what a
+     * {@link ScreenProfile} sink was promised: its H.264 profile (an encoder that refuses it is made without, and the
+     * TV may still take that), its key frames in time.
+     */
     private MediaCodec open(Sender.Plan p, String name, ScreenSink.Format f) throws IOException {
-        // a Miracast sink was promised a profile (M4): the encoder is told it
-        String profile = sink instanceof ScreenProfile ? ((ScreenProfile) sink).avcProfile() : null;
-        MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color, profile);
+        ScreenProfile sp = sink instanceof ScreenProfile ? (ScreenProfile) sink : null;
+        String profile = sp != null ? sp.avcProfile() : null;
+        int keyEvery = sp != null ? sp.keyFrameEveryMs() : 0;
+        MediaCodec e;
+        try {
+            e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color, profile, keyEvery);
+        } catch (IOException | RuntimeException refused) {
+            if (profile == null) throw refused;
+            Log.w(TAG, "screen: " + name + " refused the profile " + profile + " (" + refused + "): without it");
+            e = Sender.makeEncoder(name, p.mime, p.w, p.h, f.fps, p.extras, p.color, null, keyEvery);
+        }
         try {
             Surface s = e.createInputSurface();
             e.start();
@@ -169,10 +184,21 @@ final class ScreenCapture {
                 e.setParameters(b);
             }
             synchronized (this) {
-                encoder = e;
-                input = s;
+                if (!ended) {
+                    encoder = e;
+                    input = s;
+                    return e;
+                }
             }
-            return e;
+            // finish() ran meanwhile and released what it found: these would be nobody's
+            try {
+                e.stop();
+            } catch (RuntimeException ignored) {
+                // not started
+            }
+            e.release();
+            s.release();
+            throw new IOException("the show ended");
         } catch (RuntimeException failed) {
             e.release();
             throw failed;
@@ -243,6 +269,9 @@ final class ScreenCapture {
                     return;
                 }
                 record = r;
+                // the TV plays it; the phone goes quiet meanwhile, as with a Luch receiver. Under the lock with the
+                // record: finish() then finds it and gives the volume back, never before this
+                AudioFeed.muteLocal(context);
             }
         } catch (Exception e) {
             Log.w(TAG, "screen sound not available", e);
@@ -252,7 +281,6 @@ final class ScreenCapture {
             }
             return;
         }
-        AudioFeed.muteLocal(context);   // the TV plays it; the phone goes quiet meanwhile, as with a Luch receiver
         Thread t = new Thread(() -> soundLoop(rate, chunk), "luch-screen-sound");
         t.start();
     }
@@ -306,6 +334,15 @@ final class ScreenCapture {
 
     private void finish(String why, boolean failed) {
         sink.close();
+        // the pump may be in dequeueOutputBuffer: it sees ended within its 100 ms wait; the encoder is released after
+        Thread p = runner;
+        if (p != null && p != Thread.currentThread()) {
+            try {
+                p.join(1000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
         AudioRecord r;
         VirtualDisplay d;
         synchronized (this) {

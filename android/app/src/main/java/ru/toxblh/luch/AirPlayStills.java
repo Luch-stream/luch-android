@@ -29,7 +29,8 @@ final class AirPlayStills {
 
     private final OtherTv tv;
     private final Link.Ui ui;
-    private AirPlayScreen screen;
+    /** The session, and the one being opened (its pairing may wait for a code): a Stop closes either without the lock. */
+    private volatile AirPlayScreen screen, opening;
     private ScreenSink.Format format;
     private final AirPlayStill.Turns turns = new AirPlayStill.Turns(null);
     private volatile boolean closed, ended;
@@ -65,8 +66,18 @@ final class AirPlayStills {
                     wake.notifyAll();
                 }
             });
-            format = s.open(MAX_W, MAX_H, Collections.singleton(AirPlayMirror.AVC), false);
-            screen = s;
+            opening = s;
+            try {
+                if (closed) throw new IOException("closed");
+                format = s.open(MAX_W, MAX_H, Collections.singleton(AirPlayMirror.AVC), false);
+                screen = s;
+            } finally {
+                opening = null;
+            }
+            if (closed) {
+                s.close();
+                throw new IOException("closed");
+            }
             again = new Thread(this::keepUp, "luch-airplay-stills");
             again.setDaemon(true);
             again.start();
@@ -118,11 +129,10 @@ final class AirPlayStills {
         synchronized (wake) {
             wake.notifyAll();
         }
-        AirPlayScreen s;
-        synchronized (this) {
-            s = screen;
-            screen = null;
-        }
+        // not under the lock: show() holds it through the open, the pairing and its code included
+        AirPlayScreen o = opening, s = screen;
+        screen = null;
+        if (o != null) o.close();
         if (s != null) s.close();
     }
 }

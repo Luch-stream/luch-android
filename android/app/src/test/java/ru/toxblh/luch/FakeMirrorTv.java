@@ -47,6 +47,15 @@ final class FakeMirrorTv extends FakeTvs.Fake {
     volatile int feedbacks;
     volatile String openFailure;
 
+    /** Run before each answer with its name ("POST /pair-setup", "SETUP session", ...): a test holds the TV there. */
+    interface Before {
+        void on(String what) throws Exception;
+    }
+
+    volatile Before before;
+    /** Set: the picture's reader waits for it before each packet, as a TV that stopped taking the picture. */
+    volatile java.util.concurrent.CountDownLatch readHold;
+
     private volatile ServerSocket eventsServer, dataServer;
     private volatile Socket eventsSocket, dataSocket;
     private volatile Hap.Channel eventsChannel;
@@ -232,6 +241,8 @@ final class FakeMirrorTv extends FakeTvs.Fake {
             } else if ("RECORD".equals(r.method) || "TEARDOWN".equals(r.method) || "SET_PARAMETER".equals(r.method)) {
                 what = r.method;
             }
+            Before b = before;
+            if (b != null) b.on(what);
             log.add(what);
             byte[] ans = ("RTSP/1.0 " + code + (code == 200 ? " OK" : " Error") + "\r\nCSeq: "
                     + r.headers.getOrDefault("cseq", "0") + "\r\nContent-Length: " + body.length + "\r\n\r\n")
@@ -259,6 +270,8 @@ final class FakeMirrorTv extends FakeTvs.Fake {
             }
             long n = 0;
             while (true) {
+                java.util.concurrent.CountDownLatch hold = readHold;
+                if (hold != null) hold.await();
                 byte[] h = new byte[AirPlayMirror.HEADER];
                 in.readFully(h);
                 int len = (h[0] & 0xFF) | (h[1] & 0xFF) << 8 | (h[2] & 0xFF) << 16 | (h[3] & 0xFF) << 24;
@@ -279,7 +292,7 @@ final class FakeMirrorTv extends FakeTvs.Fake {
                 }
                 packets.add(new Object[] {type, h, payload});
             }
-        } catch (IOException ended) {
+        } catch (IOException | InterruptedException ended) {
             // the phone ended it, or this side did
         }
     }

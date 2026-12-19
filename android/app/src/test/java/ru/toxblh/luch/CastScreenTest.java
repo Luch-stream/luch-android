@@ -270,4 +270,35 @@ public class CastScreenTest {
         assertNull(tv2.app());
         assertNull("the phone's own end is not told back", why2.get());
     }
+
+    @Test
+    public void stopWhileTheReceiverLaunchesClosesItAndOffersNothing() throws Exception {
+        FakeCastMirror tv = tv();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1),
+                go = new java.util.concurrent.CountDownLatch(1);
+        tv.before = type -> {
+            if ("LAUNCH".equals(type) && held.getCount() > 0) {
+                held.countDown();
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            }
+        };
+        CastScreen s = screen(tv, new FakeSound(CastOffer.OPUS));
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Thread t = new Thread(() -> {
+            try {
+                s.open(1920, 1080, mimes("video/avc"), true);
+            } catch (Throwable e) {
+                failed.set(e);
+            }
+        });
+        t.start();
+        assertTrue(held.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        s.close();
+        go.countDown();
+        t.join(10_000);
+        assertTrue("the open ends with the stop", failed.get() != null);
+        assertNull("no offer after the stop", tv.offer);
+        waitFor("the mirroring app closed on the TV", 3000, () -> tv.app() == null);
+        waitFor("the connection closed", 3000, tv.open::isEmpty);
+    }
 }

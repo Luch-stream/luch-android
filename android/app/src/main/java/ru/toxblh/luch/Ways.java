@@ -193,11 +193,12 @@ final class Ways {
      */
     private static int place(String key) {
         if ("mice".equals(key)) return ALL.indexOf("miracast");
-        if ("miracast".equals(key)) return ALL.indexOf("mice");
+        // Wi-Fi Direct from a phone is unproven on real TVs and takes its Wi-Fi: last, picked by hand until it is
+        if ("miracast".equals(key)) return ALL.size();
         return ALL.indexOf(key);
     }
 
-    /** Where way {@code key} stands for the screen (lower is better): Luch, Cast, Miracast (MICE, then Wi-Fi Direct), AirPlay, browser, DLNA. */
+    /** Where way {@code key} stands for the screen (lower is better): Luch, Cast, Miracast on the network (MICE), AirPlay, browser, DLNA, then Miracast over Wi-Fi Direct. */
     static int screenRank(String key) {
         return rank(new Way(key, "", Collections.singletonList("mirror")), "mirror");
     }

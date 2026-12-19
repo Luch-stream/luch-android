@@ -125,18 +125,19 @@ public class MiracastRowsTest {
         assertEquals(Collections.singletonList("mice"), ways(rows.get(2)));
         assertEquals("Office PC", rows.get(2).receiver.name);
         assertEquals(Collections.singletonList("miracast"), ways(rows.get(5)));
-        // the screen: Wi-Fi Direct before DLNA, Cast before MICE
-        assertEquals("miracast", ScreenSinks.pick(rows.get(0).ways, null).way);
+        // the screen: DLNA before the unproven Wi-Fi Direct, which is picked by hand; Cast before MICE
+        assertEquals("dlna", ScreenSinks.pick(rows.get(0).ways, null).way);
+        assertEquals("miracast", ScreenSinks.pick(rows.get(0).ways, "miracast").way);
         assertEquals("cast", ScreenSinks.pick(rows.get(1).ways, null).way);
         assertEquals("mice", ScreenSinks.pick(rows.get(1).ways, "mice").way);
         assertEquals("mice", ScreenSinks.pick(rows.get(2).ways, null).way);
     }
 
     @Test
-    public void theScreensRankingIsLuchCastMiceWifiDirectAirPlayBrowserDlna() {
+    public void theScreensRankingIsLuchCastMiceAirPlayBrowserDlnaWifiDirect() {
         List<String> keys = new ArrayList<>(Arrays.asList("dlna", "browser", "airplay", "miracast", "mice", "cast", "luch"));
         Collections.sort(keys, (a, b) -> Ways.screenRank(a) - Ways.screenRank(b));
-        assertEquals(Arrays.asList("luch", "cast", "mice", "miracast", "airplay", "browser", "dlna"), keys);
+        assertEquals(Arrays.asList("luch", "cast", "mice", "airplay", "browser", "dlna", "miracast"), keys);
         // the lists' order stays luch-parity's
         assertEquals(Arrays.asList("luch", "cast", "miracast", "mice", "airplay", "browser", "dlna"), Ways.ALL);
         ScreenSinks.radios = mac -> new MiracastDirectTest.Radio();
@@ -153,9 +154,9 @@ public class MiracastRowsTest {
         assertEquals("miracast", Ways.forShow(w, "miracast", "mirror").key);
         // files never go by Miracast
         assertEquals("dlna", Ways.forShow(w, null, "media").key);
-        // without MICE: Wi-Fi Direct; without either: AirPlay, then DLNA
+        // without MICE: AirPlay (Wi-Fi Direct only by hand); without either: AirPlay, then DLNA
         all.remove(2);
-        assertEquals("miracast", ScreenSinks.pick(OtherTvs.rows(all, Collections.<Luch.Receiver>emptyList()).get(0).ways, null).way);
+        assertEquals("airplay", ScreenSinks.pick(OtherTvs.rows(all, Collections.<Luch.Receiver>emptyList()).get(0).ways, null).way);
         all.remove(2);
         assertEquals("airplay", ScreenSinks.pick(OtherTvs.rows(all, Collections.<Luch.Receiver>emptyList()).get(0).ways, null).way);
         all.remove(1);
