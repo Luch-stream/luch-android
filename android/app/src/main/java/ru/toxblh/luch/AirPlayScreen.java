@@ -62,7 +62,8 @@ final class AirPlayScreen implements ScreenSink {
     private String sessionUuid;
     private AirPlayMirror.Packer packer;
     private AirPlayMirror.Sealer sealer;
-    private final ArrayBlockingQueue<byte[]> out = new ArrayBlockingQueue<>(6);
+    /** What the writer sends: packets ready (codec packets, heartbeats) and frames it seals as it sends them. */
+    private final ArrayBlockingQueue<Object> out = new ArrayBlockingQueue<>(6);
     private volatile long writingSince;
     private volatile int writingLen;
     private volatile boolean started;
@@ -485,8 +486,11 @@ final class AirPlayScreen implements ScreenSink {
         try {
             OutputStream o = picture.getOutputStream();
             while (!closed) {
-                byte[] p = out.poll(200, TimeUnit.MILLISECONDS);
-                if (p == null) continue;
+                Object x = out.poll(200, TimeUnit.MILLISECONDS);
+                if (x == null) continue;
+                // sealed here, in the order sent: a frame dropped before is never sealed, so the nonce (ChaCha's
+                // counter, FairPlay's CTR keystream) stays the TV's (screen.rs seals and sends in one loop too)
+                byte[] p = x instanceof Unsealed ? ((Unsealed) x).seal(sealer) : (byte[]) x;
                 writingLen = p.length;
                 writingSince = System.nanoTime();
                 o.write(p);
@@ -571,16 +575,32 @@ final class AirPlayScreen implements ScreenSink {
                 return;
             }
         }
-        // a full queue: the network is slower than the picture; this frame goes, and an IDR repairs it
-        if (out.remainingCapacity() == 0) {
+        // a full queue: the network is slower than the picture; this frame goes (not sealed yet), and an IDR repairs it
+        if (!out.offer(new Unsealed(p.idr, time, p.unit))) {
             dropped++;
             askKey();
             return;
         }
-        out.offer(sealer.frame(p.idr, time, p.unit));
         frames++;
         if (p.idr) idrs++;
         started = true;
+    }
+
+    /** A frame queued for the writer, which seals it. */
+    private static final class Unsealed {
+        final boolean idr;
+        final long time;
+        final byte[] unit;
+
+        Unsealed(boolean idr, long time, byte[] unit) {
+            this.idr = idr;
+            this.time = time;
+            this.unit = unit;
+        }
+
+        byte[] seal(AirPlayMirror.Sealer s) {
+            return s.frame(idr, time, unit);
+        }
     }
 
     @Override
