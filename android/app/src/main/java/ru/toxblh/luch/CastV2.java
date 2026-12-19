@@ -407,6 +407,93 @@ final class CastV2 implements Closeable {
         return null;
     }
 
+    /** An app launched on a TV and connected to (luchd's castv2 {@code Launched}). */
+    static final class Launched {
+        final CastV2 ch;
+        final String session, transport;
+        final JSONObject volume;
+
+        Launched(CastV2 ch, String session, String transport, JSONObject volume) {
+            this.ch = ch;
+            this.session = session;
+            this.transport = transport;
+            this.volume = volume;
+        }
+
+        /** Closes the app on the TV (it goes back to its home screen) and the connection. */
+        void closeApp() {
+            try {
+                ch.ask(PLATFORM, NS_RECEIVER, obj("type", "STOP", "sessionId", session), 3000);
+            } catch (IOException ignored) {
+                // it stops anyway, or is gone
+            }
+            try {
+                ch.send(transport, NS_CONNECTION, "{\"type\":\"CLOSE\"}");
+                ch.send(PLATFORM, NS_CONNECTION, "{\"type\":\"CLOSE\"}");
+            } catch (IOException ignored) {
+                // gone already
+            }
+            ch.close();
+        }
+    }
+
+    /** A LAUNCH_ERROR's reason that some TVs give while the app is still coming up. */
+    static final String INIT_TIMEOUT = "CAST_INIT_TIMEOUT";
+
+    /**
+     * Opens a channel to {@code host}, launches {@code app} ({@code extra}: the rest of the LAUNCH request) and
+     * connects to it, as luchd's castv2 {@code launch}: a status without the app is not yet the answer, and a TV
+     * that says CAST_INIT_TIMEOUT (a TCL's Cast on Android 9) is asked again until the 20 s are over.
+     */
+    static Launched launch(String host, int port, String app, JSONObject extra) throws IOException {
+        CastV2 ch = open(host, port, 5000);
+        try {
+            ch.send(PLATFORM, NS_CONNECTION, "{\"type\":\"CONNECT\"}");
+            JSONObject ask = obj("type", "LAUNCH", "appId", app);
+            if (extra != null) {
+                for (java.util.Iterator<String> k = extra.keys(); k.hasNext(); ) {
+                    String key = k.next();
+                    ask.put(key, extra.get(key));
+                }
+            }
+            int id = ch.request(PLATFORM, NS_RECEIVER, ask);
+            long until = now() + 20_000;
+            String late = null;
+            while (true) {
+                long left = until - now();
+                if (left <= 0) {
+                    throw new IOException(late != null ? "the Cast device could not start " + app + ": " + late
+                            : "the Cast device did not start " + app);
+                }
+                Message m = ch.next(left);
+                if (m == null) continue;
+                JSONObject b = m.body();
+                String type = b.optString("type");
+                if ("LAUNCH_ERROR".equals(type) && b.optInt("requestId") == id) {
+                    String reason = b.optString("reason", "?");
+                    if (!INIT_TIMEOUT.equals(reason)) {
+                        throw new IOException("the Cast device could not start " + app + ": " + reason);
+                    }
+                    late = reason;
+                    ch.request(PLATFORM, NS_RECEIVER, obj("type", "GET_STATUS"));
+                } else if ("RECEIVER_STATUS".equals(type)) {
+                    String[] a = app(b, app);
+                    if (a != null) {
+                        ch.send(a[1], NS_CONNECTION, "{\"type\":\"CONNECT\"}");
+                        return new Launched(ch, a[0], a[1], b.optJSONObject("status") == null ? null
+                                : b.optJSONObject("status").optJSONObject("volume"));
+                    }
+                }
+            }
+        } catch (IOException e) {
+            ch.close();
+            throw e;
+        } catch (JSONException e) {
+            ch.close();
+            throw new IOException(e);
+        }
+    }
+
     /** The Default Media Receiver on a Cast TV, as OtherLink drives it. */
     static final class Player implements OtherLink.Player {
         private final OtherTv tv;
