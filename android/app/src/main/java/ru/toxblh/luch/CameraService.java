@@ -36,6 +36,8 @@ public class CameraService extends Service {
     private static CameraSession.Plan pending;
     private static CameraSession.Events pendingEvents;
     private static PhoneCamera rig;
+    /** The preview's texture while its screen is up: a camera opened later shows there too. */
+    private static android.graphics.SurfaceTexture previewTexture;
     /** The mark over other apps: made with the application's context, up only while the service starts. */
     @android.annotation.SuppressLint("StaticFieldLeak")
     private static View mark;
@@ -70,6 +72,15 @@ public class CameraService extends Service {
     static void change(CameraSession.Plan plan) {
         PhoneCamera r = rig;
         if (r != null) r.change(plan);
+    }
+
+    /** The phone's preview screen hands over its texture (null: it goes). */
+    static void preview(android.graphics.SurfaceTexture texture) {
+        MAIN.post(() -> {
+            previewTexture = texture;
+            PhoneCamera r = rig;
+            if (r != null) r.preview(texture);
+        });
     }
 
     static void keyframe() {
@@ -118,6 +129,7 @@ public class CameraService extends Service {
         try {
             CameraOut out = new CameraOut(plan.local, plan.peer, plan.videoPort, plan.audioPort, plan.key);
             rig = new PhoneCamera(this, plan, out, events);
+            if (previewTexture != null) rig.preview(previewTexture);
             rig.start();
         } catch (java.io.IOException e) {
             events.failed("failed", "no socket: " + e);
@@ -147,9 +159,13 @@ public class CameraService extends Service {
         String who = plan == null ? getString(R.string.app_name) : plan.computer;
         PendingIntent stop = PendingIntent.getService(this, NOTIFICATION, new Intent(this, CameraService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent open = PendingIntent.getActivity(this, NOTIFICATION,
+                new Intent(this, CameraPreview.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         b.setSmallIcon(R.drawable.ic_luch).setContentTitle(getString(video && audio ? R.string.camera_using_both
                         : video ? R.string.camera_using_camera : R.string.camera_using_mic, who))
-                .setContentText(getString(R.string.camera_stop)).setContentIntent(stop).setOngoing(true);
+                .setContentText(getString(R.string.camera_open_preview)).setContentIntent(open).setOngoing(true)
+                .addAction(new Notification.Action.Builder(0, getString(R.string.camera_stop_button), stop).build());
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 30) {
             startForeground(NOTIFICATION, n, (video ? ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA : 0)

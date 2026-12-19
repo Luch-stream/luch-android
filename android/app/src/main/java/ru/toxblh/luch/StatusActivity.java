@@ -1661,7 +1661,23 @@ public class StatusActivity extends Activity {
                 cameras.setOffered(on);
                 render();
             }));
-            if (cameras.offered() && paired > 0) camera.add(cameraAtOnceRow(gate, cameras));
+            if (cameras.offered()) {
+                camera.add(switchRow(getString(R.string.setting_camera_mic_only), cameras.micOnly(), (b, on) -> {
+                    cameras.setMicOnly(on);
+                    render();
+                }));
+                if (!cameras.micOnly()) {
+                    camera.add(cameraFacingRow(cameras));
+                    camera.add(cameraSizeRow(cameras));
+                    camera.add(cameraRateRow(cameras));
+                }
+                if (paired > 0) camera.add(cameraAtOnceRow(gate, cameras));
+                if (!cameras.rules().isEmpty()) camera.add(cameraRulesRow(gate, cameras));
+                if (CameraHost.session(this).usedBy() != null) {
+                    camera.add(valueRow(getString(R.string.camera_preview_title), CameraHost.session(this).usedBy(),
+                            v -> startActivity(new android.content.Intent(this, CameraPreview.class))));
+                }
+            }
             group(getString(R.string.group_camera), camera.toArray(new View[0]));
         }
 
@@ -1700,6 +1716,93 @@ public class StatusActivity extends Activity {
         row.setClickable(true);
         row.setOnClickListener(v -> QuitReceiver.quit(this));
         return row;
+    }
+
+    /** A choice of a few, in a dialog: the row shows the chosen one's name. */
+    private View choiceRow(String label, String[] names, int chosen, Ui.Pick pick) {
+        return valueRow(label, names[Math.max(0, Math.min(chosen, names.length - 1))], v ->
+                new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                        .setTitle(label)
+                        .setSingleChoiceItems(names, chosen, (d, which) -> {
+                            d.dismiss();
+                            pick.accept(which);
+                            render();
+                        })
+                        .show());
+    }
+
+    /** The lens a computer gets when it names none (and has used none yet): the phone's own pick, back or front. */
+    private View cameraFacingRow(CameraConsent cameras) {
+        List<String> codes = new ArrayList<>(), names = new ArrayList<>();
+        codes.add("");
+        names.add(getString(R.string.setting_camera_lens_auto));
+        if (CameraHost.hasFacing(this, "back")) {
+            codes.add("back");
+            names.add(getString(R.string.setting_camera_lens_back));
+        }
+        if (CameraHost.hasFacing(this, "front")) {
+            codes.add("front");
+            names.add(getString(R.string.setting_camera_lens_front));
+        }
+        int at = Math.max(0, codes.indexOf(cameras.facing()));
+        return choiceRow(getString(R.string.setting_camera_lens), names.toArray(new String[0]), at,
+                i -> cameras.setFacing(codes.get(i)));
+    }
+
+    private static final int[] CAMERA_HEIGHTS = {0, 1080, 720, 480};
+    private static final int[] CAMERA_RATES = {0, 30, 24, 15};
+
+    private View cameraSizeRow(CameraConsent cameras) {
+        String[] names = new String[CAMERA_HEIGHTS.length];
+        int at = 0;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = CAMERA_HEIGHTS[i] == 0 ? getString(R.string.setting_camera_as_asked) : CAMERA_HEIGHTS[i] + "p";
+            if (CAMERA_HEIGHTS[i] == cameras.maxHeight()) at = i;
+        }
+        return choiceRow(getString(R.string.setting_camera_size), names, at, i -> cameras.setMaxHeight(CAMERA_HEIGHTS[i]));
+    }
+
+    private View cameraRateRow(CameraConsent cameras) {
+        String[] names = new String[CAMERA_RATES.length];
+        int at = 0;
+        for (int i = 0; i < names.length; i++) {
+            names[i] = CAMERA_RATES[i] == 0 ? getString(R.string.setting_camera_as_asked)
+                    : getString(R.string.setting_camera_fps, CAMERA_RATES[i]);
+            if (CAMERA_RATES[i] == cameras.maxFps()) at = i;
+        }
+        return choiceRow(getString(R.string.setting_camera_rate), names, at, i -> cameras.setMaxFps(CAMERA_RATES[i]));
+    }
+
+    /**
+     * "Computers with a decision": each one that starts at once or is never given the camera, by name; one picked is
+     * asked about again from then on (its decision taken back), after a question.
+     */
+    private View cameraRulesRow(Gate gate, CameraConsent cameras) {
+        java.util.Map<String, CameraConsent.Rule> rules = cameras.rules();
+        return valueRow(getString(R.string.setting_camera_decided), String.valueOf(rules.size()), v -> {
+            List<String> fps = new ArrayList<>(rules.keySet());
+            String[] names = new String[fps.size()];
+            for (int i = 0; i < names.length; i++) {
+                String name = fps.get(i);
+                for (Gate.Sender c : gate.paired()) {
+                    if (c.fp.equals(fps.get(i))) name = c.name.isEmpty() ? c.id : c.name;
+                }
+                names[i] = getString(rules.get(fps.get(i)) == CameraConsent.Rule.START
+                        ? R.string.camera_decided_start : R.string.camera_decided_never, name);
+            }
+            new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                    .setTitle(R.string.camera_decided_title)
+                    .setItems(names, (d, which) -> new android.app.AlertDialog.Builder(this, Compat.alertTheme())
+                            .setMessage(getString(R.string.camera_decided_revoke, names[which]))
+                            .setPositiveButton(R.string.camera_decided_revoke_yes, (x, w) -> {
+                                cameras.setRule(fps.get(which), CameraConsent.Rule.ASK);
+                                render();
+                            })
+                            .setNegativeButton(R.string.rename_cancel, null)
+                            .show())
+                    .setPositiveButton(R.string.camera_at_once_done, null)
+                    .show();
+        });
     }
 
     /**

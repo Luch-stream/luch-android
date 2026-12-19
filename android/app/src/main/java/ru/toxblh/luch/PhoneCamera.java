@@ -4,6 +4,7 @@ package ru.toxblh.luch;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
+import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
 import android.hardware.camera2.CameraCharacteristics;
@@ -27,7 +28,9 @@ import android.view.OrientationEventListener;
 import android.view.Surface;
 
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 /**
  * The camera and the microphone of one camera_start (PROTOCOL.md 4q): a lens's frames go straight into a MediaCodec
@@ -52,6 +55,9 @@ final class PhoneCamera {
     private MediaCodec encoder;
     private String encoderName;
     private Surface surface;
+    /** The phone's own preview (CameraPreview): a second target of the same capture, while that screen is up. */
+    private SurfaceTexture previewTexture;
+    private Surface previewSurface;
     private Thread drain;
     /** Tells one opening of the camera from the next: what an older one's callbacks and drain thread find is not theirs. */
     private volatile int generation;
@@ -102,6 +108,15 @@ final class PhoneCamera {
                 }
                 tell();
             }
+        });
+    }
+
+    /** The preview's texture, or null when its screen goes: the capture is set up again with it or without it. */
+    void preview(SurfaceTexture texture) {
+        handler.post(() -> {
+            if (texture == previewTexture) return;
+            previewTexture = texture;
+            if (running && device != null && plan.lens != null) configure(generation);
         });
     }
 
@@ -214,7 +229,16 @@ final class PhoneCamera {
     @SuppressWarnings("deprecation")   // createCaptureSession(List, …): the one that works from Android 5
     private void configure(int gen) {
         try {
-            device.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
+            if (previewSurface != null) previewSurface.release();
+            previewSurface = null;
+            List<Surface> targets = new ArrayList<>(Collections.singletonList(surface));
+            if (previewTexture != null) {
+                previewTexture.setDefaultBufferSize(plan.width, plan.height);
+                previewSurface = new Surface(previewTexture);
+                targets.add(previewSurface);
+            }
+            final Surface shown = previewSurface;
+            device.createCaptureSession(targets, new CameraCaptureSession.StateCallback() {
                 @Override
                 public void onConfigured(CameraCaptureSession s) {
                     if (gen != generation || !running) return;
@@ -222,6 +246,7 @@ final class PhoneCamera {
                     try {
                         request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
                         request.addTarget(surface);
+                        if (shown != null) request.addTarget(shown);
                         apply(request);
                         s.setRepeatingRequest(request.build(), null, handler);
                     } catch (CameraAccessException | RuntimeException e) {
@@ -237,6 +262,13 @@ final class PhoneCamera {
                 @Override
                 public void onConfigureFailed(CameraCaptureSession s) {
                     if (gen != generation) return;
+                    if (shown != null) {
+                        // a camera that cannot feed a second target: the computer's picture first, no preview
+                        Log.w(TAG, "camera: no preview beside the stream at " + plan.width + "x" + plan.height);
+                        previewTexture = null;
+                        configure(gen);
+                        return;
+                    }
                     closeVideo();
                     fail("failed", "the camera does not make " + plan.width + "x" + plan.height);
                 }
@@ -378,6 +410,8 @@ final class PhoneCamera {
         encoder = null;
         if (surface != null) surface.release();
         surface = null;
+        if (previewSurface != null) previewSurface.release();
+        previewSurface = null;
     }
 
     private boolean startMic() {

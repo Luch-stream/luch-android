@@ -25,8 +25,20 @@ A phone or tablet with Luch offers its camera and microphone to a computer it is
 and a microphone that every program lists; the phone is asked only when a program opens one.
 
 The first time, the phone shows a notification: **Allow**, **Always allow** for this computer, or **Deny**. While the
-camera or the microphone is used, a notification says so and has **Stop**. In Luch's settings, *Camera for computers*
-switches the offer off and lists the computers that start without asking.
+camera or the microphone is used, a notification says so and has **Stop**; tapping it opens the picture as the
+computer gets it, with **Switch camera**, **Torch**, **Zoom** and **Stop** (a change made there is told to the
+computer as its own would be).
+
+In Luch's settings, *Camera for computers*:
+
+- switches the offer off;
+- *The microphone only, no camera*: computers get the microphone and never the picture;
+- *Camera*: the lens for a computer that names none (the phone's choice, back or front); a computer that used one
+  gets it again;
+- *Largest picture* (1080p, 720p, 480p) and *Highest frame rate* (30, 24, 15): caps over what a computer asks;
+- *Start without asking*: the paired computers that get the camera at once;
+- *Computers with a decision*: those that start without asking or are never given it; one picked is asked about
+  again from then on.
 
 Android lets an app open the camera only while it is on the screen or from a tap, so "without asking" needs one of:
 Luch open on the phone, or *Display over other apps* granted to Luch (then it starts from the background; Luch shows

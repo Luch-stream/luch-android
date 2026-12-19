@@ -498,7 +498,6 @@
     <string name="camera_using_both">%s is using this phone\'s camera and microphone</string>
     <string name="camera_using_camera">%s is using this phone\'s camera</string>
     <string name="camera_using_mic">%s is using this phone\'s microphone</string>
-    <string name="camera_stop">Tap to stop</string>
     <string name="camera_mark">Luch: camera</string>
     <string name="camera_ask_channel">A computer asks for the camera</string>
     <string name="camera_ask_both">May %s use this phone\'s camera and microphone?</string>
@@ -516,4 +515,28 @@
     <string name="setting_camera_at_once_none">nobody</string>
     <string name="camera_at_once_title">These computers start the camera without asking</string>
     <string name="camera_at_once_done">Done</string>
+    <string name="camera_open_preview">Tap to see the picture</string>
+    <string name="camera_stop_button">Stop</string>
+    <string name="camera_preview_title">Camera for a computer</string>
+    <string name="camera_preview_waiting">The camera is starting…</string>
+    <string name="camera_preview_mic_only">The microphone alone: no picture is sent.</string>
+    <string name="camera_preview_zoom">Zoom</string>
+    <string name="camera_preview_lens">Switch camera</string>
+    <string name="camera_preview_torch">Torch</string>
+    <string name="camera_preview_torch_off">Torch off</string>
+    <string name="setting_camera_mic_only">The microphone only, no camera</string>
+    <string name="setting_camera_lens">Camera</string>
+    <string name="setting_camera_lens_auto">The phone\'s choice</string>
+    <string name="setting_camera_lens_back">Back</string>
+    <string name="setting_camera_lens_front">Front</string>
+    <string name="setting_camera_size">Largest picture</string>
+    <string name="setting_camera_rate">Highest frame rate</string>
+    <string name="setting_camera_as_asked">As the computer asks</string>
+    <string name="setting_camera_fps">%d fps</string>
+    <string name="setting_camera_decided">Computers with a decision</string>
+    <string name="camera_decided_title">Tap a computer to take its decision back</string>
+    <string name="camera_decided_start">%s: starts without asking</string>
+    <string name="camera_decided_never">%s: never</string>
+    <string name="camera_decided_revoke">Take back the decision for %s? It will be asked about again.</string>
+    <string name="camera_decided_revoke_yes">Take back</string>
 </resources>

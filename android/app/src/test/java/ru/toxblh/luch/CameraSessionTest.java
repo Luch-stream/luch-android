@@ -586,4 +586,104 @@ public class CameraSessionTest {
     private static String text(File f) throws Exception {
         return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
     }
+
+    @Test
+    public void startWithoutAskingFromAnAllowedComputerOnlyAndTakenBack() throws Exception {
+        consent.setRule(FP, CameraConsent.Rule.START);
+        start(laptop, FP, "camera-and-microphone");
+        assertNull("not asked", phone.asked);
+        assertEquals("on", laptop.last().getString("state"));
+        assertTrue(laptop.last().optBoolean("remembered"));
+        session.stop(laptop);
+        // another computer is asked about
+        Computer other = new Computer();
+        try {
+            start(other, "bb22", "camera-and-microphone");
+            assertEquals("asking", other.last().getString("state"));
+            phone.asked.deny();
+            assertEquals("denied", other.last().getString("reason"));
+        } finally {
+            other.close();
+        }
+        // the decision taken back on the phone: asked about again
+        consent.setRule(FP, CameraConsent.Rule.ASK);
+        Computer again = new Computer();
+        try {
+            start(again, FP, "camera-and-microphone");
+            assertEquals("asking", again.last().getString("state"));
+        } finally {
+            again.close();
+        }
+    }
+
+    @Test
+    public void theMicrophoneAloneWhenThePersonSaidSo() throws Exception {
+        consent.setRule(FP, CameraConsent.Rule.START);
+        consent.setMicOnly(true);
+        start(laptop, FP, "camera-and-microphone");
+        JSONObject on = laptop.last();
+        assertEquals("on", on.getString("state"));
+        assertFalse("no picture", on.has("video"));
+        assertTrue(on.has("audio"));
+        assertNull(phone.plan.lens);
+        session.stop(laptop);
+        // the picture alone asked for: refused, said why
+        Computer cam = new Computer();
+        try {
+            JSONObject m = cam.start("camera-and-microphone");
+            m.remove("audio");
+            m.remove("audio_port");
+            session.start(cam, FP, "Linux Laptop", m, LOOPBACK, LOOPBACK);
+            assertEquals("off", cam.last().getString("state"));
+            assertEquals("no_camera", cam.last().getString("reason"));
+        } finally {
+            cam.close();
+        }
+    }
+
+    @Test
+    public void theCapsAndTheFacingThePersonChoseHold() throws Exception {
+        consent.setRule(FP, CameraConsent.Rule.START);
+        consent.setMaxHeight(480);
+        consent.setMaxFps(15);
+        consent.setFacing("front");
+        // a computer that names no lens: the person's facing
+        JSONObject m = laptop.start("camera-and-microphone");
+        m.getJSONObject("video").remove("lens");
+        session.start(laptop, FP, "Linux Laptop", m, LOOPBACK, LOOPBACK);
+        JSONObject v = laptop.last().getJSONObject("video");
+        assertEquals("1", v.getString("lens"));
+        assertEquals("front", v.getString("facing"));
+        assertEquals(480, v.getInt("height"));
+        // the lens has 30 only: its lowest when every rate is over the cap
+        assertEquals(30, v.getInt("fps"));
+        // a bigger size asked later is held too
+        session.set(laptop, new JSONObject().put("lens", "0").put("width", 1920).put("height", 1080).put("fps", 60));
+        v = laptop.last().getJSONObject("video");
+        assertEquals("0", v.getString("lens"));
+        assertEquals(480, v.getInt("height"));
+        assertEquals(30, v.getInt("fps"));
+    }
+
+    @Test
+    public void aChangeOnThePhoneIsToldToTheComputer() throws Exception {
+        consent.setRule(FP, CameraConsent.Rule.START);
+        assertNull(session.current());
+        start(laptop, FP, "camera-and-microphone");
+        CameraSession.Plan p = session.current();
+        assertNotNull(p);
+        assertEquals("0", p.lens.id);
+        session.setHere(new JSONObject().put("torch", true).put("zoom", 2.5));
+        JSONObject v = laptop.last().getJSONObject("video");
+        assertTrue(v.getBoolean("torch"));
+        assertEquals(2.5, v.getDouble("zoom"), 0.001);
+        session.setHere(new JSONObject().put("lens", "next"));
+        assertEquals("front", laptop.last().getJSONObject("video").getString("facing"));
+        // the copy given out is not the session's own
+        p.zoom = 7f;
+        assertEquals(1f, session.current().zoom, 0.001);
+        session.stopHere();
+        assertEquals("stopped_here", laptop.last().getString("reason"));
+        assertNull(session.current());
+    }
 }

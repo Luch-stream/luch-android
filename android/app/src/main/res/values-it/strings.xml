@@ -497,7 +497,6 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="camera_using_both">%s sta usando la fotocamera e il microfono di questo telefono</string>
     <string name="camera_using_camera">%s sta usando la fotocamera di questo telefono</string>
     <string name="camera_using_mic">%s sta usando il microfono di questo telefono</string>
-    <string name="camera_stop">Tocca per interrompere</string>
     <string name="camera_mark">Luch: fotocamera</string>
     <string name="camera_ask_channel">Un computer chiede la fotocamera</string>
     <string name="camera_ask_both">Consentire a %s di usare la fotocamera e il microfono di questo telefono?</string>
@@ -515,4 +514,28 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="setting_camera_at_once_none">nessuno</string>
     <string name="camera_at_once_title">Questi computer avviano la fotocamera senza chiedere</string>
     <string name="camera_at_once_done">Fatto</string>
+    <string name="camera_open_preview">Tocca per vedere l\'immagine</string>
+    <string name="camera_stop_button">Ferma</string>
+    <string name="camera_preview_title">Fotocamera per un computer</string>
+    <string name="camera_preview_waiting">La fotocamera si sta avviando…</string>
+    <string name="camera_preview_mic_only">Solo il microfono: nessuna immagine viene inviata.</string>
+    <string name="camera_preview_zoom">Zoom</string>
+    <string name="camera_preview_lens">Cambia fotocamera</string>
+    <string name="camera_preview_torch">Torcia</string>
+    <string name="camera_preview_torch_off">Spegni la torcia</string>
+    <string name="setting_camera_mic_only">Solo il microfono, senza fotocamera</string>
+    <string name="setting_camera_lens">Fotocamera</string>
+    <string name="setting_camera_lens_auto">Scelta del telefono</string>
+    <string name="setting_camera_lens_back">Posteriore</string>
+    <string name="setting_camera_lens_front">Anteriore</string>
+    <string name="setting_camera_size">Immagine più grande</string>
+    <string name="setting_camera_rate">Frequenza massima</string>
+    <string name="setting_camera_as_asked">Come chiede il computer</string>
+    <string name="setting_camera_fps">%d fps</string>
+    <string name="setting_camera_decided">Computer con una decisione</string>
+    <string name="camera_decided_title">Tocca un computer per revocare la decisione</string>
+    <string name="camera_decided_start">%s: parte senza chiedere</string>
+    <string name="camera_decided_never">%s: mai</string>
+    <string name="camera_decided_revoke">Revocare la decisione per %s? Verrà chiesto di nuovo.</string>
+    <string name="camera_decided_revoke_yes">Revoca</string>
 </resources>

@@ -497,7 +497,6 @@
     <string name="camera_using_both">%s использует камеру и микрофон этого телефона</string>
     <string name="camera_using_camera">%s использует камеру этого телефона</string>
     <string name="camera_using_mic">%s использует микрофон этого телефона</string>
-    <string name="camera_stop">Нажмите, чтобы остановить</string>
     <string name="camera_mark">Луч: камера</string>
     <string name="camera_ask_channel">Компьютер просит камеру</string>
     <string name="camera_ask_both">Разрешить %s использовать камеру и микрофон этого телефона?</string>
@@ -515,4 +514,28 @@
     <string name="setting_camera_at_once_none">никому</string>
     <string name="camera_at_once_title">Эти компьютеры запускают камеру без вопроса</string>
     <string name="camera_at_once_done">Готово</string>
+    <string name="camera_open_preview">Нажмите, чтобы увидеть картинку</string>
+    <string name="camera_stop_button">Остановить</string>
+    <string name="camera_preview_title">Камера для компьютера</string>
+    <string name="camera_preview_waiting">Камера включается…</string>
+    <string name="camera_preview_mic_only">Только микрофон: картинка не передаётся.</string>
+    <string name="camera_preview_zoom">Зум</string>
+    <string name="camera_preview_lens">Сменить камеру</string>
+    <string name="camera_preview_torch">Фонарик</string>
+    <string name="camera_preview_torch_off">Выключить фонарик</string>
+    <string name="setting_camera_mic_only">Только микрофон, без камеры</string>
+    <string name="setting_camera_lens">Камера</string>
+    <string name="setting_camera_lens_auto">На выбор телефона</string>
+    <string name="setting_camera_lens_back">Задняя</string>
+    <string name="setting_camera_lens_front">Передняя</string>
+    <string name="setting_camera_size">Наибольший размер</string>
+    <string name="setting_camera_rate">Наибольшая частота кадров</string>
+    <string name="setting_camera_as_asked">Как просит компьютер</string>
+    <string name="setting_camera_fps">%d кадр/с</string>
+    <string name="setting_camera_decided">Компьютеры с решением</string>
+    <string name="camera_decided_title">Нажмите на компьютер, чтобы отменить решение</string>
+    <string name="camera_decided_start">%s: без вопроса</string>
+    <string name="camera_decided_never">%s: никогда</string>
+    <string name="camera_decided_revoke">Отменить решение для %s? В следующий раз телефон спросит снова.</string>
+    <string name="camera_decided_revoke_yes">Отменить</string>
 </resources>

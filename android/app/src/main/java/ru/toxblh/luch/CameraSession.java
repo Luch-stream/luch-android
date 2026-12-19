@@ -122,6 +122,19 @@ final class CameraSession {
         return active != null && active.step == Step.ON ? active.name : null;
     }
 
+    /** What runs now for the phone's own screen: the plan as sent (a copy), or null when nothing is on. */
+    synchronized Plan current() {
+        return active != null && active.step == Step.ON ? active.plan.copy() : null;
+    }
+
+    /**
+     * A change made on the phone (its preview's buttons): as a camera_set from the computer, which hears the
+     * camera_state that follows.
+     */
+    synchronized void setHere(JSONObject change) {
+        if (active != null && active.step == Step.ON) set(active.control, change);
+    }
+
     /** camera_start from the computer on {@code control}, paired under {@code fp}, between these two addresses. */
     synchronized void start(MirrorSession.Control control, String fp, String name, JSONObject msg, InetAddress local,
             InetAddress peer) {
@@ -154,6 +167,7 @@ final class CameraSession {
         run.audio = ask.audio;
         try {
             run.plan = plan(ask, fp, name, local, peer);
+            run.video = ask.video;
         } catch (CameraWire.Refused r) {
             // what runs for this computer goes on: a start that cannot be taken changes nothing
             control.send(CameraWire.off(r.reason, r.getMessage()));
@@ -184,8 +198,13 @@ final class CameraSession {
         p.local = local;
         p.peer = peer;
         p.key = ask.key;
+        if (ask.video && consent.micOnly()) {
+            // the phone's person gives the microphone alone: a computer that wants it too gets it, the picture none
+            if (!ask.audio) throw new CameraWire.Refused("no_camera", "the phone gives only its microphone");
+            ask.video = false;
+        }
         if (ask.video) {
-            p.lens = CameraWire.pickLens(ask.lens, host.lenses(), consent.lens(fp));
+            p.lens = CameraWire.pickLens(ask.lens, host.lenses(), lastLens(fp));
             if (p.lens == null || p.lens.sizes.isEmpty()) {
                 throw new CameraWire.Refused("no_camera", ask.lens == null ? null : "no camera \"" + ask.lens + "\"");
             }
@@ -205,7 +224,22 @@ final class CameraSession {
         return p;
     }
 
-    private static void size(Plan p, int w, int h, int fps) {
+    /** The lens this computer used last; else the first one facing as the person chose; else the phone's own pick. */
+    private String lastLens(String fp) {
+        String last = consent.lens(fp);
+        if (last != null) return last;
+        String facing = consent.facing();
+        if (facing.isEmpty()) return null;
+        for (CameraWire.Lens l : host.lenses()) if (facing.equals(l.facing)) return l.id;
+        return null;
+    }
+
+    /** The size and rate asked for, held to the person's caps, of what the lens makes. */
+    private void size(Plan p, int w, int h, int fps) {
+        int[] c = consent.cap(w, h, fps);
+        w = c[0];
+        h = c[1];
+        fps = c[2];
         int[] s = CameraWire.fitSize(w, h, p.lens.sizes);
         p.width = s[0];
         p.height = s[1];
@@ -314,7 +348,7 @@ final class CameraSession {
         }
         int w = msg.optInt("width"), h = msg.optInt("height"), fps = msg.optInt("fps");
         if (w >= 16 && h >= 16) size(p, Math.max(w, h), Math.min(w, h), fps >= 1 ? fps : p.fps);
-        else if (fps >= 1) p.fps = CameraWire.fitFps(fps, p.lens.fps);
+        else if (fps >= 1) size(p, p.width, p.height, fps);
         if (msg.has("torch")) p.torch = msg.optBoolean("torch") && p.lens.torch;
         double zoom = msg.optDouble("zoom", Double.NaN);
         if (!Double.isNaN(zoom)) p.zoom = (float) Math.max(1.0, Math.min(p.lens.zoom, zoom));

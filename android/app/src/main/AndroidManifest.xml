@@ -347,6 +347,16 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- What the phone sends a computer as its webcam, on its own screen, from the camera's notification
+             (CameraPreview): upright, as the texture's frames are turned for. -->
+        <activity
+            android:name=".CameraPreview"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:screenOrientation="portrait"
+            android:configChanges="screenSize|screenLayout|keyboard|keyboardHidden|navigation" />
+
         <!-- A tile in the quick settings shade (Android 7+): the receiver on and off, and whether a picture is coming. -->
         <service
             android:name=".QuickTile"

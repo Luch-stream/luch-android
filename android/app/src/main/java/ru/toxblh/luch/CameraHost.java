@@ -82,7 +82,10 @@ final class CameraHost implements CameraSession.Host {
         CameraHost h = new CameraHost(context.getApplicationContext());
         List<String> video = new ArrayList<>();
         Set<String> can = h.encodable();
-        for (String m : new String[] {"video/hevc", "video/avc"}) if (can.contains(m)) video.add(m);
+        // the microphone alone, as the person set it: no lenses offered
+        if (!consent(context).micOnly()) {
+            for (String m : new String[] {"video/hevc", "video/avc"}) if (can.contains(m)) video.add(m);
+        }
         List<String> audio = new ArrayList<>();
         if (h.microphone()) {
             audio.add(CameraWire.PCM);
@@ -93,6 +96,19 @@ final class CameraHost implements CameraSession.Host {
         } catch (JSONException e) {
             return null;
         }
+    }
+
+    /** How many lenses there are to switch between. */
+    static int lensCount(Context context) {
+        return new CameraHost(context.getApplicationContext()).lenses().size();
+    }
+
+    /** Whether any lens faces {@code facing}: the settings offer only the ways the phone has. */
+    static boolean hasFacing(Context context, String facing) {
+        for (CameraWire.Lens l : new CameraHost(context.getApplicationContext()).lenses()) {
+            if (facing.equals(l.facing)) return true;
+        }
+        return false;
     }
 
     @Override

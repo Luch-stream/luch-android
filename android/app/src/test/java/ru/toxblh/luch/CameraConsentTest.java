@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package ru.toxblh.luch;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -73,5 +74,42 @@ public class CameraConsentTest {
         CameraConsent c = new CameraConsent(kept);
         assertTrue(c.offered());
         assertEquals(CameraConsent.Rule.ASK, c.rule("aa11"));
+    }
+
+    @Test
+    public void thePersonsCapsAndChoicesAreKept() {
+        Kept kept = new Kept();
+        CameraConsent c = new CameraConsent(kept);
+        assertFalse(c.micOnly());
+        assertEquals(0, c.maxHeight());
+        assertEquals("", c.facing());
+        // no caps: what is asked
+        assertArrayEquals(new int[] {1920, 1080, 60}, c.cap(1920, 1080, 60));
+        c.setMicOnly(true);
+        c.setMaxHeight(720);
+        c.setMaxFps(24);
+        c.setFacing("front");
+        c.setRule("aa11", CameraConsent.Rule.START);
+        c.setRule("bb22", CameraConsent.Rule.NEVER);
+        c.setRule("cc33", CameraConsent.Rule.ASK);
+
+        CameraConsent again = new CameraConsent(kept);
+        assertTrue(again.micOnly());
+        assertEquals(720, again.maxHeight());
+        assertEquals(24, again.maxFps());
+        assertEquals("front", again.facing());
+        // the shape kept, the shorter side held to 720
+        assertArrayEquals(new int[] {1280, 720, 24}, again.cap(1920, 1080, 30));
+        assertArrayEquals(new int[] {640, 480, 15}, again.cap(640, 480, 15));
+        // only the computers with a decision, and what it is
+        assertEquals(2, again.rules().size());
+        assertEquals(CameraConsent.Rule.START, again.rules().get("aa11"));
+        assertEquals(CameraConsent.Rule.NEVER, again.rules().get("bb22"));
+        // taken back: asked about again
+        again.setRule("aa11", CameraConsent.Rule.ASK);
+        assertEquals(CameraConsent.Rule.ASK, new CameraConsent(kept).rule("aa11"));
+        assertEquals(1, new CameraConsent(kept).rules().size());
+        again.setFacing("sideways");
+        assertEquals("", new CameraConsent(kept).facing());
     }
 }
