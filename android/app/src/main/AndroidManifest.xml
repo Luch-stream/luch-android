@@ -43,6 +43,11 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation"
         tools:targetApi="tiramisu" />
+    <!-- Miracast over Wi-Fi Direct (MiracastDirect) asks to put a WFD IE in the phone's Wi-Fi Direct frames
+         (setVendorElements). The system gives this one only to privileged apps; it is declared so a ROM that grants
+         it lets the strict TVs see the phone as a Miracast source. Without it the plain group is tried. -->
+    <uses-permission android:name="android.permission.OVERRIDE_WIFI_CONFIG"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
     <!-- The gallery (GalleryActivity) lists this phone's photos and videos to show them on a TV: Android 13+ asks for

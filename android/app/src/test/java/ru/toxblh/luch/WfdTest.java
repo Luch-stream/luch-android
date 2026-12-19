@@ -65,4 +65,13 @@ public class WfdTest {
         assertEquals(Arrays.asList("[TV] Samsung 7 Series (55)", "LG webOS TV"),
                 Wfd.unlisted(Arrays.asList(samsung, lg, samsung), Collections.emptyList()));
     }
+
+    /** "Open Cast" only where the system has Wi-Fi Display: not on a Pixel (off in its config), not without the flag. */
+    @Test
+    public void castSettingsOnlyWithWifiDisplay() {
+        org.junit.Assert.assertTrue(Wfd.castSettingsUseful(true, true));
+        org.junit.Assert.assertFalse(Wfd.castSettingsUseful(false, true));   // a Pixel
+        org.junit.Assert.assertFalse(Wfd.castSettingsUseful(null, true));    // no such resource: off
+        org.junit.Assert.assertFalse(Wfd.castSettingsUseful(true, false));   // no Cast settings at all
+    }
 }

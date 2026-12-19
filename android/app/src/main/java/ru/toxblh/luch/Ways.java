@@ -59,6 +59,12 @@ final class Ways {
         return ALL.contains(kind) ? kind : null;
     }
 
+    /**
+     * Whether the phone shows its screen on the other TVs' ways (Miracast on the network and over Wi-Fi Direct, DLNA
+     * as a live stream: MiracastMice, MiracastDirect, DlnaScreen). ScreenCapture drives them; the DLNA row and the Miracast note say "screen".
+     */
+    static final boolean OTHER_SCREEN = true;
+
     /** What a way can do when the list does not say (as luchd's {@code Kind::can}). */
     static List<String> can(String way) {
         switch (way) {
@@ -226,7 +232,7 @@ final class Ways {
      * videos and photos (the phone sends no screen to it).
      */
     static int line(Way w) {
-        if ("dlna".equals(w.key)) return R.string.way_dlna_line_no_mirror;
+        if ("dlna".equals(w.key)) return w.can.contains("mirror") ? R.string.way_dlna_line : R.string.way_dlna_line_no_mirror;
         if (saysNoMirror(w)) {
             if ("cast".equals(w.key)) return R.string.way_cast_line_no_mirror;
             if (w.can.contains("photo")) return R.string.way_airplay_line_no_mirror_photo;

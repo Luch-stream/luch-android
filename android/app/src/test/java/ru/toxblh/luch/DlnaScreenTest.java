@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package ru.toxblh.luch;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import org.junit.Test;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/** The DLNA live screen: luchd's live_ts.rs tests, then a whole show against a fake renderer fetching the link. */
+public class DlnaScreenTest {
+    private static final byte[] ADTS = {(byte) 0xff, (byte) 0xf1, 0x4c, (byte) 0x80, 0x00, (byte) 0xff, (byte) 0xfc};
+    private final int[] asked = {0};
+
+    private DlnaLive live(boolean aac) {
+        return new DlnaLive(aac, () -> asked[0]++);
+    }
+
+    private static void pic(DlnaLive l, boolean key, long us) {
+        byte[] au = MpegTsTest.au(key, 400);
+        l.picture(au, 0, au.length, key, us);
+    }
+
+    private static byte[] drain(DlnaLive.Client c) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        byte[] b;
+        while ((b = c.queue.poll()) != null) o.write(b, 0, b.length);
+        return o.toByteArray();
+    }
+
+    private static int pid(byte[] b, int packet) {
+        return ((b[packet * 188 + 1] & 0x1f) << 8) | (b[packet * 188 + 2] & 0xff);
+    }
+
+    private static TsCheck check(byte[] b) {
+        TsCheck t = new TsCheck();
+        t.ts(b, 0, b.length);
+        t.finish();
+        return t;
+    }
+
+    @Test
+    public void anAdtsHeaderIsLuchdsForAnEmptyFrame() {
+        assertArrayEquals(ADTS, DlnaLive.adtsHeader(0));
+        byte[] h = DlnaLive.adtsHeader(371);
+        assertEquals(378, ((h[3] & 3) << 11) | ((h[4] & 0xff) << 3) | ((h[5] & 0xff) >> 5));
+    }
+
+    @Test
+    public void aConnectionStartsAtTablesAndAKeyFrame() {
+        DlnaLive l = live(true);
+        pic(l, true, 5_000_000);
+        pic(l, false, 5_033_333);
+        DlnaLive.Client c = l.join();
+        assertEquals("a key frame is asked for", 1, asked[0]);
+        pic(l, false, 5_066_666);
+        l.adts(ADTS, 0, 7, 5_050_000);
+        assertEquals("nothing before the key frame", 0, drain(c).length);
+        pic(l, true, 5_100_000);
+        l.adts(ADTS, 0, 7, 5_090_000);
+        pic(l, false, 5_133_333);
+        byte[] got = drain(c);
+        assertEquals(MpegTs.PAT_PID, pid(got, 0));
+        assertEquals(MpegTs.PMT_PID, pid(got, 1));
+        assertEquals(MpegTs.PCR_PID, pid(got, 2));
+        assertArrayEquals(new byte[] {0x47, 0x40, 0x00}, new byte[] {got[0], got[1], got[2]});
+        TsCheck t = check(got);
+        assertTrue(t.video.size() >= 1);
+        List<Integer> first = t.video.get(0).nals();
+        assertTrue(first.toString(), first.contains(7) && first.contains(8) && first.contains(5));
+        assertEquals(1, t.audio.size());
+        StringBuilder pmtHex = new StringBuilder();
+        for (int i = 188; i < 376; i++) pmtHex.append(String.format("%02x", got[i]));
+        String pmt = pmtHex.toString();
+        assertTrue(pmt, pmt.contains("1bf011") && pmt.contains("0ff100"));
+    }
+
+    @Test
+    public void ptsFollowTheCaptureAndThePcrNeverGoesBack() {
+        DlnaLive l = live(true);
+        DlnaLive.Client c = l.join();
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        for (int n = 0; n < 30; n++) {
+            long at = 7_000_000 + n * 33_333L;
+            pic(l, n == 0, at);
+            if (n >= 2) l.adts(ADTS, 0, 7, at - 45_000);
+            byte[] b = drain(c);
+            all.write(b, 0, b.length);
+        }
+        TsCheck t = check(all.toByteArray());
+        for (int i = 1; i < t.pcrs.size(); i++) assertTrue(t.pcrs.get(i) >= t.pcrs.get(i - 1));
+        assertTrue(t.video.size() >= 29);
+        long first = t.video.get(0).pts;
+        assertEquals((DlnaLive.START_US + DlnaLive.LEAD_US) * 9 / 100, first);
+        long d = t.video.get(3).pts - first;
+        assertTrue("100 ms later: " + d, d >= 8_999 && d <= 9_000);
+        for (TsCheck.Pes p : t.video) assertTrue(p.pts * 300 > p.pcr);
+        assertTrue(t.audio.size() >= 27);
+    }
+
+    @Test
+    public void aConnectionThatFallsBehindStartsAgainAtAKeyFrame() {
+        DlnaLive l = live(false);
+        DlnaLive.Client c = l.join();
+        for (int n = 0; n < DlnaLive.QUEUE + 10; n++) pic(l, n == 0, n * 33_333L);
+        assertTrue(asked[0] >= 2);
+        assertTrue(l.behind.get() >= 1);
+        drain(c);
+        pic(l, false, 20_000_000);
+        assertEquals("nothing until the key frame", 0, drain(c).length);
+        pic(l, true, 20_033_333);
+        byte[] got = drain(c);
+        assertEquals(MpegTs.PAT_PID, pid(got, 0));
+        c.gone = true;
+        pic(l, false, 20_066_666);
+        assertEquals(0, l.clients());
+        DlnaLive.Client again = l.join();
+        l.end();
+        assertNull(again.queue.poll());
+        assertNull(l.join());
+        assertTrue(l.fetched());
+    }
+
+    @Test
+    public void theHeadSaysALiveStreamAndTheFailuresSayWhatTheTvDid() {
+        String h = DlnaLive.head(true);
+        assertTrue(h.startsWith("HTTP/1.1 200 OK\r\n"));
+        assertTrue(h.contains("Content-Type: video/mp2t\r\n"));
+        assertFalse(h.toLowerCase(java.util.Locale.ROOT).contains("content-length"));
+        assertTrue(h.contains("Accept-Ranges: none\r\n"));
+        assertTrue(h.contains("contentFeatures.dlna.org: " + DlnaLive.DLNA_LIVE + "\r\n"));
+        assertTrue(h.contains("transferMode.dlna.org: Streaming\r\n"));
+        assertFalse(DlnaLive.head(false).contains("contentFeatures"));
+        assertEquals(DlnaLive.LIVE_UNFETCHED, DlnaLive.failure(false));
+        assertEquals(DlnaLive.LIVE_FAILED, DlnaLive.failure(true));
+        String didl = DlnaLive.didl("http://192.168.1.10:8080/a&b/screen.ts", "");
+        assertTrue(didl.contains("<item id=\"luch-screen\""));
+        assertTrue(didl.contains("<upnp:class>object.item.videoItem</upnp:class>"));
+        assertTrue(didl.contains("protocolInfo=\"http-get:*:video/mp2t:" + DlnaLive.DLNA_LIVE + "\""));
+        assertTrue(didl.contains("a&amp;b") && didl.contains("<dc:title>Luch</dc:title>"));
+    }
+
+    @Test
+    public void sizeKeepsTheScreensShape() {
+        assertArrayEquals(new int[] {1920, 1080}, DlnaScreen.size(2560, 1440));
+        assertArrayEquals(new int[] {486, 1080}, DlnaScreen.size(1080, 2400));
+        assertArrayEquals(new int[] {1280, 720}, DlnaScreen.size(1280, 720));
+    }
+
+    /** A renderer: takes the link, fetches it, reads the stream; then stops by itself when told. */
+    static final class FakeRenderer implements DlnaScreen.Control {
+        volatile String url, didl, state = "STOPPED";
+        final ByteArrayOutputStream got = new ByteArrayOutputStream();
+        volatile String head;
+        volatile boolean stopped;
+
+        @Override
+        public void show(String url, String didl) {
+            this.url = url;
+            this.didl = didl;
+            state = "TRANSITIONING";
+            Thread t = new Thread(() -> {
+                try {
+                    URL u = new URL(url);
+                    try (Socket s = new Socket(u.getHost(), u.getPort())) {
+                        OutputStream o = s.getOutputStream();
+                        o.write(("GET " + u.getPath() + " HTTP/1.1\r\nHost: x\r\ngetcontentFeatures.dlna.org: 1\r\n\r\n")
+                                .getBytes(StandardCharsets.US_ASCII));
+                        InputStream in = s.getInputStream();
+                        byte[] b = new byte[8192];
+                        int n;
+                        state = "PLAYING";
+                        while ((n = in.read(b)) > 0) {
+                            synchronized (got) {
+                                got.write(b, 0, n);
+                            }
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // ended
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+        }
+
+        @Override
+        public String state() {
+            return state;
+        }
+
+        @Override
+        public void stop() {
+            stopped = true;
+        }
+
+        byte[] bytes() {
+            synchronized (got) {
+                return got.toByteArray();
+            }
+        }
+    }
+
+    @Test
+    public void aWholeShowOnAFakeRenderer() throws Exception {
+        FakeRenderer tv = new FakeRenderer();
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), tv, "Pixel 9", null);
+        s.pollMs = 100;
+        FakeCapture cap = new FakeCapture(s);
+        ScreenSink.Format f = cap.open(true);
+        assertEquals(30, f.fps);
+        assertEquals(1080, f.height);
+        assertEquals(486, f.width);
+        assertEquals("no AAC encoder given: no sound", 0, f.sampleRate);
+        assertEquals("high", s.avcProfile());
+        assertTrue(tv.url, tv.url.endsWith("/screen.ts") && tv.url.startsWith("http://127.0.0.1:"));
+        assertTrue(tv.didl.contains("Pixel 9"));
+        cap.play(40, 30);
+        byte[] head = tv.bytes();
+        String text = new String(head, 0, Math.min(400, head.length), StandardCharsets.ISO_8859_1);
+        assertTrue(text, text.startsWith("HTTP/1.1 200 OK") && text.contains("contentFeatures.dlna.org"));
+        int body = text.indexOf("\r\n\r\n") + 4;
+        byte[] ts = java.util.Arrays.copyOfRange(head, body, head.length);
+        TsCheck t = check(ts);
+        assertTrue(t.errors.toString(), t.errors.isEmpty());
+        assertTrue(t.video.size() > 20);
+        assertEquals(java.util.Arrays.asList(9, 7, 8, 5), t.video.get(0).nals());
+        assertTrue("asked for a key frame on join and every second", cap.keyAsks >= 2);
+        // a wrong path is refused
+        URL u = new URL(tv.url);
+        try (Socket x = new Socket(u.getHost(), u.getPort())) {
+            x.getOutputStream().write("GET /screen.ts HTTP/1.1\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            byte[] b = new byte[64];
+            int n = x.getInputStream().read(b);
+            assertTrue(new String(b, 0, n, StandardCharsets.US_ASCII).startsWith("HTTP/1.1 404"));
+        }
+        // the TV stops: the show ends
+        tv.state = "STOPPED";
+        long until = System.currentTimeMillis() + 5000;
+        while (cap.ended == null && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertEquals(DlnaScreen.TV_STOPPED, cap.ended);
+        s.close();
+        assertFalse("ended by the TV: not stopped again", tv.stopped);
+    }
+
+    @Test
+    public void aTvThatRefusesTheLinkSaysSo() throws Exception {
+        DlnaScreen.Control no = new DlnaScreen.Control() {
+            @Override
+            public void show(String url, String didl) throws IOException {
+                throw new IOException("SetAVTransportURI: UPnP error 714");
+            }
+
+            @Override
+            public String state() {
+                return "STOPPED";
+            }
+
+            @Override
+            public void stop() {
+            }
+        };
+        try {
+            new FakeCapture(new DlnaScreen(InetAddress.getLoopbackAddress(), no, "", null)).open(false);
+            fail("a refused link opened");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(DlnaLive.LIVE_REFUSED) && e.getMessage().contains("714"));
+        }
+    }
+
+    @Test
+    public void aLinkNeverFetchedEndsTheShow() throws Exception {
+        List<String> shown = new ArrayList<>();
+        DlnaScreen.Control lazy = new DlnaScreen.Control() {
+            @Override
+            public void show(String url, String didl) {
+                shown.add(url);
+            }
+
+            @Override
+            public String state() {
+                return "TRANSITIONING";
+            }
+
+            @Override
+            public void stop() {
+            }
+        };
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), lazy, "", null);
+        s.fetchWithinMs = 500;
+        FakeCapture cap = new FakeCapture(s);
+        cap.open(false);
+        long until = System.currentTimeMillis() + 5000;
+        while (cap.ended == null && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertEquals(DlnaLive.LIVE_UNFETCHED, cap.ended);
+        assertEquals(1, shown.size());
+    }
+}

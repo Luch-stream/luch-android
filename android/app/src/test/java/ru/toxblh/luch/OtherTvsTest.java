@@ -250,6 +250,7 @@ public class OtherTvsTest {
         // the phone's AirPlay (only /play) comes after DLNA
         assertEquals("dlna", Ways.chosen(ways, null).key);
         assertEquals("airplay", Ways.chosen(ways, "airplay").key);
-        assertEquals(Collections.singletonList("media"), Ways.badges(Ways.chosen(ways, null), true));
+        // DLNA also shows the screen now (DlnaScreen), seconds late
+        assertEquals(Arrays.asList("mirror", "media"), Ways.badges(Ways.chosen(ways, null), true));
     }
 }

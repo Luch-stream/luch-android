@@ -66,6 +66,8 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="setting_sleep_set_up">Configura</string>
     <string name="setting_sleep_on">Attivo</string>
     <string name="calibration_run">Prova il rilevatore di calibrazione della sincronia su una registrazione simulata (nessun suono)</string>
+    <string name="other_screen_test">Immagine di prova su un\'altra TV (Miracast, DLNA): 30 s di barre colorate</string>
+    <string name="other_screen_looking">Cerco le TV</string>
     <string name="calibration_measured">Misurato %1$.2f ms (reale %2$.2f ms), gli sweep %3$.0f dB sopra il rumore</string>
     <string name="calibration_refused">Rifiutato: %1$s</string>
     <string name="app_title">Luch</string>
@@ -484,6 +486,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_app_hidden_stopped">La condivisione su “%1$s” si è interrotta: questo telefono smette di condividere una sola app quando lascia lo schermo. Per passare da un\'app all\'altra, condividi tutto lo schermo.</string>
     <string name="refresh_miracast_found">Solo Miracast: %1$s</string>
     <string name="refresh_miracast_why">Da un telefono Luch non trasmette su Miracast: Android lo riserva alla sua trasmissione. Una TV che ha anche AirPlay o DLNA è nell\'elenco sopra.</string>
+    <string name="refresh_miracast_try">Luch prova a mostrare lo schermo su queste via Wi-Fi Direct, senza la trasmissione di Android. Una TV che controlla se il telefono è Miracast può rifiutare.</string>
     <string name="refresh_open_cast">Apri Trasmetti</string>
     <string name="refresh_wfd_permission">Consenti Dispositivi nelle vicinanze perché l\'aggiornamento cerchi anche le TV Miracast.</string>
     <string name="refresh_allow">Consenti</string>

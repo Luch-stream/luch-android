@@ -66,6 +66,8 @@
     <string name="setting_sleep_set_up">Set up</string>
     <string name="setting_sleep_on">On</string>
     <string name="calibration_run">Test the sync calibration\'s detector on a made-up recording (makes no sound)</string>
+    <string name="other_screen_test">Test picture on another TV (Miracast, DLNA): 30 s of colour bars</string>
+    <string name="other_screen_looking">Looking for TVs</string>
     <string name="calibration_measured">Measured %1$.2f ms (true %2$.2f ms), the sweeps %3$.0f dB over the noise</string>
     <string name="calibration_refused">Refused: %1$s</string>
     <string name="app_title">Luch</string>
@@ -485,6 +487,7 @@
     <string name="cast_app_hidden_stopped">Sharing to “%1$s” stopped: this phone ends sharing one app when that app leaves the screen. To switch apps while sharing, share the whole screen.</string>
     <string name="refresh_miracast_found">Miracast only: %1$s</string>
     <string name="refresh_miracast_why">Luch cannot show on Miracast from a phone: Android keeps it to its own Cast. A TV that also has AirPlay or DLNA is listed above.</string>
+    <string name="refresh_miracast_try">Luch tries to show the screen on these over Wi-Fi Direct, without Android\'s Cast. A TV that checks for a Miracast phone may say no.</string>
     <string name="refresh_open_cast">Open Cast</string>
     <string name="refresh_wfd_permission">Allow Nearby devices so a refresh also looks for Miracast TVs.</string>
     <string name="refresh_allow">Allow</string>

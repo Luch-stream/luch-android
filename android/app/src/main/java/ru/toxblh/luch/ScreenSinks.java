@@ -54,6 +54,26 @@ final class ScreenSinks {
         });
     }
 
+    static {
+        // DLNA: a live MPEG-TS the renderer plays seconds late; the last resort, ranked after every other way
+        register(OtherTv.DLNA, new Factory() {
+            @Override
+            public boolean takes(OtherTv tv) {
+                return tv.avTransport != null && !tv.avTransport.isEmpty();
+            }
+
+            @Override
+            public ScreenSink make(OtherTv tv, Link.Ui ui) {
+                try {
+                    return new DlnaScreen(java.net.InetAddress.getByName(tv.address), DlnaScreen.control(tv),
+                            android.os.Build.MODEL, AacEncoder::make);
+                } catch (java.net.UnknownHostException e) {
+                    return null;
+                }
+            }
+        });
+    }
+
     private ScreenSinks() {
     }
 

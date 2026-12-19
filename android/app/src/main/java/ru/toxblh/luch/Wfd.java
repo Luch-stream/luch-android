@@ -94,6 +94,16 @@ final class Wfd {
         return out;
     }
 
+    /**
+     * Whether "Open Cast" goes anywhere: the system's Cast settings exist ({@code resolves}) and the system really has
+     * Wi-Fi Display ({@code enabled}: the framework's {@code config_enableWifiDisplay}; null when the build has no
+     * such resource, taken as off). A Pixel has the settings but Miracast switched off there: a screen with nothing
+     * to pick.
+     */
+    static boolean castSettingsUseful(Boolean enabled, boolean resolves) {
+        return resolves && Boolean.TRUE.equals(enabled);
+    }
+
     private static String norm(String s) {
         return s == null ? "" : s.trim().toLowerCase(Locale.ROOT);
     }

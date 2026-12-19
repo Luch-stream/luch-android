@@ -222,20 +222,7 @@ final class Dlna {
 
         @Override
         public void show(OtherLink.Item item) throws IOException {
-            linkSet = false;
-            // Some TVs take a new link only when stopped; one already stopped answers 701, which is fine.
-            try {
-                av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", item.url, "CurrentURIMetaData", didl(item));
-            } catch (IOException busy) {
-                try {
-                    av("Stop", "InstanceID", "0");
-                } catch (IOException ignored) {
-                    // nothing played
-                }
-                av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", item.url, "CurrentURIMetaData", didl(item));
-            }
-            linkSet = true;   // it has the link: a Play that fails leaves it ours to stop
-            play();
+            showRaw(item.url, didl(item));
             synchronized (this) {
                 uri = item.url;
                 photo = item.photo;
@@ -244,6 +231,24 @@ final class Dlna {
                 pos = -1;
                 dur = 0;
             }
+        }
+
+        /** SetAVTransportURI with {@code didl} (DlnaScreen's live screen has its own), then Play. */
+        void showRaw(String url, String didl) throws IOException {
+            linkSet = false;
+            // Some TVs take a new link only when stopped; one already stopped answers 701, which is fine.
+            try {
+                av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", url, "CurrentURIMetaData", didl);
+            } catch (IOException busy) {
+                try {
+                    av("Stop", "InstanceID", "0");
+                } catch (IOException ignored) {
+                    // nothing played
+                }
+                av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", url, "CurrentURIMetaData", didl);
+            }
+            linkSet = true;   // it has the link: a Play that fails leaves it ours to stop
+            play();
         }
 
         @Override

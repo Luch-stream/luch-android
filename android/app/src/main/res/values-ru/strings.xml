@@ -64,6 +64,8 @@
     <string name="setting_sleep_set_up">Настроить</string>
     <string name="setting_sleep_on">Включено</string>
     <string name="calibration_run">Проверить детектор калибровки синхронизации на синтезированной записи (без звука)</string>
+    <string name="other_screen_test">Тестовая картинка на другом ТВ (Miracast, DLNA): 30 с цветных полос</string>
+    <string name="other_screen_looking">Ищу телевизоры</string>
     <string name="calibration_measured">Измерено %1$.2f мс (на самом деле %2$.2f мс), свипы на %3$.0f дБ громче шума</string>
     <string name="calibration_refused">Отказ: %1$s</string>
     <string name="settings">Настройки</string>
@@ -484,6 +486,7 @@
     <string name="cast_app_hidden_stopped">Показ на «%1$s» остановлен: этот телефон прекращает показ одного приложения, когда оно уходит с экрана. Чтобы переключаться между приложениями, выберите весь экран.</string>
     <string name="refresh_miracast_found">Только Miracast: %1$s</string>
     <string name="refresh_miracast_why">С телефона Луч не показывает на Miracast: Android оставляет его своей трансляции. Телевизор, у которого есть ещё AirPlay или DLNA, есть в списке выше.</string>
+    <string name="refresh_miracast_try">Луч пробует показать экран на них через Wi-Fi Direct, без трансляции Android. Телевизор, который проверяет, что телефон умеет Miracast, может отказать.</string>
     <string name="refresh_open_cast">Открыть трансляцию</string>
     <string name="refresh_wfd_permission">Разрешите «Устройства поблизости», чтобы обновление искало и Miracast-телевизоры.</string>
     <string name="refresh_allow">Разрешить</string>
