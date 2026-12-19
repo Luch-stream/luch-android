@@ -55,8 +55,14 @@ class WfdSession implements ScreenSink, ScreenProfile {
         /** Before anything: the link that tells local() (MICE's 7250 connection; a Wi-Fi Direct group). */
         void prepare() throws IOException;
 
-        /** The sink's address: RTSP is taken from it alone, RTP goes there; null: whoever connects first. */
-        InetAddress sink();
+        /** Whether an RTSP connection from {@code from} is the sink's (RTP goes back to where it came from). */
+        boolean accepts(InetAddress from);
+
+        /**
+         * Our connection to the sink's own RTSP port, for a sink that waits to be called instead of calling (tried
+         * once, when half the wait has passed without it); null when there is nothing to call.
+         */
+        Socket dial();
 
         /** Our address on the sink's link, the listener's and the RTP socket's; null: any. */
         InetAddress local();
@@ -241,7 +247,8 @@ class WfdSession implements ScreenSink, ScreenProfile {
 
     /** The sink's connection to our RTSP port, from the sink alone, within CONNECT_WAIT_MS. */
     private Socket accept(ServerSocket l) throws IOException {
-        long until = System.currentTimeMillis() + wish.connectWaitMs;
+        long until = System.currentTimeMillis() + wish.connectWaitMs, half = until - wish.connectWaitMs / 2;
+        boolean dialed = false;
         l.setSoTimeout(500);
         while (true) {
             check();
@@ -250,14 +257,21 @@ class WfdSession implements ScreenSink, ScreenProfile {
             if (System.currentTimeMillis() > until) {
                 throw new IOException(reach.name() + " did not connect (allowed on the TV? the TV asks once for a new source)");
             }
+            if (!dialed && System.currentTimeMillis() > half) {
+                dialed = true;
+                Socket d = reach.dial();
+                if (d != null) {
+                    log("rtsp: the sink took our call");
+                    return d;
+                }
+            }
             Socket s;
             try {
                 s = l.accept();
             } catch (SocketTimeoutException again) {
                 continue;
             }
-            InetAddress want = reach.sink();
-            if (want == null || want.equals(s.getInetAddress())) return s;
+            if (reach.accepts(s.getInetAddress())) return s;
             log("a connection that is not the sink's, closed");
             closeQuietly(s);
         }

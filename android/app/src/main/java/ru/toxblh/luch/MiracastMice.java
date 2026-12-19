@@ -88,8 +88,14 @@ final class MiracastMice extends WfdSession {
         }
 
         @Override
-        public InetAddress sink() {
-            return sink.getAddress();
+        public boolean accepts(InetAddress from) {
+            return sink.getAddress().equals(from);
+        }
+
+        /** A MICE sink always calls us (SOURCE_READY said where). */
+        @Override
+        public Socket dial() {
+            return null;
         }
 
         @Override
