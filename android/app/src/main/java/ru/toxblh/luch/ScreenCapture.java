@@ -252,6 +252,9 @@ final class ScreenCapture {
                     return;
                 }
                 record = r;
+                // the TV plays it; the phone goes quiet meanwhile, as with a Luch receiver. Under the lock with the
+                // record: finish() then finds it and gives the volume back, never before this
+                AudioFeed.muteLocal(context);
             }
         } catch (Exception e) {
             Log.w(TAG, "screen sound not available", e);
@@ -261,7 +264,6 @@ final class ScreenCapture {
             }
             return;
         }
-        AudioFeed.muteLocal(context);   // the TV plays it; the phone goes quiet meanwhile, as with a Luch receiver
         Thread t = new Thread(() -> soundLoop(rate, chunk), "luch-screen-sound");
         t.start();
     }
