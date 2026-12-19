@@ -66,6 +66,8 @@ final class ScreenCapture {
     private volatile ScreenSink.Format format;
     /** The thread that opens the sink and pumps the encoder. */
     private volatile Thread runner;
+    /** How long a stopped show waits for its sink's close once the capture has stopped. */
+    static final long SINK_CLOSE_MS = 3000;
 
     private ScreenCapture(Context context, ScreenSink sink, String tvName, MediaProjection projection, boolean sound,
                           Listener listener) {
@@ -333,7 +335,9 @@ final class ScreenCapture {
     }
 
     private void finish(String why, boolean failed) {
-        sink.close();
+        // The sink closes aside: its close may wait for the TV (a DLNA renderer that never answers its Stop), and the
+        // capture stops now whatever the TV does. It is waited for after, a while only.
+        ScreenSinks.Closing closing = ScreenSinks.closeAside(sink);
         // the pump may be in dequeueOutputBuffer: it sees ended within its 100 ms wait; the encoder is released after
         Thread p = runner;
         if (p != null && p != Thread.currentThread()) {
@@ -366,6 +370,8 @@ final class ScreenCapture {
         projection.stop();
         WifiHold w = wifi;
         if (w != null) w.release();
+        if (!closing.await(SINK_CLOSE_MS)) Log.w(TAG, "screen on " + tvName + ": the TV's side did not close within "
+                + SINK_CLOSE_MS + " ms; left to finish by itself");
         if (current == this) current = null;
         Log.i(TAG, "screen on " + tvName + " ended" + (why != null ? ": " + why : ""));
         if (listener != null) listener.ended(why, failed);

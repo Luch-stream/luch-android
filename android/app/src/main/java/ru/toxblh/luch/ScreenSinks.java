@@ -141,4 +141,39 @@ final class ScreenSinks {
         }
         return best;
     }
+
+    /** A sink's close going on aside: {@link #await} says whether it is done. */
+    static final class Closing {
+        private final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+
+        /** Waits at most {@code ms} for the close; true once it is done. */
+        boolean await(long ms) {
+            try {
+                return done.await(ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return done.getCount() == 0;
+            }
+        }
+    }
+
+    /**
+     * Closes {@code sink} on a thread of its own, so that the one stopping the show goes on at once: a sink's close may
+     * wait for the TV (a DLNA renderer's Stop, a socket's goodbye), and the capture must stop whatever the TV does.
+     */
+    static Closing closeAside(ScreenSink sink) {
+        Closing c = new Closing();
+        Thread t = new Thread(() -> {
+            try {
+                sink.close();
+            } catch (RuntimeException ignored) {
+                // a sink's close frees what it can; the show is over either way
+            } finally {
+                c.done.countDown();
+            }
+        }, "luch-screen-sink-close");
+        t.setDaemon(true);
+        t.start();
+        return c;
+    }
 }

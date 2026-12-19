@@ -162,7 +162,7 @@ public class DlnaScreenTest {
     }
 
     /** A renderer: takes the link, fetches it, reads the stream; then stops by itself when told. */
-    static final class FakeRenderer implements DlnaScreen.Control {
+    static class FakeRenderer implements DlnaScreen.Control {
         volatile String url, didl, state = "STOPPED";
         final ByteArrayOutputStream got = new ByteArrayOutputStream();
         volatile String head;
@@ -449,5 +449,85 @@ public class DlnaScreenTest {
         } catch (IOException refused) {
             // closed
         }
+    }
+
+    /** FakeRenderer whose answers a test changes: a Stop that hangs, a TV that is gone, one that says ERROR. */
+    static final class OddRenderer extends FakeRenderer {
+        final java.util.concurrent.CountDownLatch stopCalled = new java.util.concurrent.CountDownLatch(1),
+                letStopGo = new java.util.concurrent.CountDownLatch(1);
+        volatile boolean hangOnStop, gone;
+        volatile String sayState;
+
+        @Override
+        public String state() {
+            if (gone) throw new java.io.UncheckedIOException(new IOException("connect timed out"));
+            return sayState != null ? sayState : super.state();
+        }
+
+        @Override
+        public void stop() {
+            stopCalled.countDown();
+            if (hangOnStop) {
+                try {
+                    letStopGo.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException ignored) {
+                    // let go
+                }
+            }
+            super.stop();
+        }
+    }
+
+    /** A DlnaScreen whose Control.state() throws IOException as the SOAP call does, from OddRenderer's flag. */
+    private static DlnaScreen.Control throwing(OddRenderer r) {
+        return new DlnaScreen.Control() {
+            @Override
+            public void show(String url, String didl) {
+                r.show(url, didl);
+            }
+
+            @Override
+            public String state() throws IOException {
+                try {
+                    return r.state();
+                } catch (java.io.UncheckedIOException e) {
+                    throw e.getCause();
+                }
+            }
+
+            @Override
+            public void stop() {
+                r.stop();
+            }
+        };
+    }
+
+    private static void playing(FakeCapture cap, FakeRenderer tv) throws Exception {
+        cap.open(false);
+        cap.play(40, 30);
+        long until = System.currentTimeMillis() + 5000;
+        while (!"PLAYING".equals(tv.state) && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertEquals("PLAYING", tv.state);
+    }
+
+    @Test
+    public void aStopTheTvNeverAnswersStillEndsTheShowAtOnce() throws Exception {
+        OddRenderer tv = new OddRenderer();
+        tv.hangOnStop = true;
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), throwing(tv), "", null);
+        FakeCapture cap = new FakeCapture(s);
+        playing(cap, tv);
+        URL u = new URL(tv.url);
+        long t0 = System.currentTimeMillis();
+        s.close();
+        long took = System.currentTimeMillis() - t0;
+        assertTrue("close took " + took + " ms", took < 500);
+        assertTrue("the TV is still told to stop", tv.stopCalled.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        try (Socket c = new Socket(u.getHost(), u.getPort())) {
+            fail("the link is still served");
+        } catch (IOException refused) {
+            // closed
+        }
+        tv.letStopGo.countDown();
     }
 }

@@ -311,10 +311,14 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
     public void close() {
         if (closing) return;
         closing = true;
-        tv.stop();
+        // The stream and its server end first; the TV's Stop goes aside: a renderer that never answers it (up to
+        // its SOAP timeouts) does not hold the one who stopped.
         release();
         Thread w = watching;
         if (w != null) w.interrupt();
+        Thread stop = new Thread(tv::stop, "luch-dlna-stop");
+        stop.setDaemon(true);
+        stop.start();
     }
 
     private synchronized void release() {
