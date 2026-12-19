@@ -122,10 +122,10 @@ final class OtherTv {
             case CAST:
             case DLNA: return Arrays.asList("media", "photo", "volume");
             // Videos and sound by link: the play queue of a paired AirPlay 2 TV, else AirPlay 1's /play. Photos as a
-            // JPEG's bytes (PUT /photo) on a paired TV that says it shows them (feature 1); without it luchd mirrors a
-            // photo as a still, which needs the screen stream: not on the phone.
-            case AIRPLAY: return homekit() && bit(features, F_PHOTO) ? Arrays.asList("media", "photo")
-                    : Collections.singletonList("media");
+            // JPEG's bytes (PUT /photo) on a paired TV that says it shows them (feature 1); without it a photo is
+            // mirrored as a still (AirPlayStills) where the TV mirrors and the phone has a still encoder.
+            case AIRPLAY: return homekit() && bit(features, F_PHOTO) || AirPlayStills.possible(this, features)
+                    ? Arrays.asList("media", "photo") : Collections.singletonList("media");
             default: return Collections.emptyList();
         }
     }

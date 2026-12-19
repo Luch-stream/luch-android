@@ -70,6 +70,10 @@ final class AirPlayPlay implements OtherLink.Player {
     private volatile AirPlayConn events;
     private volatile DatagramSocket timing;
     private volatile boolean closed;
+    /** Who types a code: kept for the stills' own session. */
+    private volatile Link.Ui ui;
+    /** Photos as stills over a mirroring session, on a TV without PUT /photo (AirPlayStills); null until one. */
+    private volatile AirPlayStills stills;
     /** /info's dictionary (empty when the TV had none). */
     private volatile Map<String, Object> info = Collections.emptyMap();
     /** "plain" (the old way), "transient" or "paired". */
@@ -100,6 +104,7 @@ final class AirPlayPlay implements OtherLink.Player {
 
     @Override
     public JSONObject connect(Link.Ui ui) throws IOException {
+        this.ui = ui;
         AirPlayConn c = tv.homekit() ? link(ui) : AirPlayConn.open(tv.address, tv.port);
         conn = c;
         if (closed) {   // closed while the code was typed: nothing is left open
@@ -733,7 +738,14 @@ final class AirPlayPlay implements OtherLink.Player {
      * asked of the TV (as luchd, on every TV: photoUp): a TV gone is found at the next photo or stop.
      */
     private void photo(AirPlayConn c, OtherLink.Item item) throws IOException {
-        if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) throw new Link.Failure("unsupported", NO_PHOTO);
+        if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) {
+            // a TV that mirrors shows it as a still picture (luchd's still.rs)
+            if (AirPlayStills.possible(tv, features())) {
+                still(item);
+                return;
+            }
+            throw new Link.Failure("unsupported", NO_PHOTO);
+        }
         byte[] jpeg;
         try {
             jpeg = ShareServer.readOwn(item.url, photoMax);
@@ -758,6 +770,34 @@ final class AirPlayPlay implements OtherLink.Player {
             dur = 0;
         }
         putPhoto(c, jpeg);
+    }
+
+    /** A photo as a still over a mirroring session of its own (AirPlayStills), made at the first one. */
+    private void still(OtherLink.Item item) throws IOException {
+        byte[] jpeg;
+        try {
+            jpeg = ShareServer.readOwn(item.url, photoMax);
+        } catch (ShareServer.TooBig big) {
+            throw new Link.Failure("unsupported", "the photo is " + big.getMessage() + " to send to an AirPlay TV");
+        }
+        if (streamId != null) stop();
+        AirPlayStills s = stills;
+        if (s == null) stills = s = new AirPlayStills(tv, ui);
+        photoUp = true;
+        try {
+            s.show(jpeg);
+        } catch (IOException e) {
+            s.close();
+            if (stills == s) stills = null;
+            throw e;
+        }
+    }
+
+    /** The stills' session ended, when there was one. */
+    private void endStills() {
+        AirPlayStills s = stills;
+        stills = null;
+        if (s != null) s.close();
     }
 
     static boolean isJpeg(byte[] b) {
@@ -1057,7 +1097,7 @@ final class AirPlayPlay implements OtherLink.Player {
         }
         AirPlayConn c = conn;
         if (c == null) throw new IOException("not connected");
-        if (photoUp) return new OtherLink.Seen();   // a photo says nothing, and nothing is asked (luchd)
+        if (photoUp) return new OtherLink.Seen();   // a still's session ending is said at the next photo   // a photo says nothing, and nothing is asked (luchd)
         if (streamId != null) return pollQueue(c);
         if (c.sealed() && OtherTv.bit(features(), OtherTv.F_VIDEO_V2)) return new OtherLink.Seen();   // a session ended
         return pollV1(c);
@@ -1285,6 +1325,7 @@ final class AirPlayPlay implements OtherLink.Player {
 
     @Override
     public void stop() throws IOException {
+        endStills();
         AirPlayConn c = conn;
         if (c == null) return;
         if (streamId != null) {
@@ -1306,6 +1347,7 @@ final class AirPlayPlay implements OtherLink.Player {
     @Override
     public void close() {
         closed = true;
+        endStills();
         AirPlayConn c = conn, e = events;
         if (c != null) c.close();
         if (e != null) e.close();
