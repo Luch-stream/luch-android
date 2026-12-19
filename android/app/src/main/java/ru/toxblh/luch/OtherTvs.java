@@ -246,6 +246,7 @@ final class OtherTvs {
         RECHECK.seen(key);
         synchronized (FOUND) {
             differs = !t.equals(FOUND.put(key, t));
+            SILENT.remove(key);
             fresh = !SINCE.containsKey(key);
             if (fresh) SINCE.put(key, now());
             if (fresh) {
@@ -271,8 +272,62 @@ final class OtherTvs {
         synchronized (FOUND) {
             differs = FOUND.remove(key) != null;
             SINCE.remove(key);
+            SILENT.remove(key);
         }
         if (differs) tell();
+    }
+
+    // ---- TVs found by mDNS that went without a goodbye ----
+
+    /** Whether a TV still answers (on the port it announced). */
+    interface Answers {
+        boolean answers(OtherTv t);
+    }
+
+    /** Asks in a row without an answer after which a TV leaves the list. */
+    static final int SILENT_ROUNDS = 2;
+    /** A TCP connection to the announced port, within 2 s (on the Wi-Fi past a VPN, as the shows go). */
+    static final Answers TCP_ANSWERS = t -> {
+        if (t.address == null || t.address.isEmpty() || t.port <= 0) return true;   // nothing to ask: kept
+        try (java.net.Socket s = new java.net.Socket()) {
+            bind(s, t.address);
+            s.connect(new java.net.InetSocketAddress(t.address, t.port), 2000);
+            return true;
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+    };
+    /** Rounds in a row each key did not answer. */
+    private static final Map<String, Integer> SILENT = new java.util.HashMap<>();
+
+    /**
+     * One round of asks for what was found under {@code prefix}: one silent {@link #SILENT_ROUNDS} rounds in a row
+     * leaves. Android tells an mDNS service lost only on a goodbye (a TV unplugged or off the Wi-Fi says none), so a
+     * Google Cast or AirPlay way stayed on its row; DLNA's renderers leave once silent for two searches (OtherDiscovery),
+     * and luchd drops a TV Avahi lost once it answers no more. Blocking: not on the main thread.
+     */
+    static void answersRound(String prefix, Answers ask) {
+        Map<String, OtherTv> now = new LinkedHashMap<>();
+        synchronized (FOUND) {
+            for (Map.Entry<String, OtherTv> e : FOUND.entrySet()) if (e.getKey().startsWith(prefix)) now.put(e.getKey(), e.getValue());
+            SILENT.keySet().retainAll(FOUND.keySet());
+        }
+        List<String> leave = new ArrayList<>();
+        for (Map.Entry<String, OtherTv> e : now.entrySet()) {
+            boolean answered = ask.answers(e.getValue());
+            synchronized (FOUND) {
+                if (FOUND.get(e.getKey()) != e.getValue()) continue;   // found anew meanwhile
+                if (answered) {
+                    SILENT.remove(e.getKey());
+                    continue;
+                }
+                Integer n = SILENT.get(e.getKey());
+                int silent = n == null ? 1 : n + 1;
+                SILENT.put(e.getKey(), silent);
+                if (silent >= SILENT_ROUNDS) leave.add(e.getKey());
+            }
+        }
+        for (String k : leave) gone(k);
     }
 
     // ---- a refresh (the pull on the TVs page, luch-parity spec/refresh.json) ----

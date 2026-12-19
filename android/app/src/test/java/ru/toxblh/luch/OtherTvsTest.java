@@ -213,6 +213,34 @@ public class OtherTvsTest {
         assertTrue(OtherTvs.rows(Collections.emptyList()).isEmpty());
     }
 
+    /**
+     * A Cast TV gone without a goodbye (Android reports no loss until long after, if ever) leaves once it no longer
+     * answers on its port, as luchd keeps and drops one Avahi lost: two asks in a row, a DLNA renderer's two searches.
+     */
+    @Test
+    public void anMdnsTvThatAnswersNoMoreAgesOut() throws Exception {
+        java.net.ServerSocket port = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress());
+        OtherTv cast = OtherTv.cast(txt("id", "c8", "fn", "Bedroom TV"), "x", "127.0.0.1", port.getLocalPort());
+        String key = "mdns:_googlecast._tcp:age-test";
+        OtherTvs.found(key, cast);
+        OtherTvs.answersRound("mdns:", OtherTvs.TCP_ANSWERS);
+        OtherTvs.answersRound("mdns:", OtherTvs.TCP_ANSWERS);
+        assertTrue("it answers: kept", OtherTvs.keys().contains(key));
+        port.close();
+        OtherTvs.answersRound("mdns:", OtherTvs.TCP_ANSWERS);
+        assertTrue("one silence is not enough (a lost packet)", OtherTvs.keys().contains(key));
+        OtherTvs.answersRound("mdns:", OtherTvs.TCP_ANSWERS);
+        assertFalse("two in a row: gone", OtherTvs.keys().contains(key));
+        // found again, it starts afresh
+        OtherTvs.found(key, cast);
+        OtherTvs.answersRound("mdns:", t -> false);
+        assertTrue(OtherTvs.keys().contains(key));
+        OtherTvs.answersRound("mdns:", t -> true);
+        OtherTvs.answersRound("mdns:", t -> false);
+        assertTrue("an answer between: the count starts again", OtherTvs.keys().contains(key));
+        OtherTvs.gone(key);
+    }
+
     @Test
     public void aDeviceSeenTwiceIsOneWayUnderItsIpv4() {
         OtherTv v6 = OtherTv.cast(txt("id", "c1", "fn", "Living room TV"), "x", "fe80::1", 8009);

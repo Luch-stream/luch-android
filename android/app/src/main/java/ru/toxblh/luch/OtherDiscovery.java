@@ -106,6 +106,25 @@ final class OtherDiscovery {
             }
         }
         startSearch();
+        Thread asks = new Thread(this::answersLoop, "luch-other-answers");
+        asks.setDaemon(true);
+        asks.start();
+    }
+
+    /**
+     * Every {@link #SEARCH_EVERY_MS} the TVs found by mDNS are asked on their port (OtherTvs.answersRound): Android
+     * tells a service lost only on a goodbye, so a Google Cast or AirPlay TV unplugged stayed listed; one silent twice
+     * in a row leaves, as a DLNA renderer silent for two searches does.
+     */
+    private void answersLoop() {
+        while (!stopped) {
+            try {
+                Thread.sleep(SEARCH_EVERY_MS);
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (!stopped) OtherTvs.answersRound("mdns:", OtherTvs.TCP_ANSWERS);
+        }
     }
 
     /** The SSDP loop: once at the start, again by a refresh if it ended (its socket failed: no network then). */
