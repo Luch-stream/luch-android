@@ -353,6 +353,8 @@ public class OtherTvsTest {
         OtherTvs.goneAll("");
         assertEquals("aa:bb:cc:00:11:22", OtherTv.raopDevice("AABBCC001122@Living room TV"));
         assertNull(OtherTv.raopDevice("Living room TV"));
+        assertEquals("8a:0f:5a:41:ce:5e", OtherTv.raopDevice("8A:0F:5A:41:CE:5E@XGIMI Horizon 20 Pro"));
+        assertNull(OtherTv.raopDevice("8A:0F:5A@Short"));
         OtherTvs.raop("AABBCC001122@Living room TV", "192.168.1.40", 5000);
         OtherTvs.found("test:air", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
                 "Living room TV", "192.168.1.40", 7000));
