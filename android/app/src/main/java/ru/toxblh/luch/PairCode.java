@@ -87,7 +87,7 @@ public class PairCode extends Activity {
         return ask(context, tvName, true, isPassword, digits, reason, waitMs);
     }
 
-    /** A Miracast sink's PIN (MS-MICE, 8 digits) for the screen; {@code wrong}: the last one was wrong. */
+    /** A Miracast sink's PIN (MS-MICE, 8 digits) for the screen and what goes over it; {@code wrong}: the last one was wrong. */
     static String askMicePin(Context context, String tvName, boolean wrong) throws InterruptedException {
         return ask(context, new Ask(CodeAsk.micePin(tvName, wrong), 0), MICE_WAIT_S);
     }

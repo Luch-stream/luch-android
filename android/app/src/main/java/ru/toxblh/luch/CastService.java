@@ -1991,6 +1991,17 @@ public class CastService extends Service {
             return c;
         }
 
+        /** A Miracast sink's PIN, for photos, documents and videos shown over its screen as for the screen itself. */
+        @Override
+        public String micePin(String tvName, boolean wrong) throws InterruptedException {
+            status = service.getString(R.string.cast_code, to.name);
+            post(status);
+            String pin = PairCode.askMicePin(service, tvName, wrong);
+            status = service.getString(R.string.cast_connecting, to.name);
+            post(status);
+            return pin;
+        }
+
         @Override
         public String airPlayCode(String tvName, boolean password, Integer hint, String why) throws InterruptedException {
             return airPlayCode(tvName, password, hint, why, 0);
