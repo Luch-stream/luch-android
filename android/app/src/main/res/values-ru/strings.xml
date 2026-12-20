@@ -420,6 +420,7 @@
     <string name="tv_showing">Показывает с этого телефона</string>
     <string name="tv_video">Видео</string>
     <string name="tv_photos_on">Фото</string>
+    <string name="tv_doc">Документ</string>
     <string name="setting_look">Оформление</string>
     <string name="look_system">Как в системе</string>
     <string name="look_dark">Тёмное</string>

@@ -170,6 +170,12 @@ final class AirPlayConn {
             if (answerMs != ANSWER_MS) socket.setSoTimeout(answerMs);
             try {
                 return readMessage();
+            } catch (java.net.SocketTimeoutException quiet) {
+                // which request the TV left unanswered: said with it, not a bare "Read timed out"
+                java.net.SocketTimeoutException named = new java.net.SocketTimeoutException(
+                        "no answer to " + method + " " + t + " in " + answerMs / 1000 + " s");
+                named.initCause(quiet);
+                throw named;
             } finally {
                 if (answerMs != ANSWER_MS && !socket.isClosed()) socket.setSoTimeout(ANSWER_MS);
             }

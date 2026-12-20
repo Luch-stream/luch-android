@@ -2868,7 +2868,7 @@ public class StatusActivity extends Activity {
         col.setPadding(dp(14), 0, dp(8), 0);
         col.addView(Ui.text(this, getString(R.string.cast_notification, n.tv), 17, Ui.TEXT, true));
         String what = n.status != null ? n.status : n.kind == SharePlan.Kind.MEDIA ? getString(R.string.tv_video)
-                : getString(R.string.tv_photos_on);
+                : n.kind == SharePlan.Kind.DOC ? getString(R.string.tv_doc) : getString(R.string.tv_photos_on);
         col.addView(Ui.text(this, what, 14, Ui.MUTED, false));
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (CastService.movable(n.receiverId) != null) {

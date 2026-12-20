@@ -421,6 +421,7 @@
     <string name="tv_showing">Showing from this phone</string>
     <string name="tv_video">A video</string>
     <string name="tv_photos_on">Photos</string>
+    <string name="tv_doc">A document</string>
     <string name="setting_look">Look</string>
     <string name="look_system">As the system</string>
     <string name="look_dark">Dark</string>
