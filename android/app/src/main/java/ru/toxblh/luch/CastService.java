@@ -106,6 +106,9 @@ public class CastService extends Service {
         /** How far into the photo up the TV looks (photo_view); {@code tvViews}: how many times the TV moved it. */
         final PhotoView view;
         final int tvViews;
+        /** A document's page up (from 0), its pages (0: not counted yet), and whether the TV is black instead. */
+        final int page, pages;
+        final boolean blanked;
         /** What it waits for (the TV's Allow, the pairing code), null when nothing. */
         final String status;
         /**
@@ -143,6 +146,20 @@ public class CastService extends Service {
             slideshow = s.slideshow;
             view = s.view;
             tvViews = s.tvViews;
+            page = s.index;
+            pages = s.count;
+            blanked = s.blanked;
+        }
+
+        /** Whether a document can turn {@code step} pages from here (the phone's Back and Next on the show's card). */
+        boolean canTurn(int step) {
+            return canTurn(kind, showing, page, pages, step);
+        }
+
+        static boolean canTurn(SharePlan.Kind kind, boolean showing, int page, int pages, int step) {
+            if (kind != SharePlan.Kind.DOC || !showing || step == 0) return false;
+            int to = page + step;
+            return to >= 0 && (pages <= 0 || to < pages);
         }
 
         /** Where a video is now, moved on by the time since the TV said. */
@@ -317,6 +334,18 @@ public class CastService extends Service {
         if (s == null || s.ended) return false;
         s.replace(new ArrayList<>(uris), new ArrayList<>(shared), index, paused);
         return true;
+    }
+
+    /** The show card's Back (-1) and Next (+1) of a document: the same as the notification's. */
+    static void page(int step) {
+        Session s = current;
+        if (s != null && !s.ended && step != 0) s.button(step > 0 ? ACTION_NEXT : ACTION_PREV);
+    }
+
+    /** The show card's black screen of a document, on and off. */
+    static void blank() {
+        Session s = current;
+        if (s != null && !s.ended) s.button(ACTION_BLANK);
     }
 
     /** The gallery turned to photo {@code index} of the list on the TV. */

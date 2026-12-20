@@ -256,12 +256,27 @@ public class StatusActivity extends Activity {
     /** Whether this screen is in front now: a pairing request then shows here, not in a toast (PairPrompt). */
     static volatile boolean inFront;
 
+    /** The show card as last drawn: a document's page turned, blanked, or the show begun or ended draws the page again. */
+    private String castDrawn;
+    private final CastService.Watcher castWatch = () -> {
+        if (tvMode || page != PAGE_TVS) return;
+        String now = castKey(CastService.now());
+        if (!now.equals(castDrawn)) render();
+    };
+
+    static String castKey(CastService.Now n) {
+        if (n == null) return "";
+        return n.receiverId + "|" + n.kind + "|" + n.showing + "|" + n.status
+                + (n.kind == SharePlan.Kind.DOC ? "|" + n.page + "/" + n.pages + "|" + n.blanked : "");
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         Ui.theme(this, false);
         inFront = true;
         Luch.addListener(listener);
+        CastService.watch(castWatch);
         VpnNotes.showIn(this);
         TvLevels.onChange(id -> runOnUiThread(() -> showLevels(id)));
         // A phone whose receiver is off keeps no list of TVs: it looks for them while its home is in front.
@@ -380,6 +395,7 @@ public class StatusActivity extends Activity {
         }
         updateAnswer = null;
         Luch.removeListener(listener);
+        CastService.unwatch(castWatch);
         TvLevels.onChange(null);
         root.removeCallbacks(calm);
         for (android.animation.Animator a : pulses) a.pause();
@@ -2509,6 +2525,7 @@ public class StatusActivity extends Activity {
             return;
         }
         CastService.Now n = CastService.now();
+        castDrawn = castKey(n);
         if (n != null) content.addView(castCard(n), Ui.below(this, 20));
         TextView label = Ui.label(this, getString(R.string.nav_tvs_nearby));
         label.setPadding(dp(8), dp(24), 0, dp(10));
@@ -2868,7 +2885,32 @@ public class StatusActivity extends Activity {
         stop.setPadding(dp(14), 0, dp(16), 0);
         card.addView(stop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         card.setOnClickListener(v -> showPage(PAGE_GALLERY));
-        return card;
+        if (n.kind != SharePlan.Kind.DOC || !n.showing) return card;
+        // a document shared from another app: its pages turn here too, not only from the notification
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(card);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, 0);
+        Button back = Ui.button(this, getString(R.string.cast_prev), false, R.drawable.ic_previous, v -> CastService.page(-1));
+        back.setEnabled(n.canTurn(-1));
+        TextView where = Ui.text(this, n.blanked ? getString(R.string.cast_blank) : n.pages > 0
+                ? getString(R.string.cast_page_of, n.page + 1, n.pages) : getString(R.string.cast_page, n.page + 1),
+                15, Ui.TEXT, true);
+        where.setGravity(Gravity.CENTER);
+        Button next = Ui.button(this, getString(R.string.cast_next), true, R.drawable.ic_next, v -> CastService.page(1));
+        next.setEnabled(n.canTurn(1));
+        row.addView(back, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+        row.addView(where, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(next, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)));
+        box.addView(row);
+        Button black = Ui.button(this, getString(n.blanked ? R.string.cast_unblank : R.string.cast_blank), false,
+                R.drawable.ic_stop, v -> CastService.blank());
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        bp.topMargin = dp(8);
+        box.addView(black, bp);
+        return box;
     }
 
     /** Dark, light, or as the system says (Ui.light); the screen is made again in it. */
