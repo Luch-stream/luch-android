@@ -376,4 +376,21 @@ public class OtherTvsTest {
         assertEquals(7000, AirPlayLegacy.rtspPort(OtherTvs.found().get(0)));
         OtherTvs.goneAll("");
     }
+
+    /**
+     * A TV that comes back on another port (restarted: Android's mDNS tells the change, OtherDiscovery.watch) is
+     * reached on the new one: the same find again replaces the port listed, it is not one more TV.
+     */
+    @Test
+    public void aTvBackOnAnotherPortIsReachedThere() throws Exception {
+        OtherTvs.goneAll("");
+        OtherTvs.found("test:mice", OtherTv.mice(txt("container_id", "{11111111-2222-3333-4444-555555555555}"),
+                "Meeting room", "192.168.1.50", 7250));
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        OtherTvs.found("test:mice", OtherTv.mice(txt("container_id", "{11111111-2222-3333-4444-555555555555}"),
+                "Meeting room", "192.168.1.50", 7300));
+        assertEquals(1, OtherTvs.found().size());
+        assertEquals(7300, OtherTvs.found().get(0).port);
+        OtherTvs.goneAll("");
+    }
 }

@@ -43,6 +43,12 @@ final class OtherDiscovery {
     private final Context context;
     private final List<NsdManager.DiscoveryListener> browsing = new ArrayList<>();
     private final ArrayDeque<NsdServiceInfo> toResolve = new ArrayDeque<>();
+    /**
+     * Android 14+: each TV found is watched as well as resolved once, so a TV that comes back on another port or
+     * address (restarted, its port picked anew) is told by Android's mDNS as it changes, not left at the port an earlier
+     * resolve gave (main thread only).
+     */
+    private final Map<String, Object> watching = new HashMap<>();
     private boolean resolving;
     private volatile boolean stopped;
     private DatagramSocket ssdp;
@@ -205,6 +211,9 @@ final class OtherDiscovery {
 
     private void stop() {
         stopped = true;
+        main.post(() -> {
+            for (String k : new ArrayList<>(watching.keySet())) unwatch(k);
+        });
         for (NsdManager.DiscoveryListener l : browsing) {
             try {
                 nsd.stopServiceDiscovery(l);
@@ -233,12 +242,14 @@ final class OtherDiscovery {
                 main.post(() -> {
                     toResolve.add(s);
                     resolveNext();
+                    watch(key(type, s.getServiceName()), s);
                 });
             }
 
             @Override
             public void onServiceLost(NsdServiceInfo s) {
                 OtherTvs.gone(key(type, s.getServiceName()));
+                main.post(() -> unwatch(key(type, s.getServiceName())));
             }
 
             @Override
@@ -255,6 +266,51 @@ final class OtherDiscovery {
             public void onStopDiscoveryFailed(String t, int error) {
             }
         };
+    }
+
+    /** Android 14+: Android's mDNS tells each change of the TV's port, address or TXT; found again with it. */
+    @android.annotation.SuppressLint("NewApi")
+    private void watch(String key, NsdServiceInfo s) {
+        if (android.os.Build.VERSION.SDK_INT < 34 || stopped || watching.containsKey(key)) return;
+        NsdManager.ServiceInfoCallback cb = new NsdManager.ServiceInfoCallback() {
+            @Override
+            public void onServiceInfoCallbackRegistrationFailed(int error) {
+                main.post(() -> watching.remove(key));
+            }
+
+            @Override
+            public void onServiceUpdated(NsdServiceInfo info) {
+                main.post(() -> {
+                    if (!stopped && watching.containsKey(key) && !info.getHostAddresses().isEmpty()) found(info);
+                });
+            }
+
+            @Override
+            public void onServiceLost() {
+                // the browse says it is gone (onServiceLost there)
+            }
+
+            @Override
+            public void onServiceInfoCallbackUnregistered() {
+            }
+        };
+        try {
+            nsd.registerServiceInfoCallback(s, Runnable::run, cb);
+            watching.put(key, cb);
+        } catch (RuntimeException e) {
+            Log.i(LuchService.TAG, "other TVs: cannot watch " + key + ": " + e);
+        }
+    }
+
+    @android.annotation.SuppressLint("NewApi")
+    private void unwatch(String key) {
+        Object cb = watching.remove(key);
+        if (cb == null || android.os.Build.VERSION.SDK_INT < 34) return;
+        try {
+            nsd.unregisterServiceInfoCallback((NsdManager.ServiceInfoCallback) cb);
+        } catch (RuntimeException ignored) {
+            // already let go
+        }
     }
 
     private static String key(String type, String name) {
