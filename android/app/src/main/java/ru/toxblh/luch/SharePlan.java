@@ -228,7 +228,10 @@ final class SharePlan {
         JSONArray tv = welcome == null ? null : welcome.optJSONArray("image_types");
         if (kind != Kind.PHOTOS || tv == null) return this;
         // a DLNA TV's viewer, and an AirPlay TV's PUT /photo, which carries the bytes read whole
-        boolean fit = OtherTv.DLNA.equals(welcome.optString("way")) || OtherTv.AIRPLAY.equals(welcome.optString("way"));
+        // and a Miracast TV's stills, made on the phone from a JPEG (ScreenPlay)
+        String way = welcome.optString("way");
+        boolean fit = OtherTv.DLNA.equals(way) || OtherTv.AIRPLAY.equals(way) || OtherTv.MICE.equals(way)
+                || OtherTv.MIRACAST.equals(way);
         List<Thing> out = new ArrayList<>();
         boolean changed = false;
         for (Thing t : things) {

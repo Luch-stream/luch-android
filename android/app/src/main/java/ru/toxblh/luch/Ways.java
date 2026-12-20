@@ -182,7 +182,11 @@ final class Ways {
      * (ScreenSinks: AirPlayScreen); for files it stays after DLNA, as before the phone mirrored to it.
      */
     private static int rank(Way w, String need) {
-        if ("airplay".equals(w.key) && !("mirror".equals(need) && w.can.contains("mirror"))) return ALL.size();
+        boolean screen = "mirror".equals(need);
+        // files over Miracast are made into the screen stream on the phone (ScreenPlay): only when no other way does
+        // them, or picked by hand
+        if (!screen && ("mice".equals(w.key) || "miracast".equals(w.key))) return ALL.size() + 1 + place(w.key);
+        if ("airplay".equals(w.key) && !(screen && w.can.contains("mirror"))) return ALL.size();
         return place(w.key);
     }
 

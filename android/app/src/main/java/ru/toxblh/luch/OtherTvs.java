@@ -417,7 +417,11 @@ final class OtherTvs {
         List<Luch.Receiver> out = new ArrayList<>(luch);
         for (Row r : rows(luch)) {
             boolean files = false;
-            for (OtherTv t : r.ways) files |= !OtherTv.MICE.equals(t.way) && !OtherTv.MIRACAST.equals(t.way);
+            // a Miracast TV takes files where the phone makes them into its screen stream (ScreenPlay)
+            for (OtherTv t : r.ways) {
+                files |= !OtherTv.MICE.equals(t.way) && !OtherTv.MIRACAST.equals(t.way) || t.can().contains("photo")
+                        || t.can().contains("media");
+            }
             if (files) out.add(r.receiver);
         }
         return out;

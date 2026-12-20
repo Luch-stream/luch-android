@@ -1290,6 +1290,8 @@ public class CastService extends Service {
         private JSONObject converted(SharePlan p, List<Uri> us, JSONObject msg, String failed, boolean moving)
                 throws JSONException {
             if (p == null || p.kind != SharePlan.Kind.MEDIA || msg == null || server == null) return msg;
+            // a Miracast TV's file is decoded on the phone itself (ScreenPlay): nothing to convert
+            if (isOther && (OtherTv.MICE.equals(other.way) || OtherTv.MIRACAST.equals(other.way))) return msg;
             SharePlan.Thing t = p.things.get(0);
             if (t.isLink() || t.index >= us.size()) return msg;
             long t0 = SystemClock.elapsedRealtime();
