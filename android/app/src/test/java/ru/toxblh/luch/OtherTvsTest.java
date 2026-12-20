@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.junit.Test;
 
@@ -211,6 +212,23 @@ public class OtherTvsTest {
         assertEquals(1, OtherTvs.rows(Collections.emptyList()).size());
         OtherTvs.goneAll("test:");
         assertTrue(OtherTvs.rows(Collections.emptyList()).isEmpty());
+    }
+
+    /** A Miracast sink's MS-MICE port is never connected to just to ask: a connection there starts its session. */
+    @Test
+    public void aMiracastSinkIsNotAskedOverItsSessionPort() throws Exception {
+        java.net.ServerSocket port = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress());
+        port.setSoTimeout(300);
+        OtherTv sink = OtherTv.mice(txt("container_id", "{3f2504e0-4f89-11d3-9a0c-0305e82c3301}"), "Fake Miracast",
+                "127.0.0.1", port.getLocalPort());
+        assertTrue(OtherTvs.TCP_ANSWERS.answers(sink));
+        try {
+            port.accept().close();
+            fail("the sink was connected to");
+        } catch (java.net.SocketTimeoutException none) {
+            // nothing came
+        }
+        port.close();
     }
 
     /**

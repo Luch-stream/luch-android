@@ -307,9 +307,14 @@ final class OtherTvs {
 
     /** Asks in a row without an answer after which a TV leaves the list. */
     static final int SILENT_ROUNDS = 2;
-    /** A TCP connection to the announced port, within 2 s (on the Wi-Fi past a VPN, as the shows go). */
+    /**
+     * A TCP connection to the announced port, within 2 s (on the Wi-Fi past a VPN, as the shows go). A Miracast sink's
+     * MS-MICE port is not asked: a connection there starts a session (the sink waits for our name, and a strict one
+     * gives up its listening on a connection that says nothing), so it stays until its goodbye.
+     */
     static final Answers TCP_ANSWERS = t -> {
         if (t.address == null || t.address.isEmpty() || t.port <= 0) return true;   // nothing to ask: kept
+        if (OtherTv.MICE.equals(t.way) || OtherTv.MIRACAST.equals(t.way)) return true;
         try (java.net.Socket s = new java.net.Socket()) {
             bind(s, t.address);
             s.connect(new java.net.InetSocketAddress(t.address, t.port), 2000);
