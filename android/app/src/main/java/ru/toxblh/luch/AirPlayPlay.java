@@ -738,7 +738,7 @@ final class AirPlayPlay implements OtherLink.Player {
      * asked of the TV (as luchd, on every TV: photoUp): a TV gone is found at the next photo or stop.
      */
     private void photo(AirPlayConn c, OtherLink.Item item) throws IOException {
-        if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO)) {
+        if (!c.sealed() || !OtherTv.bit(features(), OtherTv.F_PHOTO) || photoRefused) {
             // a TV that mirrors shows it as a still picture (luchd's still.rs)
             if (AirPlayStills.possible(tv, features())) {
                 still(item);
@@ -769,8 +769,18 @@ final class AirPlayPlay implements OtherLink.Player {
             pos = -1;
             dur = 0;
         }
-        putPhoto(c, jpeg);
+        try {
+            putPhoto(c, jpeg);
+        } catch (Link.Failure refused) {
+            // a TV that announces photos and refuses PUT /photo mirrors it as a still, as luchd does on NO_PHOTO
+            if (!AirPlayStills.possible(tv, features())) throw refused;
+            photoRefused = true;
+            still(item);
+        }
     }
+
+    /** The TV refused PUT /photo once: the rest of the photos go as stills at once. */
+    private volatile boolean photoRefused;
 
     /** A photo as a still over a mirroring session of its own (AirPlayStills), made at the first one. */
     private void still(OtherLink.Item item) throws IOException {
