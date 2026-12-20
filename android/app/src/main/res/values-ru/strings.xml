@@ -323,6 +323,7 @@
     <string name="cast_mismatch">Проверка кода не прошла: в сети что-то стоит между телефоном и телевизором</string>
     <string name="cast_forget">Забыть сопряжение</string>
     <string name="cast_no_viewer">На телефоне нет приложения для этого файла</string>
+    <string name="share_no_office_app">На этом телефоне нет приложения, которое открывает %1$s. Установите приложение, которое его читает (офисное), и поделитесь файлом снова: на ТВ покажется его экран.</string>
     <string name="pair_code_channel">Сопряжение с ТВ</string>
     <string name="pair_code_title">Сопряжение с «%s»</string>
     <string name="pair_code_text">Введите шесть цифр с экрана телевизора. В следующий раз он пустит этот телефон без вопроса.</string>

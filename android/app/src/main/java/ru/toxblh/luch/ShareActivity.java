@@ -75,6 +75,12 @@ public class ShareActivity extends Activity implements CastService.Progress {
                 SharePlan.Thing t = plan.things.get(0);
                 view = uris.get(t.index);
                 viewType = t.mime;
+                // nothing here draws an office file: an app of the phone's opens it while the screen is shown; none, no show
+                if (!opensHere(view, viewType)) {
+                    Toast.makeText(this, getString(R.string.share_no_office_app, t.name), Toast.LENGTH_LONG).show();
+                    finish();
+                    return;
+                }
             }
         }
         if (mirror && (MirrorSession.current != null || Sender.active())) {
@@ -92,11 +98,9 @@ public class ShareActivity extends Activity implements CastService.Progress {
         // Receivers mDNS does not bring (a head unit on this phone's hotspot) are asked for one by one (PROTOCOL.md 1b).
         LanSweep.hold(this);
         sweeping = true;
-        // TVs without Luch take videos and photos, not this screen
-        if (!mirror) {
-            OtherDiscovery.hold(this);
-            othersHeld = true;
-        }
+        // TVs without Luch: videos and photos, and this screen where a way of theirs takes it (ScreenSinks)
+        OtherDiscovery.hold(this);
+        othersHeld = true;
         Luch.addListener(changed);
         main.postDelayed(giveUp, LOOK_MS);
         choose();
@@ -172,7 +176,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
     /** The TVs this share can go to: Luch receivers, and for anything but this screen the TVs without Luch too. */
     private List<Luch.Receiver> tvs() {
-        return mirror ? Luch.receivers() : OtherTvs.listedForFiles(Luch.receivers());
+        return mirror ? OtherTvs.listedForScreen(Luch.receivers()) : OtherTvs.listedForFiles(Luch.receivers());
     }
 
     private String last() {
@@ -282,6 +286,16 @@ public class ShareActivity extends Activity implements CastService.Progress {
         }
         pending = null;
         finish(); // back to the gallery it came from
+    }
+
+    /** Whether an app of this phone opens {@code uri} ({@code type}): the manifest's queries let it be seen. */
+    private boolean opensHere(Uri uri, String type) {
+        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            return i.resolveActivity(getPackageManager()) != null;
+        } catch (RuntimeException e) {
+            return true;   // asked again when it opens, and said then (cast_no_viewer)
+        }
     }
 
     /** The document, in this phone's own viewer, which the receiver now shows with the rest of the screen. */

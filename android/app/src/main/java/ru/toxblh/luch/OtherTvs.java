@@ -427,6 +427,20 @@ final class OtherTvs {
         return out;
     }
 
+    /**
+     * The TVs this phone's screen can go to: the Luch receivers, then the TVs without Luch with a way a ScreenSink
+     * takes (an office file opened here while the screen is shown, the share sheet's "Show screen").
+     */
+    static List<Luch.Receiver> listedForScreen(List<Luch.Receiver> luch) {
+        List<Luch.Receiver> out = new ArrayList<>(luch);
+        for (Row r : rows(luch)) {
+            boolean screen = false;
+            for (OtherTv t : r.ways) screen |= ScreenSinks.takes(t);
+            if (screen) out.add(r.receiver);
+        }
+        return out;
+    }
+
     /** The TVs the lists show: the Luch receivers, then the TVs without Luch. */
     static List<Luch.Receiver> listed(List<Luch.Receiver> luch) {
         List<Luch.Receiver> out = new ArrayList<>(luch);

@@ -281,4 +281,35 @@ public class OtherTvsTest {
         // DLNA also shows the screen now (DlnaScreen), seconds late
         assertEquals(Arrays.asList("mirror", "media"), Ways.badges(Ways.chosen(ways, null), true));
     }
+
+    /**
+     * The TVs an office file (opened here while the screen is shown) can go to: those a way of theirs shows the screen
+     * on; the files' list has the Miracast TVs only where the phone makes their files into the stream.
+     */
+    @Test
+    public void theScreensListHasTheTvsThatTakeTheScreen() throws Exception {
+        OtherTvs.goneAll("");
+        OtherTv cast = OtherTv.cast(txt("id", "c7", "fn", "Living room TV"), "x", "192.168.1.47", 8009);
+        OtherTv mice = OtherTv.mice(txt(), "Den TV", "192.168.1.48", 7250);
+        OtherTv air = OtherTv.airplay(txt("deviceid", "AB", "features", "0x1"), "Old speaker", "192.168.1.46", 7000);
+        OtherTvs.found("test:c7", cast);
+        OtherTvs.found("test:m8", mice);
+        OtherTvs.found("test:a6", air);
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        List<String> screen = new java.util.ArrayList<>(), files = new java.util.ArrayList<>();
+        for (Luch.Receiver r : OtherTvs.listedForScreen(Collections.emptyList())) screen.add(r.name);
+        for (Luch.Receiver r : OtherTvs.listedForFiles(Collections.emptyList())) files.add(r.name);
+        assertTrue(screen.toString(), screen.contains("Living room TV") && screen.contains("Den TV"));
+        assertFalse("no screen by AirPlay without mirroring", screen.contains("Old speaker"));
+        assertFalse("no stills, no files by Miracast", files.contains("Den TV"));
+        AirPlayStills.coder = (jpeg, w, h) -> new byte[0];
+        try {
+            files.clear();
+            for (Luch.Receiver r : OtherTvs.listedForFiles(Collections.emptyList())) files.add(r.name);
+            assertTrue(files.contains("Den TV"));
+        } finally {
+            AirPlayStills.coder = null;
+            OtherTvs.goneAll("test:");
+        }
+    }
 }
