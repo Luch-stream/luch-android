@@ -31,13 +31,10 @@ final class AirPlayStills {
     private final Link.Ui ui;
     /** The session, and the one being opened (its pairing may wait for a code): a Stop closes either without the lock. */
     private volatile AirPlayScreen screen, opening;
-    private ScreenSink.Format format;
-    private final AirPlayStill.Turns turns = new AirPlayStill.Turns(null);
+    /** The pictures kept up on it (ScreenStills). */
+    private volatile ScreenStills stills;
     private volatile boolean closed, ended;
     private volatile String endedWhy;
-    private Thread again;
-    private final Object wake = new Object();
-    private volatile boolean keyAsked;
 
     AirPlayStills(OtherTv tv, Link.Ui ui) {
         this.tv = tv;
@@ -54,19 +51,21 @@ final class AirPlayStills {
     synchronized void show(byte[] jpeg) throws IOException {
         if (closed) throw new IOException("closed");
         if (ended) throw new IOException(endedWhy != null ? endedWhy : "the TV ended the photos");
-        Coder c = coder;
-        if (c == null) throw new Link.Failure("unsupported", AirPlayPlay.NO_PHOTO);
+        if (coder == null) throw new Link.Failure("unsupported", AirPlayPlay.NO_PHOTO);
         if (screen == null) {
             AirPlayScreen s = new AirPlayScreen(tv, ui);
-            s.onKeyFrameWanted(this::keyWanted);
+            s.onKeyFrameWanted(() -> {
+                ScreenStills st = stills;
+                if (st != null) st.keyWanted();
+            });
             s.onEnded(why -> {
                 endedWhy = why;
                 ended = true;
-                synchronized (wake) {
-                    wake.notifyAll();
-                }
+                ScreenStills st = stills;
+                if (st != null) st.close();
             });
             opening = s;
+            ScreenSink.Format format;
             try {
                 if (closed) throw new IOException("closed");
                 format = s.open(MAX_W, MAX_H, Collections.singleton(AirPlayMirror.AVC), false);
@@ -78,57 +77,15 @@ final class AirPlayStills {
                 s.close();
                 throw new IOException("closed");
             }
-            again = new Thread(this::keepUp, "luch-airplay-stills");
-            again.setDaemon(true);
-            again.start();
+            stills = new ScreenStills(s, format, BURST, againMs);
         }
-        byte[] au = c.encode(jpeg, format.width, format.height);
-        byte[][] pair = AirPlayStill.pair(au);
-        if (pair == null) throw new IOException("the still's encoder made no IDR picture the TV can be given twice");
-        turns.show(pair);
-        for (int i = 0; i < BURST; i++) send();
-    }
-
-    private void send() throws IOException {
-        byte[] p = turns.next();
-        AirPlayScreen s = screen;
-        if (p != null && s != null) s.video(p, System.nanoTime(), true, null);
-    }
-
-    private void keyWanted() {
-        keyAsked = true;
-        synchronized (wake) {
-            wake.notifyAll();
-        }
-    }
-
-    /** The picture again on each key-frame request and every {@link #againMs}. */
-    private void keepUp() {
-        while (!closed && !ended) {
-            synchronized (wake) {
-                try {
-                    if (!keyAsked) wake.wait(againMs);
-                } catch (InterruptedException e) {
-                    return;
-                }
-            }
-            keyAsked = false;
-            if (closed || ended) return;
-            try {
-                synchronized (this) {
-                    send();
-                }
-            } catch (IOException gone) {
-                return;
-            }
-        }
+        stills.show(jpeg);
     }
 
     void close() {
         closed = true;
-        synchronized (wake) {
-            wake.notifyAll();
-        }
+        ScreenStills st = stills;
+        if (st != null) st.close();
         // not under the lock: show() holds it through the open, the pairing and its code included
         AirPlayScreen o = opening, s = screen;
         screen = null;
