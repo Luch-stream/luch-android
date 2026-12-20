@@ -43,6 +43,9 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private AlertDialog dialog;
     private boolean browsing, sweeping, othersHeld;
     private boolean picking, mirrored;
+    /** The TVs in the open list; it grows as the looks find more (TVs without Luch come a few seconds later). */
+    private final List<Luch.Receiver> picks = new java.util.ArrayList<>();
+    private android.widget.BaseAdapter pickRows;
     private final Luch.Listener changed = () -> main.post(this::choose);
     private boolean waited;
     private final Runnable giveUp = () -> {
@@ -108,8 +111,17 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
     /** The only receiver at once, a list of several, or a wait while none is found yet. */
     private void choose() {
-        if (pending != null || picking || isFinishing()) return;
+        if (pending != null || isFinishing()) return;
         List<Luch.Receiver> found = ReceiverChoice.order(tvs(), last());
+        if (picking) {
+            // the list open is kept up to date: one found after it opened is added, one gone is taken away
+            if (pickRows != null && !found.isEmpty() && !ReceiverChoice.sameIds(picks, found)) {
+                picks.clear();
+                picks.addAll(found);
+                pickRows.notifyDataSetChanged();
+            }
+            return;
+        }
         if (found.isEmpty()) {
             if (dialog == null) dialog = progress(getString(R.string.share_looking));
             return;
@@ -133,16 +145,18 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         picking = true;
+        picks.clear();
+        picks.addAll(found);
         // Each TV with the way it is reached and what that can do (Ways).
         android.widget.BaseAdapter rows = new android.widget.BaseAdapter() {
             @Override
             public int getCount() {
-                return found.size();
+                return picks.size();
             }
 
             @Override
             public Object getItem(int i) {
-                return found.get(i);
+                return picks.get(i);
             }
 
             @Override
@@ -152,7 +166,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
             @Override
             public android.view.View getView(int i, android.view.View old, android.view.ViewGroup parent) {
-                Luch.Receiver r = found.get(i);
+                Luch.Receiver r = picks.get(i);
                 android.widget.LinearLayout col = new android.widget.LinearLayout(ShareActivity.this);
                 col.setOrientation(android.widget.LinearLayout.VERTICAL);
                 int p = Ui.dp(ShareActivity.this, 24);
@@ -169,9 +183,10 @@ public class ShareActivity extends Activity implements CastService.Progress {
         };
         dialog = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.share_pick)
-                .setAdapter(rows, (d, which) -> go(found.get(which)))
+                .setAdapter(rows, (d, which) -> go(picks.get(which)))
                 .setOnCancelListener(d -> finish())
                 .show();
+        pickRows = rows;
     }
 
     /** The TVs this share can go to: Luch receivers, and for anything but this screen the TVs without Luch too. */

@@ -28,6 +28,13 @@ final class ReceiverChoice {
         return out;
     }
 
+    /** Whether two lists hold the same TVs in the same order (an open list is redrawn only when they differ). */
+    static boolean sameIds(List<Luch.Receiver> a, List<Luch.Receiver> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!a.get(i).id.equals(b.get(i).id)) return false;
+        return true;
+    }
+
     /** The receiver to go to without asking: the only one there is; null when the person picks. */
     static Luch.Receiver auto(List<Luch.Receiver> ordered) {
         return ordered.size() == 1 ? ordered.get(0) : null;
