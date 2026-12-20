@@ -159,12 +159,16 @@ final class OtherTvs {
         return beside(r, found());
     }
 
-    /** {@code found} by address (as {@link #key}), each way once, a device seen on IPv6 and IPv4 kept by its IPv4. */
+    /**
+     * {@code found} by address (as {@link #key}), each way once, a device seen on IPv6 and IPv4 kept by its IPv4. A
+     * device announced again under another name (restarted on another port) is kept by its latest announcement: the
+     * one before may never say goodbye.
+     */
     private static Map<String, List<OtherTv>> byAddress(List<OtherTv> found) {
         Map<String, OtherTv> byId = new LinkedHashMap<>();
         for (OtherTv t : found) {
             OtherTv seen = byId.get(t.id);
-            if (seen == null || (!ipv4(seen.address) && ipv4(t.address))) byId.put(t.id, t);
+            if (seen == null || ipv4(t.address) || !ipv4(seen.address)) byId.put(t.id, t);   // keeps its place
         }
         Map<String, List<OtherTv>> byAddress = new LinkedHashMap<>();
         for (OtherTv t : byId.values()) {

@@ -214,6 +214,18 @@ public class OtherTvsTest {
         assertTrue(OtherTvs.rows(Collections.emptyList()).isEmpty());
     }
 
+    /** A sink announced again under another name and port (restarted) is reached at the latest; the old one is gone. */
+    @Test
+    public void aTvAnnouncedAgainIsReachedAtItsLatestPort() {
+        java.util.Map<String, String> t = txt("container_id", "{3f2504e0-4f89-11d3-9a0c-0305e82c3301}");
+        OtherTv before = OtherTv.mice(t, "Fake Miracast C", "192.168.5.84", 40291);
+        OtherTv after = OtherTv.mice(t, "Fake Miracast F", "192.168.5.84", 37329);
+        List<OtherTvs.Row> rows = OtherTvs.rows(java.util.Arrays.asList(before, after),
+                Collections.<Luch.Receiver>emptyList());
+        assertEquals(1, rows.size());
+        assertEquals(37329, rows.get(0).ways.get(0).port);
+    }
+
     /** A Miracast sink's MS-MICE port is never connected to just to ask: a connection there starts its session. */
     @Test
     public void aMiracastSinkIsNotAskedOverItsSessionPort() throws Exception {
