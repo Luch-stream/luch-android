@@ -25,12 +25,13 @@ import java.util.Set;
  * Looks for TVs without Luch while a list of TVs is on the screen (the TVs page, the gallery, the share screen):
  * Google Cast devices, AirPlay receivers and Miracast sinks on the network (MS-MICE) by mDNS (NsdManager), DLNA renderers by SSDP (an M-SEARCH, then each
  * new one's description). What it finds goes to {@link OtherTvs}; when the last screen lets go, the look stops and
- * forgets them (nothing would say when they go). {@code _raop._tcp} is not looked for: it is AirPlay's sound, which
- * the phone does not send; a TV that takes videos announces {@code _airplay._tcp}.
+ * forgets them (nothing would say when they go). {@code _raop._tcp} lists no TV (it is AirPlay's sound, which the
+ * phone does not send; a TV that takes videos announces {@code _airplay._tcp}): its port is the old way's RTSP port.
  */
 final class OtherDiscovery {
-    static final String TYPE_CAST = "_googlecast._tcp", TYPE_AIRPLAY = "_airplay._tcp", TYPE_MICE = "_display._tcp";
-    private static final String[] TYPES = {TYPE_CAST, TYPE_AIRPLAY, TYPE_MICE};
+    static final String TYPE_CAST = "_googlecast._tcp", TYPE_AIRPLAY = "_airplay._tcp", TYPE_MICE = "_display._tcp",
+            TYPE_RAOP = "_raop._tcp";
+    private static final String[] TYPES = {TYPE_CAST, TYPE_AIRPLAY, TYPE_MICE, TYPE_RAOP};
     /** M-SEARCH again this often while looking: a TV switched on later answers the next one. */
     private static final long SEARCH_EVERY_MS = 30_000;
 
@@ -306,6 +307,10 @@ final class OtherDiscovery {
         // as Luch's receivers are picked (IPv4 first, PROTOCOL.md 2), so one TV with both is one TV in the list
         String host = Compat.nsdHost(context, s);
         if (host.isEmpty()) return;
+        if (type.contains("_raop")) {
+            OtherTvs.raop(s.getServiceName(), host, s.getPort());
+            return;
+        }
         String base = type.contains("googlecast") ? TYPE_CAST : type.contains("_display") ? TYPE_MICE : TYPE_AIRPLAY;
         OtherTv t = TYPE_CAST.equals(base) ? OtherTv.cast(txt, s.getServiceName(), host, s.getPort())
                 : TYPE_MICE.equals(base) ? OtherTv.mice(txt, s.getServiceName(), host, s.getPort())

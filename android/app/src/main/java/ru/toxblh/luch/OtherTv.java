@@ -87,6 +87,22 @@ final class OtherTv {
     }
 
     /**
+     * The device id in a {@code _raop._tcp} instance name ({@code "AABBCC001122@Living room TV"}) as the AirPlay TXT's
+     * {@code deviceid} reads, lower case ({@code "aa:bb:cc:00:11:22"}); null for a name without one.
+     */
+    static String raopDevice(String instance) {
+        if (instance == null) return null;
+        int at = instance.indexOf('@');
+        if (at != 12 || !instance.substring(0, 12).matches("[0-9A-Fa-f]{12}")) return null;
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 12; i += 2) {
+            if (i > 0) b.append(':');
+            b.append(instance, i, i + 2);
+        }
+        return b.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /**
      * A Miracast sink on the network from its {@code _display._tcp} announcement, as luchd's wfd::mice::device: the
      * instance name is its name, {@code container_id} its stable id (MS-MICE 3.1.3; braces dropped, lower case); one
      * without a container id is known by its name and address. Null without an address.

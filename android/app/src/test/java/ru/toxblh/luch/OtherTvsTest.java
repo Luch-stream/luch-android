@@ -312,4 +312,38 @@ public class OtherTvsTest {
             OtherTvs.goneAll("test:");
         }
     }
+
+    /**
+     * The old way's RTSP is on the TV's _raop._tcp port, which may be neither its _airplay._tcp port (AirPlay 1's web
+     * server there) nor XGIMI's 7001: the RAOP announcement ("<device id>@<name>") gives it to the AirPlay TV of that
+     * device id at that address, whichever is found first.
+     */
+    @Test
+    public void theRaopAnnouncementGivesTheOldWayItsRtspPort() throws Exception {
+        OtherTvs.goneAll("");
+        assertEquals("aa:bb:cc:00:11:22", OtherTv.raopDevice("AABBCC001122@Living room TV"));
+        assertNull(OtherTv.raopDevice("Living room TV"));
+        OtherTvs.raop("AABBCC001122@Living room TV", "192.168.1.40", 5000);
+        OtherTvs.found("test:air", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000));
+        OtherTvs.found("test:other", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:33", "features", "0x527FFFF7,0x1E"),
+                "Bedroom TV", "192.168.1.41", 7000));
+        // heard after its TV: the one found already gets it; another address's TV of that id does not
+        OtherTvs.raop("AABBCC001133@Bedroom TV", "192.168.1.99", 5001);
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        Map<String, Integer> ports = new java.util.HashMap<>();
+        for (OtherTv t : OtherTvs.found()) ports.put(t.name, AirPlayLegacy.rtspPort(t));
+        assertEquals(Integer.valueOf(5000), ports.get("Living room TV"));
+        assertEquals(Integer.valueOf(7000), ports.get("Bedroom TV"));
+        OtherTvs.raop("AABBCC001133@Bedroom TV", "192.168.1.41", 5001);
+        for (OtherTv t : OtherTvs.found()) ports.put(t.name, AirPlayLegacy.rtspPort(t));
+        assertEquals(Integer.valueOf(5001), ports.get("Bedroom TV"));
+        // the look stopped: forgotten with the TVs
+        OtherTvs.goneAll("");
+        OtherTvs.found("test:air", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000));
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        assertEquals(7000, AirPlayLegacy.rtspPort(OtherTvs.found().get(0)));
+        OtherTvs.goneAll("");
+    }
 }
