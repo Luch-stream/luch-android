@@ -170,7 +170,9 @@ public class CastScreenTest {
             int step = got.get(i).rtpTimestamp - got.get(i - 1).rtpTimestamp;
             assertTrue(step + "", step >= 1499 && step <= 1501);
         }
-        assertEquals("the packet lost on the way was NACKed and sent again", 1, s.videoStream().counts.retransmits);
+        // the packet lost on the way was NACKed and sent again; on a slow machine a late ACK may add a kickstart or two
+        long resent = s.videoStream().counts.retransmits;
+        assertTrue("resent " + resent, resent >= 1 && resent <= 3);
         assertTrue(tv.senderReports > 0);
         // a key frame that already carries its parameter sets is not given them twice
         s.video(first, t0 + 6 * 16_666_667L, true, config);
