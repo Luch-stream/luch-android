@@ -87,17 +87,21 @@ final class OtherTv {
     }
 
     /**
-     * The device id in a {@code _raop._tcp} instance name ({@code "AABBCC001122@Living room TV"}) as the AirPlay TXT's
+     * The device id in a {@code _raop._tcp} instance name ({@code "AABBCC001122@Living room TV"}, or the id with colons) as the AirPlay TXT's
      * {@code deviceid} reads, lower case ({@code "aa:bb:cc:00:11:22"}); null for a name without one.
      */
     static String raopDevice(String instance) {
         if (instance == null) return null;
         int at = instance.indexOf('@');
-        if (at != 12 || !instance.substring(0, 12).matches("[0-9A-Fa-f]{12}")) return null;
+        if (at < 0) return null;
+        // "AABBCC001122@…", or with colons or dashes as XGIMI's receiver names it ("8A:0F:5A:41:CE:5E@…")
+        String hex = instance.substring(0, at);
+        if (hex.matches("[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}")) hex = hex.replaceAll("[:-]", "");
+        if (!hex.matches("[0-9A-Fa-f]{12}")) return null;
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < 12; i += 2) {
             if (i > 0) b.append(':');
-            b.append(instance, i, i + 2);
+            b.append(hex, i, i + 2);
         }
         return b.toString().toLowerCase(Locale.ROOT);
     }
