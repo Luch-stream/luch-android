@@ -274,6 +274,8 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_page">Pagina %d</string>
     <string name="cast_prev">Indietro</string>
     <string name="cast_next">Avanti</string>
+    <string name="cast_blank">Schermo nero</string>
+    <string name="cast_unblank">Mostra la pagina</string>
     <string name="cast_pause">Pausa</string>
     <string name="cast_play">Riproduci</string>
     <string name="cast_youtube">In riproduzione su YouTube su “%s”</string>

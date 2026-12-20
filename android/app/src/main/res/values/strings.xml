@@ -276,6 +276,8 @@
     <string name="cast_page">Page %d</string>
     <string name="cast_prev">Back</string>
     <string name="cast_next">Next</string>
+    <string name="cast_blank">Black screen</string>
+    <string name="cast_unblank">Show the page</string>
     <string name="cast_pause">Pause</string>
     <string name="cast_play">Play</string>
     <string name="cast_youtube">Playing in YouTube on “%s”</string>
