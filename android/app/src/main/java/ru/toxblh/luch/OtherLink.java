@@ -171,6 +171,12 @@ final class OtherLink implements TvLink {
     private volatile JSONArray photos;
     private volatile int photoIndex;
     private volatile boolean media;
+    /**
+     * A presentation (a {@code doc} with its {@code pages}): its pages are the pictures, turned by {@code doc_page} and
+     * told back as {@code doc_page}; {@code blank} shows {@link #blankPage} (a black picture made on the phone).
+     */
+    private volatile boolean doc, blanked;
+    private volatile JSONObject blankPage;
     /** When the TV last answered (ms on {@link #now}). */
     private volatile long alive = now();
     private String lastState = "";
@@ -205,6 +211,9 @@ final class OtherLink implements TvLink {
             case OtherTv.CAST: return new OtherLink(tv, new CastV2.Player(tv));
             case OtherTv.DLNA: return new OtherLink(tv, new Dlna.Player(tv));
             case OtherTv.AIRPLAY: return new OtherLink(tv, new AirPlayPlay(tv));
+            // Miracast: the files made into the screen stream on the phone
+            case OtherTv.MICE:
+            case OtherTv.MIRACAST: return new OtherLink(tv, new ScreenPlay(tv));
             default: throw new IOException("no way to " + tv.way);
         }
     }
@@ -276,7 +285,10 @@ final class OtherLink implements TvLink {
     @Override
     public JSONObject request(JSONObject msg, String ok, Link.Ui ui) throws IOException, JSONException {
         showMessage(msg);
-        return new JSONObject().put("t", ok);
+        JSONObject r = new JSONObject().put("t", ok);
+        JSONArray pages = msg.optJSONArray("pages");
+        if ("doc".equals(msg.optString("t")) && pages != null) r.put("pages", pages.length());
+        return r;
     }
 
     @Override
@@ -300,17 +312,32 @@ final class OtherLink implements TvLink {
                     inbox.add(new JSONObject().put("t", "photo".equals(what) ? "photo_ready" : "media_ready"));
                     break;
                 }
-                case "photo_index": {
+                case "photo_index":
+                case "doc_page": {
+                    if ("doc_page".equals(m.optString("t")) && !doc) {
+                        // nothing like it on these TVs: as an older receiver, "unknown", so the phone stops asking
+                        inbox.add(new JSONObject().put("t", "error").put("code", "unknown").put("for", "doc_page"));
+                        break;
+                    }
                     int was = photoIndex;
+                    boolean wasBlank = blanked;
                     try {
-                        showPhoto(m.optInt("index"));
+                        showPhoto(m.optInt(doc ? "page" : "index"));
+                        if (wasBlank) {
+                            blanked = false;
+                            inbox.add(new JSONObject().put("t", "blank").put("on", false));
+                        }
                     } catch (IOException refused) {
                         if (closed) throw refused;
                         // the picture before stays up: the phone is told which, as a receiver tells its index
-                        inbox.add(new JSONObject().put("t", "photo_index").put("index", was));
+                        inbox.add(doc ? new JSONObject().put("t", "doc_page").put("page", was)
+                                : new JSONObject().put("t", "photo_index").put("index", was));
                     }
                     break;
                 }
+                case "blank":
+                    blank(m.optBoolean("on", !blanked));
+                    break;
                 case "media_cmd":
                     mediaCommand(m);
                     break;
@@ -322,7 +349,6 @@ final class OtherLink implements TvLink {
                     volumeAsked(m);
                     break;
                 case "photo_view":
-                case "doc_page":
                     // nothing like it on these TVs: as an older receiver, "unknown", so the phone stops asking
                     inbox.add(new JSONObject().put("t", "error").put("code", "unknown").put("for", m.optString("t")));
                     break;
@@ -387,8 +413,22 @@ final class OtherLink implements TvLink {
             synchronized (this) {
                 photos = items;
                 media = false;
+                doc = false;
             }
             showPhoto(Math.max(0, Math.min(items.length() - 1, msg.optInt("index"))));
+        } else if ("doc".equals(t) && msg.optJSONArray("pages") != null) {
+            // a presentation as pictures (luchd's album/deck): each page a JPEG made on the phone, shown as a photo
+            if (!tv.can().contains("doc")) throw new Link.Failure("unsupported", tv.way + " shows no documents here");
+            JSONArray pages = msg.optJSONArray("pages");
+            if (pages.length() == 0) throw new Link.Failure("bad_request", "no pages");
+            synchronized (this) {
+                photos = pages;
+                media = false;
+                doc = true;
+                blanked = false;
+                blankPage = msg.optJSONObject("blank");
+            }
+            showPhoto(Math.max(0, Math.min(pages.length() - 1, msg.optInt("page"))));
         } else if ("media".equals(t)) {
             JSONArray src = msg.optJSONArray("src");
             JSONObject s = src == null ? null : src.optJSONObject(0);
@@ -396,6 +436,7 @@ final class OtherLink implements TvLink {
             synchronized (this) {
                 photos = null;
                 media = true;
+                doc = false;
                 lastState = "";
                 double start = msg.optDouble("start", 0);
                 pendingStart = start > 0 && !Double.isNaN(start) ? start : 0;
@@ -490,7 +531,54 @@ final class OtherLink implements TvLink {
             photoRaw = null;
         }
         photoIndex = i;
-        inbox.add(new JSONObject().put("t", "photo_index").put("index", i));
+        inbox.add(doc ? new JSONObject().put("t", "doc_page").put("page", i)
+                : new JSONObject().put("t", "photo_index").put("index", i));
+    }
+
+    /**
+     * A presentation's screen black ({@code on}) with the black picture the phone made, or its page back; told as a
+     * receiver tells it ({@code blank}). Without a black picture (or not a presentation) it is refused as unknown.
+     */
+    private void blank(boolean on) throws IOException, JSONException {
+        JSONObject b = blankPage;
+        if (!doc || b == null) {
+            inbox.add(new JSONObject().put("t", "error").put("code", "unknown").put("for", "blank"));
+            return;
+        }
+        if (on == blanked) {
+            inbox.add(new JSONObject().put("t", "blank").put("on", on));
+            return;
+        }
+        if (on) {
+            Item item = new Item(b.optString("url"), "image/jpeg", b.optString("name", "blank.jpg"), true, false);
+            item.fitted = true;
+            shows++;
+            try {
+                player.show(item);
+            } finally {
+                shows++;
+            }
+            synchronized (this) {
+                photoUrl = player.sendsPhotoBytes() ? null : item.url;
+                photoAt = now();
+                photoChecked = false;
+            }
+        } else {
+            JSONArray items = photos;
+            int i = photoIndex;
+            if (items == null) return;
+            JSONObject it = items.getJSONObject(i);
+            Item item = new Item(it.optString("url"), it.optString("mime"), it.optString("name"), true, false);
+            item.fitted = it.optBoolean("fitted");
+            shows++;
+            try {
+                player.show(item);
+            } finally {
+                shows++;
+            }
+        }
+        blanked = on;
+        inbox.add(new JSONObject().put("t", "blank").put("on", on));
     }
 
     private void mediaCommand(JSONObject m) throws IOException {

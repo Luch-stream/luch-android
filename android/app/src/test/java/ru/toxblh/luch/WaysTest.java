@@ -177,4 +177,25 @@ public class WaysTest {
         for (String w : Ways.ALL) assertTrue(w, new File("src/main/res/drawable/ic_way_" + w + ".xml").isFile());
         for (String b : Ways.BADGES) assertTrue(b, new File("src/main/res/drawable/ic_badge_" + b + ".xml").isFile());
     }
+
+    /**
+     * Files: Luch, Cast, DLNA, AirPlay as before, then Miracast (made into its screen stream on the phone) only when no
+     * other way does them or picked by hand; the screen keeps Miracast on the network next to Cast.
+     */
+    @Test
+    public void filesGoByMiracastLastOfAll() {
+        List<String> files = Arrays.asList("media", "photo", "doc");
+        Ways.Way mice = new Ways.Way("mice", "mice:1", Arrays.asList("mirror", "media", "photo", "doc"));
+        Ways.Way direct = new Ways.Way("miracast", "miracast:1", Arrays.asList("mirror", "media", "photo", "doc"));
+        Ways.Way dlna = new Ways.Way("dlna", "dlna:1", Arrays.asList("media", "photo", "doc", "volume"));
+        Ways.Way air = new Ways.Way("airplay", "airplay:1", Arrays.asList("mirror", "media", "photo", "doc"));
+        for (String need : files) {
+            assertEquals("dlna", Ways.forShow(Arrays.asList(mice, direct, dlna), null, need).key);
+            assertEquals("airplay", Ways.forShow(Arrays.asList(mice, direct, air), null, need).key);
+            assertEquals("mice", Ways.forShow(Arrays.asList(direct, mice), null, need).key);
+            assertEquals("picked by hand", "mice", Ways.forShow(Arrays.asList(mice, dlna), "mice", need).key);
+        }
+        assertEquals("mice", Ways.forShow(Arrays.asList(mice, dlna, air), null, "mirror").key);
+        assertEquals("dlna", Ways.chosen(Arrays.asList(mice, dlna), null).key);
+    }
 }

@@ -159,12 +159,16 @@ final class OtherTvs {
         return beside(r, found());
     }
 
-    /** {@code found} by address (as {@link #key}), each way once, a device seen on IPv6 and IPv4 kept by its IPv4. */
+    /**
+     * {@code found} by address (as {@link #key}), each way once, a device seen on IPv6 and IPv4 kept by its IPv4. A
+     * device announced again under another name (restarted on another port) is kept by its latest announcement: the
+     * one before may never say goodbye.
+     */
     private static Map<String, List<OtherTv>> byAddress(List<OtherTv> found) {
         Map<String, OtherTv> byId = new LinkedHashMap<>();
         for (OtherTv t : found) {
             OtherTv seen = byId.get(t.id);
-            if (seen == null || (!ipv4(seen.address) && ipv4(t.address))) byId.put(t.id, t);
+            if (seen == null || ipv4(t.address) || !ipv4(seen.address)) byId.put(t.id, t);   // keeps its place
         }
         Map<String, List<OtherTv>> byAddress = new LinkedHashMap<>();
         for (OtherTv t : byId.values()) {
@@ -245,6 +249,8 @@ final class OtherTvs {
         boolean differs, fresh;
         RECHECK.seen(key);
         synchronized (FOUND) {
+            Object[] raop = OtherTv.AIRPLAY.equals(t.way) ? RAOP.get(t.id) : null;
+            if (raop != null && java.util.Objects.equals(key((String) raop[0]), key(t.address))) t.raopPort = (int) raop[1];
             differs = !t.equals(FOUND.put(key, t));
             SILENT.remove(key);
             fresh = !SINCE.containsKey(key);
@@ -261,6 +267,25 @@ final class OtherTvs {
             }
         }
         if (differs && !fresh) tell();
+    }
+
+    /** The _raop._tcp ports heard, by the AirPlay id of their device: its address and the port. */
+    private static final Map<String, Object[]> RAOP = new java.util.HashMap<>();
+
+    /**
+     * A {@code _raop._tcp} announcement ({@code "<device id>@<name>"}): its port is the old way's RTSP port of the
+     * AirPlay TV of that device id at that address (AirPlayLegacy.rtspPort), heard before it or after.
+     */
+    static void raop(String instance, String address, int port) {
+        String device = OtherTv.raopDevice(instance);
+        if (device == null || port <= 0 || address == null) return;
+        String id = "airplay:" + device;
+        synchronized (FOUND) {
+            RAOP.put(id, new Object[] {address, port});
+            for (OtherTv t : FOUND.values()) {
+                if (t.id.equals(id) && java.util.Objects.equals(key(address), key(t.address))) t.raopPort = port;
+            }
+        }
     }
 
     private static long now() {
@@ -286,9 +311,14 @@ final class OtherTvs {
 
     /** Asks in a row without an answer after which a TV leaves the list. */
     static final int SILENT_ROUNDS = 2;
-    /** A TCP connection to the announced port, within 2 s (on the Wi-Fi past a VPN, as the shows go). */
+    /**
+     * A TCP connection to the announced port, within 2 s (on the Wi-Fi past a VPN, as the shows go). A Miracast sink's
+     * MS-MICE port is not asked: a connection there starts a session (the sink waits for our name, and a strict one
+     * gives up its listening on a connection that says nothing), so it stays until its goodbye.
+     */
     static final Answers TCP_ANSWERS = t -> {
         if (t.address == null || t.address.isEmpty() || t.port <= 0) return true;   // nothing to ask: kept
+        if (OtherTv.MICE.equals(t.way) || OtherTv.MIRACAST.equals(t.way)) return true;
         try (java.net.Socket s = new java.net.Socket()) {
             bind(s, t.address);
             s.connect(new java.net.InetSocketAddress(t.address, t.port), 2000);
@@ -368,6 +398,7 @@ final class OtherTvs {
     static void goneAll(String prefix) {
         boolean differs = false;
         synchronized (FOUND) {
+            if ("mdns:".startsWith(prefix)) RAOP.clear();
             for (java.util.Iterator<String> i = FOUND.keySet().iterator(); i.hasNext(); ) {
                 String k = i.next();
                 if (k.startsWith(prefix)) {
@@ -417,8 +448,26 @@ final class OtherTvs {
         List<Luch.Receiver> out = new ArrayList<>(luch);
         for (Row r : rows(luch)) {
             boolean files = false;
-            for (OtherTv t : r.ways) files |= !OtherTv.MICE.equals(t.way) && !OtherTv.MIRACAST.equals(t.way);
+            // a Miracast TV takes files where the phone makes them into its screen stream (ScreenPlay)
+            for (OtherTv t : r.ways) {
+                files |= !OtherTv.MICE.equals(t.way) && !OtherTv.MIRACAST.equals(t.way) || t.can().contains("photo")
+                        || t.can().contains("media");
+            }
             if (files) out.add(r.receiver);
+        }
+        return out;
+    }
+
+    /**
+     * The TVs this phone's screen can go to: the Luch receivers, then the TVs without Luch with a way a ScreenSink
+     * takes (an office file opened here while the screen is shown, the share sheet's "Show screen").
+     */
+    static List<Luch.Receiver> listedForScreen(List<Luch.Receiver> luch) {
+        List<Luch.Receiver> out = new ArrayList<>(luch);
+        for (Row r : rows(luch)) {
+            boolean screen = false;
+            for (OtherTv t : r.ways) screen |= ScreenSinks.takes(t);
+            if (screen) out.add(r.receiver);
         }
         return out;
     }

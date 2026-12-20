@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 import org.junit.Test;
 
@@ -213,6 +214,35 @@ public class OtherTvsTest {
         assertTrue(OtherTvs.rows(Collections.emptyList()).isEmpty());
     }
 
+    /** A sink announced again under another name and port (restarted) is reached at the latest; the old one is gone. */
+    @Test
+    public void aTvAnnouncedAgainIsReachedAtItsLatestPort() {
+        java.util.Map<String, String> t = txt("container_id", "{3f2504e0-4f89-11d3-9a0c-0305e82c3301}");
+        OtherTv before = OtherTv.mice(t, "Fake Miracast C", "192.168.5.84", 40291);
+        OtherTv after = OtherTv.mice(t, "Fake Miracast F", "192.168.5.84", 37329);
+        List<OtherTvs.Row> rows = OtherTvs.rows(java.util.Arrays.asList(before, after),
+                Collections.<Luch.Receiver>emptyList());
+        assertEquals(1, rows.size());
+        assertEquals(37329, rows.get(0).ways.get(0).port);
+    }
+
+    /** A Miracast sink's MS-MICE port is never connected to just to ask: a connection there starts its session. */
+    @Test
+    public void aMiracastSinkIsNotAskedOverItsSessionPort() throws Exception {
+        java.net.ServerSocket port = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress());
+        port.setSoTimeout(300);
+        OtherTv sink = OtherTv.mice(txt("container_id", "{3f2504e0-4f89-11d3-9a0c-0305e82c3301}"), "Fake Miracast",
+                "127.0.0.1", port.getLocalPort());
+        assertTrue(OtherTvs.TCP_ANSWERS.answers(sink));
+        try {
+            port.accept().close();
+            fail("the sink was connected to");
+        } catch (java.net.SocketTimeoutException none) {
+            // nothing came
+        }
+        port.close();
+    }
+
     /**
      * A Cast TV gone without a goodbye (Android reports no loss until long after, if ever) leaves once it no longer
      * answers on its port, as luchd keeps and drops one Avahi lost: two asks in a row, a DLNA renderer's two searches.
@@ -280,5 +310,70 @@ public class OtherTvsTest {
         assertEquals("airplay", Ways.chosen(ways, "airplay").key);
         // DLNA also shows the screen now (DlnaScreen), seconds late
         assertEquals(Arrays.asList("mirror", "media"), Ways.badges(Ways.chosen(ways, null), true));
+    }
+
+    /**
+     * The TVs an office file (opened here while the screen is shown) can go to: those a way of theirs shows the screen
+     * on; the files' list has the Miracast TVs only where the phone makes their files into the stream.
+     */
+    @Test
+    public void theScreensListHasTheTvsThatTakeTheScreen() throws Exception {
+        OtherTvs.goneAll("");
+        OtherTv cast = OtherTv.cast(txt("id", "c7", "fn", "Living room TV"), "x", "192.168.1.47", 8009);
+        OtherTv mice = OtherTv.mice(txt(), "Den TV", "192.168.1.48", 7250);
+        OtherTv air = OtherTv.airplay(txt("deviceid", "AB", "features", "0x1"), "Old speaker", "192.168.1.46", 7000);
+        OtherTvs.found("test:c7", cast);
+        OtherTvs.found("test:m8", mice);
+        OtherTvs.found("test:a6", air);
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        List<String> screen = new java.util.ArrayList<>(), files = new java.util.ArrayList<>();
+        for (Luch.Receiver r : OtherTvs.listedForScreen(Collections.emptyList())) screen.add(r.name);
+        for (Luch.Receiver r : OtherTvs.listedForFiles(Collections.emptyList())) files.add(r.name);
+        assertTrue(screen.toString(), screen.contains("Living room TV") && screen.contains("Den TV"));
+        assertFalse("no screen by AirPlay without mirroring", screen.contains("Old speaker"));
+        assertFalse("no stills, no files by Miracast", files.contains("Den TV"));
+        AirPlayStills.coder = (jpeg, w, h) -> new byte[0];
+        try {
+            files.clear();
+            for (Luch.Receiver r : OtherTvs.listedForFiles(Collections.emptyList())) files.add(r.name);
+            assertTrue(files.contains("Den TV"));
+        } finally {
+            AirPlayStills.coder = null;
+            OtherTvs.goneAll("test:");
+        }
+    }
+
+    /**
+     * The old way's RTSP is on the TV's _raop._tcp port, which may be neither its _airplay._tcp port (AirPlay 1's web
+     * server there) nor XGIMI's 7001: the RAOP announcement ("<device id>@<name>") gives it to the AirPlay TV of that
+     * device id at that address, whichever is found first.
+     */
+    @Test
+    public void theRaopAnnouncementGivesTheOldWayItsRtspPort() throws Exception {
+        OtherTvs.goneAll("");
+        assertEquals("aa:bb:cc:00:11:22", OtherTv.raopDevice("AABBCC001122@Living room TV"));
+        assertNull(OtherTv.raopDevice("Living room TV"));
+        OtherTvs.raop("AABBCC001122@Living room TV", "192.168.1.40", 5000);
+        OtherTvs.found("test:air", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000));
+        OtherTvs.found("test:other", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:33", "features", "0x527FFFF7,0x1E"),
+                "Bedroom TV", "192.168.1.41", 7000));
+        // heard after its TV: the one found already gets it; another address's TV of that id does not
+        OtherTvs.raop("AABBCC001133@Bedroom TV", "192.168.1.99", 5001);
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        Map<String, Integer> ports = new java.util.HashMap<>();
+        for (OtherTv t : OtherTvs.found()) ports.put(t.name, AirPlayLegacy.rtspPort(t));
+        assertEquals(Integer.valueOf(5000), ports.get("Living room TV"));
+        assertEquals(Integer.valueOf(7000), ports.get("Bedroom TV"));
+        OtherTvs.raop("AABBCC001133@Bedroom TV", "192.168.1.41", 5001);
+        for (OtherTv t : OtherTvs.found()) ports.put(t.name, AirPlayLegacy.rtspPort(t));
+        assertEquals(Integer.valueOf(5001), ports.get("Bedroom TV"));
+        // the look stopped: forgotten with the TVs
+        OtherTvs.goneAll("");
+        OtherTvs.found("test:air", OtherTv.airplay(txt("deviceid", "AA:BB:CC:00:11:22", "features", "0x527FFFF7,0x1E"),
+                "Living room TV", "192.168.1.40", 7000));
+        Thread.sleep(OtherTvs.SETTLE_MS + 100);
+        assertEquals(7000, AirPlayLegacy.rtspPort(OtherTvs.found().get(0)));
+        OtherTvs.goneAll("");
     }
 }

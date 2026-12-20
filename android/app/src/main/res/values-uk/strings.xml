@@ -274,6 +274,8 @@
     <string name="cast_page">Сторінка %d</string>
     <string name="cast_prev">Назад</string>
     <string name="cast_next">Далі</string>
+    <string name="cast_blank">Чорний екран</string>
+    <string name="cast_unblank">Показати сторінку</string>
     <string name="cast_pause">Пауза</string>
     <string name="cast_play">Відтворити</string>
     <string name="cast_youtube">Відтворюється в YouTube на «%s»</string>
@@ -322,6 +324,7 @@
     <string name="cast_mismatch">Перевірка коду не пройшла: щось у мережі стоїть між цим телефоном і телевізором</string>
     <string name="cast_forget">Забути сполучення</string>
     <string name="cast_no_viewer">Жоден застосунок на цьому телефоні не відкриває цей файл</string>
+    <string name="share_no_office_app">На цьому телефоні немає застосунку, що відкриває %1$s. Встановіть застосунок, який його читає (офісний), і поділіться файлом знову: на ТБ буде показано його екран.</string>
     <string name="pair_code_channel">Сполучення з телевізором</string>
     <string name="pair_code_title">Сполучення з «%s»</string>
     <string name="pair_code_text">Введіть шість цифр, показаних на телевізорі. Наступного разу він впустить цей телефон без запитань.</string>

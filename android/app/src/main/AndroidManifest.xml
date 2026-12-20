@@ -92,6 +92,16 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- An office file shared to a TV is opened in an app of the phone's while its screen is shown (ShareActivity):
+             whether any opens it. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="text/*" />
+        </intent>
         <!-- The TV's own apps a sender may open (PROTOCOL.md 4f). -->
         <package android:name="com.google.android.youtube.tv" />
         <package android:name="com.google.android.youtube" />

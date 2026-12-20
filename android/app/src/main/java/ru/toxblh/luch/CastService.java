@@ -46,7 +46,8 @@ public class CastService extends Service {
     private static final String CHANNEL = "cast";
     private static final int NOTIFICATION = 4;
     private static final String ACTION_STOP = "ru.toxblh.luch.CAST_STOP", ACTION_NEXT = "ru.toxblh.luch.CAST_NEXT",
-            ACTION_PREV = "ru.toxblh.luch.CAST_PREV", ACTION_TOGGLE = "ru.toxblh.luch.CAST_TOGGLE";
+            ACTION_PREV = "ru.toxblh.luch.CAST_PREV", ACTION_TOGGLE = "ru.toxblh.luch.CAST_TOGGLE",
+            ACTION_BLANK = "ru.toxblh.luch.CAST_BLANK";
     private static volatile Session current;
 
     /** What the share screen shows until the TV shows the thing; called on the main thread. */
@@ -904,7 +905,12 @@ public class CastService extends Service {
         private Boolean volumeWantedMuted;
         private boolean volumeQueued;
         private final java.util.concurrent.ExecutorService volumes = java.util.concurrent.Executors.newSingleThreadExecutor();
-        private static final String STOP_ACTION = "stop", MOVE_ACTION = "move";
+        private static final String STOP_ACTION = "stop", MOVE_ACTION = "move", BLANK_ACTION = "blank";
+        /** A presentation's screen is black on the TV (PROTOCOL.md 4h; a TV without Luch: a black picture). */
+        private volatile boolean blanked;
+        /** A PDF's pages made into pictures here for a TV without Luch (luchd's Slides), and what draws them. */
+        private volatile Slides slides;
+        private volatile PdfPages pdfPages;
 
         Session(CastService service, Luch.Receiver to, List<Uri> uris, String text) {
             this.service = service;
@@ -964,6 +970,7 @@ public class CastService extends Service {
                 @Override
                 public void onCustomAction(String action, android.os.Bundle extras) {
                     if (STOP_ACTION.equals(action)) stop();
+                    if (BLANK_ACTION.equals(action)) button(ACTION_BLANK);
                     if (MOVE_ACTION.equals(action)) {
                         service.startActivity(new Intent(service, StatusActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                                 | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(StatusActivity.EXTRA_MOVE, to.id));
@@ -1103,6 +1110,11 @@ public class CastService extends Service {
                     .setState(n.state, n.posMs, n.speed, SystemClock.elapsedRealtime())
                     .addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(STOP_ACTION,
                             service.getString(R.string.action_stop_send), R.drawable.ic_stop).build());
+            if (p.kind == SharePlan.Kind.DOC) {
+                state.addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(BLANK_ACTION,
+                        service.getString(blanked ? R.string.cast_unblank : R.string.cast_blank),
+                        blanked ? R.drawable.ic_badge_mirror : R.drawable.ic_stop).build());
+            }
             // "Move to ▸" (4p): Android 13+ draws the media notification's buttons from these, not its actions
             if (movable(to.id) != null) {
                 state.addCustomAction(new android.media.session.PlaybackState.CustomAction.Builder(MOVE_ACTION,
@@ -1173,7 +1185,10 @@ public class CastService extends Service {
                     movePlan = movedFrom.planForMove(isOther ? other.way : "luch");
                     plan = plan.moved(movePlan.start, movePlan.rate, movePlan.paused);
                 }
-                shown = converted(plan, uris, plan.message(links()), null, move != null);
+                JSONObject msg = plan.message(links());
+                // a TV without Luch is shown a PDF as its pages made into pictures here (luchd's album/deck)
+                if (isOther && plan.kind == SharePlan.Kind.DOC) msg = slides(msg);
+                shown = converted(plan, uris, msg, null, move != null);
                 index = plan.index;
                 turns.reset(index, SystemClock.uptimeMillis());   // the receiver says which photo is up once it shows it
                 paused = plan.paused;
@@ -1290,6 +1305,8 @@ public class CastService extends Service {
         private JSONObject converted(SharePlan p, List<Uri> us, JSONObject msg, String failed, boolean moving)
                 throws JSONException {
             if (p == null || p.kind != SharePlan.Kind.MEDIA || msg == null || server == null) return msg;
+            // a Miracast TV's file is decoded on the phone itself (ScreenPlay): nothing to convert
+            if (isOther && (OtherTv.MICE.equals(other.way) || OtherTv.MIRACAST.equals(other.way))) return msg;
             SharePlan.Thing t = p.things.get(0);
             if (t.isLink() || t.index >= us.size()) return msg;
             long t0 = SystemClock.elapsedRealtime();
@@ -1470,6 +1487,43 @@ public class CastService extends Service {
         }
 
         /** Where the receiver fetches each thing: from here, or (a media link) from the internet itself. */
+        /**
+         * {@code doc}, a PDF's message, with its pages for a TV without Luch (luchd's present.rs Slides): a copy of the
+         * PDF here, its pages made into 1920x1080 JPEGs with black bars when first fetched (the one shown first now,
+         * before the TV is asked; the next two and the one before ahead), served to that TV only, and a black picture
+         * for blanking. OtherLink shows them as photos and turns them by doc_page.
+         */
+        private JSONObject slides(JSONObject doc) throws IOException, JSONException {
+            if (fitDir == null) fitDir = fitDir(service);
+            if (!fitDir.isDirectory() && !fitDir.mkdirs()) throw new IOException("no room for the pages");
+            File pdf = new File(fitDir, "doc.pdf");
+            try (java.io.InputStream in = file(service, uris.get(plan.things.get(0).index)).open(0);
+                 java.io.OutputStream out = new java.io.FileOutputStream(pdf)) {
+                byte[] buf = new byte[1 << 16];
+                for (int k; (k = in.read(buf)) > 0; ) out.write(buf, 0, k);
+            }
+            PdfPages pages = new PdfPages(pdf);
+            pdfPages = pages;
+            int n = pages.count();
+            if (n <= 0) throw new Link.Failure("bad_request", "the PDF has no pages");
+            Slides s = new Slides(new File(fitDir, "slides"), Slides.W, Slides.H, n, pages);
+            slides = s;
+            String host = link.localAddress().getHostAddress();
+            String features = PhotoFit.features(PhotoFit.FIT_PROFILE);
+            JSONArray items = new JSONArray();
+            for (int i = 0; i < n; i++) {
+                String name = "slide-" + (i + 1) + ".jpg";
+                items.put(new JSONObject().put("url", server.share(s.source(i), "image/jpeg", name, host, features))
+                        .put("mime", "image/jpeg").put("name", name).put("fitted", true));
+            }
+            int first = Math.max(0, Math.min(n - 1, doc.optInt("page")));
+            s.readyAndAhead(first);
+            s.black();
+            String black = server.share(s.blackSource(), "image/jpeg", "black.jpg", host, features);
+            Log.i(TAG, "show: a PDF of " + n + " pages as pictures to " + other.way);
+            return doc.put("pages", items).put("blank", new JSONObject().put("url", black).put("name", "black.jpg"));
+        }
+
         private List<String> links() throws IOException {
             List<String> out = new ArrayList<>();
             List<Object[]> toFit = new ArrayList<>();
@@ -1551,6 +1605,10 @@ public class CastService extends Service {
                         break;
                     case "doc_page":
                         index = m.optInt("page");
+                        notifyState();
+                        break;
+                    case "blank":
+                        blanked = m.optBoolean("on");
                         notifyState();
                         break;
                     case "media_state":
@@ -1691,7 +1749,11 @@ public class CastService extends Service {
                         int to = Math.max(0, count > 0 ? Math.min(count - 1, index + step) : index + step);
                         if (to == index) return;
                         index = to;
+                        blanked = false;   // a turn shows the page (DocActivity and luchd's album both)
                         link.send(new JSONObject().put("t", "doc_page").put("page", to));
+                    } else if (plan.kind == SharePlan.Kind.DOC && ACTION_BLANK.equals(action)) {
+                        blanked = !blanked;
+                        link.send(new JSONObject().put("t", "blank").put("on", blanked));
                     }
                     notifyState();
                 } catch (IOException | JSONException e) {
@@ -2018,6 +2080,10 @@ public class CastService extends Service {
                     b.addAction(paused ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause,
                             service.getString(paused ? R.string.cast_play : R.string.cast_pause), action(ACTION_TOGGLE));
                 }
+                if (plan.kind == SharePlan.Kind.DOC) {
+                    b.addAction(blanked ? android.R.drawable.ic_menu_view : android.R.drawable.ic_lock_idle_lock,
+                            service.getString(blanked ? R.string.cast_unblank : R.string.cast_blank), action(ACTION_BLANK));
+                }
                 if (pages) b.addAction(android.R.drawable.ic_media_next, service.getString(R.string.cast_next), action(ACTION_NEXT));
             }
             // "Move to ▸" (PROTOCOL.md 4p): opens the list of TVs, before Stop
@@ -2031,7 +2097,7 @@ public class CastService extends Service {
             b.addAction(android.R.drawable.ic_menu_close_clear_cancel, service.getString(R.string.action_stop_send),
                     action(ACTION_STOP));
             int actions = 1 + (moves ? 1 : 0) + (showing && plan != null ? (plan.kind == SharePlan.Kind.MEDIA ? 1 : 0)
-                    + (plan.kind == SharePlan.Kind.DOC || plan.kind == SharePlan.Kind.PHOTOS && count > 1 ? 2 : 0) : 0);
+                    + (plan.kind == SharePlan.Kind.DOC ? 3 : plan.kind == SharePlan.Kind.PHOTOS && count > 1 ? 2 : 0) : 0);
             Notification.MediaStyle style = new Notification.MediaStyle();
             if (media.isActive()) {
                 // What plays and its controls from the session (Android 11+ draws its media player from it); the
@@ -2122,6 +2188,10 @@ public class CastService extends Service {
                 for (java.util.concurrent.Future<?> f : fits) f.cancel(false);
                 fits.clear();
             }
+            Slides sl = slides;
+            if (sl != null) sl.close();
+            PdfPages pp = pdfPages;
+            if (pp != null) FITTING.execute(pp::close);
             File dir = fitDir;
             if (dir != null) FITTING.execute(() -> deleteTree(dir));   // after what is being made now
             closeConv();

@@ -34,6 +34,8 @@ final class FakeMirrorTv extends FakeTvs.Fake {
     volatile int screenW = 1920, screenH = 1080;
     volatile long screenStream = 0x40000;
     volatile String manufacturer = "Samsung";
+    /** How it answers PUT /photo (a TV that announces photos and refuses them, as luchd's AirPlay fake). */
+    volatile int photoAnswer = 404;
 
     volatile Map<String, Object> sessionSetup, soundSetup, pictureSetup;
     volatile byte[] secret, shk, streamKey;
@@ -172,6 +174,8 @@ final class FakeMirrorTv extends FakeTvs.Fake {
                 }
             } else if ("/pair-setup".equals(path)) {
                 code = 404;   // no raw pairing on this one
+            } else if ("/photo".equals(path)) {
+                code = photoAnswer;
             } else if ("/fp-setup".equals(path)) {
                 if (r.body.length == 16) {
                     sap = new FairPlayTest.DeviceSap(1);

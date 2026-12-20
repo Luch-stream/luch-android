@@ -273,6 +273,8 @@
     <string name="cast_page">Страница %d</string>
     <string name="cast_prev">Назад</string>
     <string name="cast_next">Дальше</string>
+    <string name="cast_blank">Чёрный экран</string>
+    <string name="cast_unblank">Показать страницу</string>
     <string name="cast_pause">Пауза</string>
     <string name="cast_play">Играть</string>
     <string name="cast_youtube">Играет в YouTube на «%s»</string>
@@ -321,6 +323,7 @@
     <string name="cast_mismatch">Проверка кода не прошла: в сети что-то стоит между телефоном и телевизором</string>
     <string name="cast_forget">Забыть сопряжение</string>
     <string name="cast_no_viewer">На телефоне нет приложения для этого файла</string>
+    <string name="share_no_office_app">На этом телефоне нет приложения, которое открывает %1$s. Установите приложение, которое его читает (офисное), и поделитесь файлом снова: на ТВ покажется его экран.</string>
     <string name="pair_code_channel">Сопряжение с ТВ</string>
     <string name="pair_code_title">Сопряжение с «%s»</string>
     <string name="pair_code_text">Введите шесть цифр с экрана телевизора. В следующий раз он пустит этот телефон без вопроса.</string>

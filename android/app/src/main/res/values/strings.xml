@@ -276,6 +276,8 @@
     <string name="cast_page">Page %d</string>
     <string name="cast_prev">Back</string>
     <string name="cast_next">Next</string>
+    <string name="cast_blank">Black screen</string>
+    <string name="cast_unblank">Show the page</string>
     <string name="cast_pause">Pause</string>
     <string name="cast_play">Play</string>
     <string name="cast_youtube">Playing in YouTube on “%s”</string>
@@ -324,6 +326,7 @@
     <string name="cast_mismatch">The code check failed: something on the network is between this phone and the TV</string>
     <string name="cast_forget">Forget the pairing</string>
     <string name="cast_no_viewer">No app on this phone opens this file</string>
+    <string name="share_no_office_app">No app on this phone opens %1$s. Install an app that reads it (an office app), then share it again: its screen is shown on the TV.</string>
     <string name="pair_code_channel">Pairing with a TV</string>
     <string name="pair_code_title">Pair with “%s”</string>
     <string name="pair_code_text">Type the six digits shown on the TV. Next time it lets this phone in without asking.</string>

@@ -43,6 +43,9 @@ public class ShareActivity extends Activity implements CastService.Progress {
     private AlertDialog dialog;
     private boolean browsing, sweeping, othersHeld;
     private boolean picking, mirrored;
+    /** The TVs in the open list; it grows as the looks find more (TVs without Luch come a few seconds later). */
+    private final List<Luch.Receiver> picks = new java.util.ArrayList<>();
+    private android.widget.BaseAdapter pickRows;
     private final Luch.Listener changed = () -> main.post(this::choose);
     private boolean waited;
     private final Runnable giveUp = () -> {
@@ -75,6 +78,12 @@ public class ShareActivity extends Activity implements CastService.Progress {
                 SharePlan.Thing t = plan.things.get(0);
                 view = uris.get(t.index);
                 viewType = t.mime;
+                // nothing here draws an office file: an app of the phone's opens it while the screen is shown; none, no show
+                if (!opensHere(view, viewType)) {
+                    Toast.makeText(this, getString(R.string.share_no_office_app, t.name), Toast.LENGTH_LONG).show();
+                    finish();
+                    return;
+                }
             }
         }
         if (mirror && (MirrorSession.current != null || Sender.active())) {
@@ -92,11 +101,9 @@ public class ShareActivity extends Activity implements CastService.Progress {
         // Receivers mDNS does not bring (a head unit on this phone's hotspot) are asked for one by one (PROTOCOL.md 1b).
         LanSweep.hold(this);
         sweeping = true;
-        // TVs without Luch take videos and photos, not this screen
-        if (!mirror) {
-            OtherDiscovery.hold(this);
-            othersHeld = true;
-        }
+        // TVs without Luch: videos and photos, and this screen where a way of theirs takes it (ScreenSinks)
+        OtherDiscovery.hold(this);
+        othersHeld = true;
         Luch.addListener(changed);
         main.postDelayed(giveUp, LOOK_MS);
         choose();
@@ -104,8 +111,17 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
     /** The only receiver at once, a list of several, or a wait while none is found yet. */
     private void choose() {
-        if (pending != null || picking || isFinishing()) return;
+        if (pending != null || isFinishing()) return;
         List<Luch.Receiver> found = ReceiverChoice.order(tvs(), last());
+        if (picking) {
+            // the list open is kept up to date: one found after it opened is added, one gone is taken away
+            if (pickRows != null && !found.isEmpty() && !ReceiverChoice.sameIds(picks, found)) {
+                picks.clear();
+                picks.addAll(found);
+                pickRows.notifyDataSetChanged();
+            }
+            return;
+        }
         if (found.isEmpty()) {
             if (dialog == null) dialog = progress(getString(R.string.share_looking));
             return;
@@ -129,16 +145,18 @@ public class ShareActivity extends Activity implements CastService.Progress {
             return;
         }
         picking = true;
+        picks.clear();
+        picks.addAll(found);
         // Each TV with the way it is reached and what that can do (Ways).
         android.widget.BaseAdapter rows = new android.widget.BaseAdapter() {
             @Override
             public int getCount() {
-                return found.size();
+                return picks.size();
             }
 
             @Override
             public Object getItem(int i) {
-                return found.get(i);
+                return picks.get(i);
             }
 
             @Override
@@ -148,7 +166,7 @@ public class ShareActivity extends Activity implements CastService.Progress {
 
             @Override
             public android.view.View getView(int i, android.view.View old, android.view.ViewGroup parent) {
-                Luch.Receiver r = found.get(i);
+                Luch.Receiver r = picks.get(i);
                 android.widget.LinearLayout col = new android.widget.LinearLayout(ShareActivity.this);
                 col.setOrientation(android.widget.LinearLayout.VERTICAL);
                 int p = Ui.dp(ShareActivity.this, 24);
@@ -165,14 +183,15 @@ public class ShareActivity extends Activity implements CastService.Progress {
         };
         dialog = new AlertDialog.Builder(this, Compat.alertTheme())
                 .setTitle(R.string.share_pick)
-                .setAdapter(rows, (d, which) -> go(found.get(which)))
+                .setAdapter(rows, (d, which) -> go(picks.get(which)))
                 .setOnCancelListener(d -> finish())
                 .show();
+        pickRows = rows;
     }
 
     /** The TVs this share can go to: Luch receivers, and for anything but this screen the TVs without Luch too. */
     private List<Luch.Receiver> tvs() {
-        return mirror ? Luch.receivers() : OtherTvs.listedForFiles(Luch.receivers());
+        return mirror ? OtherTvs.listedForScreen(Luch.receivers()) : OtherTvs.listedForFiles(Luch.receivers());
     }
 
     private String last() {
@@ -282,6 +301,16 @@ public class ShareActivity extends Activity implements CastService.Progress {
         }
         pending = null;
         finish(); // back to the gallery it came from
+    }
+
+    /** Whether an app of this phone opens {@code uri} ({@code type}): the manifest's queries let it be seen. */
+    private boolean opensHere(Uri uri, String type) {
+        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            return i.resolveActivity(getPackageManager()) != null;
+        } catch (RuntimeException e) {
+            return true;   // asked again when it opens, and said then (cast_no_viewer)
+        }
     }
 
     /** The document, in this phone's own viewer, which the receiver now shows with the rest of the screen. */

@@ -274,6 +274,8 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_page">Pagina %d</string>
     <string name="cast_prev">Indietro</string>
     <string name="cast_next">Avanti</string>
+    <string name="cast_blank">Schermo nero</string>
+    <string name="cast_unblank">Mostra la pagina</string>
     <string name="cast_pause">Pausa</string>
     <string name="cast_play">Riproduci</string>
     <string name="cast_youtube">In riproduzione su YouTube su “%s”</string>
@@ -322,6 +324,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="cast_mismatch">Verifica del codice non riuscita: qualcosa nella rete si interpone tra questo telefono e la TV</string>
     <string name="cast_forget">Dimentica l\'associazione</string>
     <string name="cast_no_viewer">Nessuna app su questo telefono apre questo file</string>
+    <string name="share_no_office_app">Nessuna app su questo telefono apre %1$s. Installa un\'app che lo legge (un\'app per ufficio), poi condividilo di nuovo: il suo schermo appare sulla TV.</string>
     <string name="pair_code_channel">Associazione con una TV</string>
     <string name="pair_code_title">Associa con “%s”</string>
     <string name="pair_code_text">Digita le sei cifre mostrate sulla TV. La prossima volta lascerà entrare questo telefono senza chiedere.</string>

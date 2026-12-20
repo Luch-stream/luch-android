@@ -105,4 +105,32 @@ public class AirPlayStillsTest {
             assertTrue("nothing left open", tv.open.isEmpty());
         }
     }
+
+    @Test
+    public void aTvThatAnnouncesPhotosAndRefusesThemGetsThemAsStills() throws Exception {
+        AirPlayStills.coder = (jpeg, w, h) -> AirPlayStill.pcmIdr(AirPlayStill.I420.filled(64, 64, 80, 128, 128), 0);
+        byte[] jpeg = AirPlayPhotoTest.jpeg(3);
+        try (FakeMirrorTv tv = new FakeMirrorTv(false);
+                ShareServer srv = new ShareServer(java.net.InetAddress.getLoopbackAddress(),
+                        java.net.InetAddress.getLoopbackAddress())) {
+            tv.features |= 1L << OtherTv.F_PHOTO;   // feature 1, and PUT /photo answered 404 (luchd's fake does so)
+            String a = srv.share(AirPlayPhotoTest.source(jpeg), "image/jpeg", "a.jpg", "127.0.0.1");
+            String b = srv.share(AirPlayPhotoTest.source(jpeg), "image/jpeg", "b.jpg", "127.0.0.1");
+            org.json.JSONArray items = new org.json.JSONArray()
+                    .put(new org.json.JSONObject().put("url", a).put("mime", "image/jpeg").put("name", "a.jpg"))
+                    .put(new org.json.JSONObject().put("url", b).put("mime", "image/jpeg").put("name", "b.jpg"));
+            OtherLink l = OtherLink.open(tv.tv());
+            l.hello(new org.json.JSONObject(), "x", null, null);
+            l.request(new org.json.JSONObject().put("t", "photo").put("index", 0).put("items", items), "photo_ready",
+                    null);
+            assertTrue("refused once", tv.saw("PUT /photo", 3000));
+            assertTrue("mirrored as a still", tv.packets(1 + AirPlayStills.BURST, 5000));
+            int puts = java.util.Collections.frequency(new ArrayList<>(tv.log), "PUT /photo");
+            l.request(new org.json.JSONObject().put("t", "photo").put("index", 1).put("items", items), "photo_ready",
+                    null);
+            assertEquals("the next photo is not offered by link again", puts,
+                    java.util.Collections.frequency(new ArrayList<>(tv.log), "PUT /photo"));
+            l.close();
+        }
+    }
 }

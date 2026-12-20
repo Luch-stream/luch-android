@@ -79,7 +79,7 @@ public class OtherLinkTest {
             String url = srv.share(bytes("not really a film"), "video/mp4", "Holiday.mp4", "127.0.0.1");
             OtherLink l = OtherLink.open(tv.tv());
             JSONObject w = l.hello(new JSONObject(), "x", null, null);
-            assertEquals(Arrays.asList("media", "photo"), list(w.getJSONArray("modes")));
+            assertEquals(Arrays.asList("media", "photo", "doc"), list(w.getJSONArray("modes")));
             // the TV's volume, as a receiver pushes it: for the TVs page (PROTOCOL.md 4e)
             JSONObject v = until(l, "volume", 2000, null);
             assertEquals(35.0, v.getDouble("level"), 0.001);
@@ -828,6 +828,88 @@ public class OtherLinkTest {
                 for (String s : n.lines) shown |= s.startsWith("photo 1/1 on dlna (") && s.contains("): fetched");
             }
             assertTrue(n.lines.toString(), shown);
+            l.close();
+        }
+    }
+
+    /** Records what a TV is asked to show; refuses the next show when asked to. */
+    private static final class Shows implements OtherLink.Player {
+        final List<String> shown = new ArrayList<>();
+        volatile boolean refuseNext;
+
+        @Override
+        public JSONObject connect() {
+            return null;
+        }
+
+        @Override
+        public void show(OtherLink.Item item) throws IOException {
+            if (refuseNext) {
+                refuseNext = false;
+                throw new IOException("refused");
+            }
+            shown.add(item.url.substring(item.url.lastIndexOf('/') + 1) + (item.photo ? "" : " not a photo")
+                    + (item.fitted ? "" : " not fitted"));
+        }
+
+        @Override
+        public void command(String what, double pos) {
+        }
+
+        @Override
+        public OtherLink.Seen poll(long ms) throws IOException {
+            try {
+                Thread.sleep(ms);
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
+            return new OtherLink.Seen();
+        }
+
+        @Override
+        public void stop() {
+        }
+
+        @Override
+        public void close() {
+        }
+    }
+
+    /** luchd's album/deck on a DLNA TV: each page a JPEG made on the phone, shown as a photo; blank as black. */
+    @Test
+    public void aPresentationIsItsPagesAsPhotosTurnedAndBlanked() throws Exception {
+        try (FakeTvs.Renderer tv = new FakeTvs.Renderer()) {
+            Shows p = new Shows();
+            OtherTv t = Dlna.describe(tv.location(), 3000);
+            assertTrue(t.can().contains("doc"));
+            OtherLink l = new OtherLink(t, p);
+            JSONArray pages = new JSONArray();
+            for (int i = 1; i <= 4; i++) {
+                pages.put(new JSONObject().put("url", "http://127.0.0.1:1/x/" + i + ".jpg").put("mime", "image/jpeg")
+                        .put("fitted", true));
+            }
+            JSONObject ready = l.request(new JSONObject().put("t", "doc").put("url", "http://127.0.0.1:1/x/talk.pdf")
+                    .put("page", 1).put("pages", pages)
+                    .put("blank", new JSONObject().put("url", "http://127.0.0.1:1/x/black.jpg")), "doc_ready", null);
+            assertEquals("doc_ready", ready.getString("t"));
+            assertEquals(4, ready.getInt("pages"));
+            assertEquals(1, until(l, "doc_page", 2000, null).getInt("page"));
+            l.send(new JSONObject().put("t", "doc_page").put("page", 3));
+            assertEquals(3, until(l, "doc_page", 2000, null).getInt("page"));
+            p.refuseNext = true;
+            l.send(new JSONObject().put("t", "doc_page").put("page", 0));
+            assertEquals("a refused turn leaves the page up, said back", 3, until(l, "doc_page", 2000, null).getInt("page"));
+            l.send(new JSONObject().put("t", "blank").put("on", true));
+            assertTrue(until(l, "blank", 2000, null).getBoolean("on"));
+            l.send(new JSONObject().put("t", "blank").put("on", false));
+            assertFalse(until(l, "blank", 2000, null).getBoolean("on"));
+            assertEquals(Arrays.asList("2.jpg", "4.jpg", "black.jpg", "4.jpg"), p.shown);
+            // photos are no presentation: a page turn is unknown there, as on an older receiver
+            l.request(new JSONObject().put("t", "photo").put("index", 0).put("items", new JSONArray()
+                    .put(new JSONObject().put("url", "http://127.0.0.1:1/x/a.jpg").put("mime", "image/jpeg"))), "photo_ready", null);
+            l.send(new JSONObject().put("t", "doc_page").put("page", 1));
+            JSONObject e = until(l, "error", 2000, null);
+            assertEquals("unknown", e.getString("code"));
             l.close();
         }
     }

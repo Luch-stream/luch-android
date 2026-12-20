@@ -87,6 +87,22 @@ final class OtherTv {
     }
 
     /**
+     * The device id in a {@code _raop._tcp} instance name ({@code "AABBCC001122@Living room TV"}) as the AirPlay TXT's
+     * {@code deviceid} reads, lower case ({@code "aa:bb:cc:00:11:22"}); null for a name without one.
+     */
+    static String raopDevice(String instance) {
+        if (instance == null) return null;
+        int at = instance.indexOf('@');
+        if (at != 12 || !instance.substring(0, 12).matches("[0-9A-Fa-f]{12}")) return null;
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < 12; i += 2) {
+            if (i > 0) b.append(':');
+            b.append(instance, i, i + 2);
+        }
+        return b.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /**
      * A Miracast sink on the network from its {@code _display._tcp} announcement, as luchd's wfd::mice::device: the
      * instance name is its name, {@code container_id} its stable id (MS-MICE 3.1.3; braces dropped, lower case); one
      * without a container id is known by its name and address. Null without an address.
@@ -167,13 +183,27 @@ final class OtherTv {
 
     private List<String> files() {
         switch (way) {
-            case CAST: return Arrays.asList("media", "photo", "volume");
-            case DLNA: return Arrays.asList("media", "photo", "volume");
+            // a presentation ("doc") as its pages made into pictures on the phone, shown as photos (luchd's album)
+            case CAST: return Arrays.asList("media", "photo", "doc", "volume");
+            case DLNA: return Arrays.asList("media", "photo", "doc", "volume");
             // Videos and sound by link: the play queue of a paired AirPlay 2 TV, else AirPlay 1's /play. Photos as a
             // JPEG's bytes (PUT /photo) on a paired TV that says it shows them (feature 1); without it a photo is
             // mirrored as a still (AirPlayStills) where the TV mirrors and the phone has a still encoder.
             case AIRPLAY: return homekit() && bit(features, F_PHOTO) || AirPlayStills.possible(this, features)
-                    ? Arrays.asList("media", "photo") : Collections.singletonList("media");
+                    ? Arrays.asList("media", "photo", "doc") : Collections.singletonList("media");
+            // Miracast: files made into the screen stream on the phone (ScreenPlay): pictures as stills, a video or a
+            // sound decoded here and encoded again; ranked after every other way for files (Ways)
+            case MICE:
+            case MIRACAST: {
+                if (!ScreenSinks.takes(this)) return Collections.emptyList();
+                List<String> out = new java.util.ArrayList<>();
+                if (ScreenPlay.media != null) out.add("media");
+                if (ScreenStills.possible()) {
+                    out.add("photo");
+                    out.add("doc");
+                }
+                return out;
+            }
             default: return Collections.emptyList();
         }
     }
@@ -181,8 +211,8 @@ final class OtherTv {
     /** The picture types the TV is known to show as they are; others go as a JPEG made on the phone (ImageTypes). */
     List<String> imageTypes() {
         if (CAST.equals(way)) return Arrays.asList(ImageTypes.ALWAYS);
-        // AirPlay's /photo takes a JPEG alone
-        return AIRPLAY.equals(way) ? Collections.singletonList("image/jpeg") : Arrays.asList("image/jpeg", "image/png");
+        // AirPlay's /photo takes a JPEG alone; a still on the screen stream is made from a JPEG
+        return AIRPLAY.equals(way) || MICE.equals(way) || MIRACAST.equals(way) ? Collections.singletonList("image/jpeg") : Arrays.asList("image/jpeg", "image/png");
     }
 
     /** The way as the TVs list and "Other ways…" show it. */

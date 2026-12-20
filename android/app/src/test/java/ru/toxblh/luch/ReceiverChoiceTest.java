@@ -2,6 +2,8 @@
 package ru.toxblh.luch;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 
@@ -54,5 +56,17 @@ public class ReceiverChoiceTest {
         assertEquals(1, o.size());
         assertSame(LIVING, ReceiverChoice.auto(o));
         assertSame(LIVING, ReceiverChoice.order(Arrays.asList(LIVING, v6), null).get(0));
+    }
+
+    @Test
+    public void anOpenListIsRedrawnWhenATvIsFoundOrGone() {
+        List<Luch.Receiver> open = java.util.Arrays.asList(r("a", "A", "10.0.0.1"), r("b", "B", "10.0.0.2"));
+        assertTrue(ReceiverChoice.sameIds(open,
+                java.util.Arrays.asList(r("a", "A", "10.0.0.1"), r("b", "B again", "10.0.0.9"))));
+        // a TV without Luch found a few seconds after the list opened
+        assertFalse(ReceiverChoice.sameIds(open, java.util.Arrays.asList(r("a", "A", "10.0.0.1"),
+                r("b", "B", "10.0.0.2"), r("other:airplay", "Fake AppleTV", "10.0.0.3"))));
+        assertFalse(ReceiverChoice.sameIds(open, java.util.Arrays.asList(r("a", "A", "10.0.0.1"))));
+        assertFalse(ReceiverChoice.sameIds(open, java.util.Arrays.asList(r("b", "B", "10.0.0.2"), r("a", "A", "10.0.0.1"))));
     }
 }

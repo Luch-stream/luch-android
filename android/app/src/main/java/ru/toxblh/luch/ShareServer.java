@@ -198,19 +198,10 @@ final class ShareServer implements Closeable {
      * bytes: {@link TooBig} beyond. IOException for a link that is not one of them (gone, another phone's).
      */
     static byte[] readOwn(String url, int max) throws IOException {
-        String path;
-        try {
-            path = new java.net.URI(url).getRawPath();
-        } catch (java.net.URISyntaxException | NullPointerException e) {
-            throw new IOException("not a link: " + e.getMessage());
-        }
-        String[] p = path == null ? new String[0] : path.split("/");
-        ShareServer srv = p.length > 1 ? OPEN.get(p[1]) : null;
-        Entry e = srv == null ? null : srv.find(path);
-        if (e == null || e.source == null) throw new IOException("not a link of this phone's");
-        long n = e.source.length();
+        Source src = sourceOf(url);
+        long n = src.length();
         if (n > max) throw new TooBig(n);
-        try (InputStream in = e.source.open(0)) {
+        try (InputStream in = src.open(0)) {
             if (n >= 0) {
                 byte[] b = new byte[(int) n];
                 int at = 0;
@@ -226,6 +217,24 @@ final class ShareServer implements Closeable {
             }
             return out.toByteArray();
         }
+    }
+
+    /**
+     * What one of this phone's own links serves, read here without the network: a file a TV's screen stream is made
+     * from on the phone (ScreenPlay), whose TV fetches nothing.
+     */
+    static Source sourceOf(String url) throws IOException {
+        String path;
+        try {
+            path = new java.net.URI(url).getRawPath();
+        } catch (java.net.URISyntaxException | NullPointerException e) {
+            throw new IOException("not a link: " + e.getMessage());
+        }
+        String[] p = path == null ? new String[0] : path.split("/");
+        ShareServer srv = p.length > 1 ? OPEN.get(p[1]) : null;
+        Entry e = srv == null ? null : srv.find(path);
+        if (e == null || e.source == null) throw new IOException("not a link of this phone's");
+        return e.source;
     }
 
     /** More than was asked for at most; its length when known, else -1. */
