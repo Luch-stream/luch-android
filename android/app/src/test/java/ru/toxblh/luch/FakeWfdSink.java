@@ -230,6 +230,12 @@ final class FakeWfdSink implements AutoCloseable {
                 mc.close();
                 continue;
             }
+            if (first.command == Mice.SESSION_REQUEST && p.pin == null) {
+                // a sink whose PIN was switched off since: it turns the secure way down as a PIN sink turns down a plain one
+                seen.add("RefusedSecure");
+                mc.close();
+                continue;
+            }
             check(first.command == Mice.SESSION_REQUEST && p.pin != null, "MICE " + first.command + " first");
             check(Arrays.equals(first.tlv(Mice.TLV_SECURITY_OPTIONS), new byte[] {Mice.OPT_DTLS | Mice.OPT_PIN}),
                     "SESSION_REQUEST's options");

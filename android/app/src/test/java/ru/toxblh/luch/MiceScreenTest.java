@@ -101,6 +101,58 @@ public class MiceScreenTest {
     }
 
     @Test
+    public void aSinkWhosePinWasSwitchedOffIsInvitedPlainlyAgain() throws Exception {
+        String id = "mice:pin-off";
+        MiceScreen.forget(id);
+        try (FakeWfdSink sink = FakeWfdSink.mice(pinSink())) {
+            MiceScreen s = screen(sink, id, new Person("12345678"));
+            new FakeCapture(s).open(false);
+            sink.until("PinChecked true");
+            s.close();
+        }
+        assertTrue(MiceScreen.asksPin(id));
+        // the same TV, its PIN off now: the secure way it is asked first turns down, the plain one goes on, no PIN
+        Person again = new Person("12345678");
+        try (FakeWfdSink sink = FakeWfdSink.mice(new FakeWfdSink.Profile("FakeSink", WfdProtoTest.ROKU))) {
+            MiceScreen s = screen(sink, id, again);
+            FakeCapture cap = new FakeCapture(s);
+            cap.open(true);
+            assertEquals("RefusedSecure", sink.next());
+            assertTrue(sink.until("SourceReady").startsWith("SourceReady Pixel 9"));
+            sink.until("Playing");
+            cap.play(5, 60);
+            s.close();
+            sink.until("TeardownTrigger");
+        }
+        assertEquals(Collections.emptyList(), again.asked);
+        assertFalse(MiceScreen.asksPin(id));
+    }
+
+    @Test
+    public void aPinSinkThatCannotBeReachedKeepsItsPin() throws Exception {
+        String id = "mice:pin-away";
+        MiceScreen.forget(id);
+        java.net.InetSocketAddress gone;
+        try (FakeWfdSink sink = FakeWfdSink.mice(pinSink())) {
+            gone = sink.miceAddress();
+            MiceScreen s = screen(sink, id, new Person("12345678"));
+            new FakeCapture(s).open(false);
+            sink.until("PinChecked true");
+            s.close();
+        }
+        // switched off: no connection at all is no sign its PIN went, and no plain invitation goes after it
+        MiceScreen s = new MiceScreen(gone, id, "Living room TV", "Pixel 9", new Person(), MiracastMiceTest.quick());
+        try {
+            new FakeCapture(s).open(false);
+            fail("reached a closed port");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains(MiracastMice.UNREACHABLE));
+        }
+        assertTrue(MiceScreen.asksPin(id));
+        MiceScreen.forget(id);
+    }
+
+    @Test
     public void aWrongPinIsAskedForAgainAsWrong() throws Exception {
         String id = "mice:pin-wrong";
         MiceScreen.forget(id);

@@ -13,7 +13,8 @@ import java.util.Set;
  * connection) is asked the secure way, the sink shows its PIN, the person types it here ({@link Link.Ui#micePin}),
  * and once it is proved both ways the session goes on as without one. A wrong PIN ends that connection: the next
  * secure one makes the sink show a new PIN, asked for again, {@link #TRIES} in all. A TV that asked for a PIN once
- * is asked the secure way at once next time (while the app runs). Plain Java, driven in the JVM tests against the
+ * is asked the secure way at once next time (while the app runs); if that is turned down at once (its PIN switched
+ * off since), it is invited plainly again, as the first time. Plain Java, driven in the JVM tests against the
  * fake MICE sink (MiceScreenTest).
  */
 final class MiceScreen implements ScreenSink, ScreenProfile {
@@ -71,7 +72,8 @@ final class MiceScreen implements ScreenSink, ScreenProfile {
 
     @Override
     public Format open(int screenW, int screenH, Set<String> mimes, boolean sound) throws IOException {
-        if (!ASK_PIN.contains(id)) {
+        boolean asking = !ASK_PIN.contains(id);
+        if (asking) {
             try {
                 return make().open(screenW, screenH, mimes, sound);
             } catch (IOException e) {
@@ -80,10 +82,21 @@ final class MiceScreen implements ScreenSink, ScreenProfile {
                 ASK_PIN.add(id);
             }
         }
-        boolean wrong = false;
+        boolean remembered = !asking, wrong = false;
         for (int i = 0; i < TRIES; i++) {
             MiracastMice m = make();
-            m.secure();   // the sink shows its PIN now
+            try {
+                m.secure();   // the sink shows its PIN now
+            } catch (IOException e) {
+                m.close();
+                if (closing || !remembered || i > 0 || MiracastMice.worthAnotherWay(e.getMessage())) throw e;
+                // asked the secure way only because it asked for a PIN before, and it answered (not unreachable):
+                // its PIN may be off now (or another sink has that name since), so a plain invitation as the first
+                // time, a PIN again if that is refused
+                WfdSession.log("the sink turned down the secure way it asked for before, inviting it plainly");
+                ASK_PIN.remove(id);
+                return open(screenW, screenH, mimes, sound);
+            }
             String pin;
             try {
                 pin = ui == null ? null : ui.micePin(tvName, wrong);
