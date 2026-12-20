@@ -245,6 +245,8 @@ final class OtherTvs {
         boolean differs, fresh;
         RECHECK.seen(key);
         synchronized (FOUND) {
+            Object[] raop = OtherTv.AIRPLAY.equals(t.way) ? RAOP.get(t.id) : null;
+            if (raop != null && java.util.Objects.equals(key((String) raop[0]), key(t.address))) t.raopPort = (int) raop[1];
             differs = !t.equals(FOUND.put(key, t));
             SILENT.remove(key);
             fresh = !SINCE.containsKey(key);
@@ -261,6 +263,25 @@ final class OtherTvs {
             }
         }
         if (differs && !fresh) tell();
+    }
+
+    /** The _raop._tcp ports heard, by the AirPlay id of their device: its address and the port. */
+    private static final Map<String, Object[]> RAOP = new java.util.HashMap<>();
+
+    /**
+     * A {@code _raop._tcp} announcement ({@code "<device id>@<name>"}): its port is the old way's RTSP port of the
+     * AirPlay TV of that device id at that address (AirPlayLegacy.rtspPort), heard before it or after.
+     */
+    static void raop(String instance, String address, int port) {
+        String device = OtherTv.raopDevice(instance);
+        if (device == null || port <= 0 || address == null) return;
+        String id = "airplay:" + device;
+        synchronized (FOUND) {
+            RAOP.put(id, new Object[] {address, port});
+            for (OtherTv t : FOUND.values()) {
+                if (t.id.equals(id) && java.util.Objects.equals(key(address), key(t.address))) t.raopPort = port;
+            }
+        }
     }
 
     private static long now() {
@@ -368,6 +389,7 @@ final class OtherTvs {
     static void goneAll(String prefix) {
         boolean differs = false;
         synchronized (FOUND) {
+            if ("mdns:".startsWith(prefix)) RAOP.clear();
             for (java.util.Iterator<String> i = FOUND.keySet().iterator(); i.hasNext(); ) {
                 String k = i.next();
                 if (k.startsWith(prefix)) {
