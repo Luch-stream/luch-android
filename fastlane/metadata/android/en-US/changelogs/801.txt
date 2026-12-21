@@ -1,0 +1,1 @@
+Show the phone's screen on TVs without Luch: AirPlay, Google Cast, Miracast (network, with PIN) and DLNA. PDFs page by page, photos, office files, videos and sound to those TVs too. The TVs list updates as TVs are found. The TV receiver no longer ends a show when the picture's surface changes.
