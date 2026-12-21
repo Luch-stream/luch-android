@@ -163,8 +163,10 @@ final class MirrorSession {
     /** The render loop's decoder failed by itself (why), for the receive thread to make a new one; null otherwise. */
     private volatile String renderFailed;
     private volatile MediaCodec renderFailedCodec;
-    private int decoderResets;
-    private static final int MAX_DECODER_RESETS = 5;
+    /** The decoder's own failures (receive thread): a new surface is not one. */
+    private final DecoderFailures decoderFailures = new DecoderFailures();
+    /** Decoders made again for a new surface so far: for the tests. */
+    private volatile int newSurfaces;
 
     // ---- video state (receive thread only, except where noted) ----
     /** Set by the receive thread; taken away under {@link #decoderLock} by whoever releases it (see takeDecoder). */
@@ -569,9 +571,27 @@ final class MirrorSession {
         }
     }
 
+    /**
+     * The decoder failed (receive thread). While its surface is going away (or was just replaced) that is the surface's
+     * doing, not the decoder's: it is made again without counting. Otherwise it counts, and one failure too many ends
+     * the session (DecoderFailures).
+     */
+    private void decoderFailed(String why) throws IOException {
+        Surface s = surface;
+        boolean surfaceGone = surfaceSwapped || s == null || !s.isValid();
+        if (!surfaceGone && decoderFailures.failed(framesRendered)) {
+            throw new IOException("decoder keeps failing: " + why);
+        }
+        resetDecoder(surfaceGone ? why + " (the surface went away)" : why);
+    }
+
+    /** Decoders made again for a new surface so far (the tests). */
+    int newSurfaces() {
+        return newSurfaces;
+    }
+
     /** Drops the decoder; the next IDR makes a new one on the current surface (receive thread). */
-    private void resetDecoder(String why) throws IOException {
-        if (++decoderResets > MAX_DECODER_RESETS) throw new IOException("decoder keeps failing: " + why);
+    private void resetDecoder(String why) {
         Log.i(LuchService.TAG, "decoder reset: " + why);
         MediaCodec d = takeDecoder();
         waiting.clear();
@@ -681,13 +701,14 @@ final class MirrorSession {
             throws IOException {
         if (surfaceSwapped) {
             surfaceSwapped = false;
+            newSurfaces++;
             resetDecoder("new surface");
         }
         String failed = renderFailed;
         if (failed != null) {
             renderFailed = null;
             // Not when feeding it failed first and it is already made again.
-            if (decoder == renderFailedCodec) resetDecoder("decoder failed: " + failed);
+            if (decoder == renderFailedCodec) decoderFailed("decoder failed: " + failed);
             renderFailedCodec = null;
         }
         if (seq <= lastDelivered || (curSeq >= 0 && seq < curSeq)) return;   // late or duplicate
@@ -826,7 +847,7 @@ final class MirrorSession {
             // Short normally; longer for an IDR and the first frames, while the decoder sets up its output buffers.
             index = decoder.dequeueInputBuffer(idr || framesIn < 30 ? 200_000 : 20_000);
         } catch (IllegalStateException e) {   // also MediaCodec.CodecException: e.g. its surface went away under it
-            resetDecoder("decoder failed: " + e);
+            decoderFailed("decoder failed: " + e);
             return;
         }
         if (index < 0) {
@@ -855,7 +876,7 @@ final class MirrorSession {
             }
             decoder.queueInputBuffer(index, 0, len, ptsUs, idr ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
         } catch (IllegalStateException e) {
-            resetDecoder("decoder failed: " + e);
+            decoderFailed("decoder failed: " + e);
         }
     }
 
@@ -988,7 +1009,7 @@ final class MirrorSession {
         } catch (IllegalStateException e) {
             // A reset decoder ends quietly. One that failed by itself (its error state: "Pending dequeue output buffer
             // request cancelled", a media server that restarted) is made again by the receive thread, as when feeding
-            // it fails; only a decoder that keeps failing ends the session and is reported (resetDecoder).
+            // it fails; only a decoder that keeps failing ends the session and is reported (decoderFailed).
             if (!ended && codec == decoder) {
                 Log.i(LuchService.TAG, "render: decoder failed: " + e);
                 renderFailedCodec = codec;

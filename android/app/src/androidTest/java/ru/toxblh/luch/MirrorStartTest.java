@@ -170,6 +170,41 @@ public class MirrorStartTest {
         assertTrue("and its screen", MirrorActivity.isShown());
     }
 
+    /**
+     * LUCH-BF, AQ, 8H, 8T, 8B: every new surface (the screen off and on, a visit to the launcher, a turn) counted as a
+     * decoder failure, and the sixth ended the session with "decoder keeps failing: new surface". A new surface is no
+     * failure: eight in a row and the session goes on, with pictures.
+     */
+    @Test
+    public void newSurfacesAreNotDecoderFailures() throws Exception {
+        int port = sender.start();
+        waitFor(MirrorActivity::isShown, 10_000, "mirror screen did not open");
+        sender.stream(port, 1_500);
+        MirrorSession session = MirrorSession.current;
+        assertNotNull(session);
+        PowerManager pm = Compat.service(context, PowerManager.class);
+        for (int i = 0; i < 8; i++) {
+            shell("input keyevent KEYCODE_SLEEP");
+            sender.stream(port, 1_000);
+            assertFalse("screen did not go to sleep", pm.isInteractive());
+            shell("input keyevent KEYCODE_WAKEUP");
+            shell("wm dismiss-keyguard");
+            sender.stream(port, 1_500);
+            for (JSONObject m : sender.drain()) {
+                String t = m.getString("t");
+                if ("error".equals(t) || "stop".equals(t)) fail("the session ended after " + (i + 1) + " new surfaces: " + m);
+            }
+        }
+        assertTrue("the surfaces were new: " + session.newSurfaces(), session.newSurfaces() >= 6);
+        org.junit.Assert.assertSame("the same session", session, MirrorSession.current);
+        boolean frames = false;
+        for (int i = 0; i < 4 && !frames; i++) {
+            sender.stream(port, 1_000);
+            for (JSONObject m : sender.drain()) if ("stats".equals(m.optString("t")) && m.optInt("fps") > 0) frames = true;
+        }
+        assertTrue("pictures after them", frames);
+    }
+
     @Test
     public void replacingSessionKeepsTheSameScreenAndShowsFrames() throws Exception {
         int port = sender.start();
