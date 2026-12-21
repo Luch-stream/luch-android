@@ -329,6 +329,11 @@ final class MirrorSession {
         if (d != null && d.getRefreshRate() > 1) periodNs = Math.round(1e9 / d.getRefreshRate());
     }
 
+    /** The screen's refresh now (Hz): a frame's period, which the pictures and their sound are timed by. */
+    void displayRate(float hz) {
+        if (hz > 1) periodNs = Math.round(1e9 / hz);
+    }
+
     /** {"t":"offset","ms":N}: the slider moved or a calibration finished; it applies at once. */
     void onOffset(JSONObject msg) {
         if (sync == null) return;
@@ -393,7 +398,7 @@ final class MirrorSession {
     /** The sync part of a group session (PROTOCOL.md 4k), null for a sender without it. */
     final SyncSession sync;
     /** The display's refresh period, for releasing pictures at their time. */
-    private long periodNs = 16_666_667L;
+    private volatile long periodNs = 16_666_667L;
 
     /**
      * Opens both sockets and the screen; returns {video port, audio port}. Media is taken only from {@code from}, and

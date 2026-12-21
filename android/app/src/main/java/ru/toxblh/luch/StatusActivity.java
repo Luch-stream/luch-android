@@ -831,6 +831,8 @@ public class StatusActivity extends Activity {
             options.addView(optionLine());
             options.addView(sendSoundRow());
         }
+        options.addView(optionLine());
+        options.addView(sendFpsRow());
         View line = new View(this);
         line.setBackgroundColor(Ui.DIVIDER);
         options.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
@@ -875,6 +877,25 @@ public class StatusActivity extends Activity {
         View row = choiceRow(getString(R.string.sound_format), new String[] {"auto", "opus", "pcm"},
                 new String[] {getString(R.string.codec_auto), "Opus", "PCM"}, Sender.soundPref(this),
                 key -> getSharedPreferences("luch", MODE_PRIVATE).edit().putString(Sender.SOUND_PREF, key).apply());
+        row.setPadding(0, dp(12), 0, dp(12));
+        return row;
+    }
+
+    /**
+     * The sender's "Frame rate": Auto (as fast as this screen, the encoder and the TV go, PROTOCOL.md 5) or at most
+     * 120, 60 or 30 a second (FrameRate.pick).
+     */
+    private View sendFpsRow() {
+        String[] keys = new String[FrameRate.CHOICES.length];
+        String[] names = new String[FrameRate.CHOICES.length];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = String.valueOf(FrameRate.CHOICES[i]);
+            names[i] = FrameRate.CHOICES[i] == 0 ? getString(R.string.codec_auto)
+                    : getString(R.string.setting_camera_fps, FrameRate.CHOICES[i]);
+        }
+        View row = choiceRow(getString(R.string.send_fps), keys, names, String.valueOf(FrameRate.chosen(this)),
+                key -> getSharedPreferences("luch", MODE_PRIVATE).edit().putInt(FrameRate.PREF, Integer.parseInt(key))
+                        .apply());
         row.setPadding(0, dp(12), 0, dp(12));
         return row;
     }

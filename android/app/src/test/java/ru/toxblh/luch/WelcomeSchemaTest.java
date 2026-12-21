@@ -49,8 +49,8 @@ public class WelcomeSchemaTest {
         w.limits = Caps.limits(sdk, 18816);
         w.sync = SyncSession.capabilities();
         JSONObject video = new JSONObject()
-                .put("video/avc", Caps.decoder("c2.mtk.avc.decoder", 4096, 2304, true, true, true, true, false, true))
-                .put("video/hevc", Caps.decoder("c2.mtk.hevc.decoder", 4096, 2304, true, false, true, true, true,
+                .put("video/avc", Caps.decoder("c2.mtk.avc.decoder", 4096, 2304, true, true, true, true, false, false, true))
+                .put("video/hevc", Caps.decoder("c2.mtk.hevc.decoder", 4096, 2304, true, false, true, true, false, true,
                         sdk >= 30));
         w.hw = new JSONObject()
                 .put("video", video)

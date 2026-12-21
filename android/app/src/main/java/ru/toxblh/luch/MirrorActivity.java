@@ -422,29 +422,25 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         super.onStop();
     }
 
-    /** Ask the panel for its highest refresh rate: the display adds up to a frame period on top of decode. */
+    /**
+     * Ask the panel for its highest refresh rate of its own size (FrameRate.fastestMode, the rate the welcome's
+     * modes promise senders, PROTOCOL.md 5 "Frame rate"): a 120 Hz picture needs it, and a slower one still gets
+     * through the display sooner, which adds up to a frame period on top of decode.
+     */
     private void requestFastDisplay() {
         if (Build.VERSION.SDK_INT < 23) return;
         Display d = getWindowManager().getDefaultDisplay();
         if (d == null) return;
-        int fastest = 0;
-        int fastestMode = 0;
-        int nativeWidth = d.getMode().getPhysicalWidth();
-        int nativeHeight = d.getMode().getPhysicalHeight();
+        Display.Mode now = d.getMode();
+        int id = FrameRate.fastestMode(FrameRate.modes(d), now.getPhysicalWidth(), now.getPhysicalHeight());
+        if (id < 0) return;
         for (Display.Mode mode : d.getSupportedModes()) {
-            int hz = Math.round(mode.getRefreshRate());
-            // The panel's native width at its highest rate: a mode the system can switch to without a resize.
-            if (hz > fastest && mode.getPhysicalWidth() == nativeWidth
-                    && mode.getPhysicalHeight() == nativeHeight) {
-                fastest = hz;
-                fastestMode = mode.getModeId();
-            }
+            if (mode.getModeId() != id) continue;
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredRefreshRate = mode.getRefreshRate();
+            lp.preferredDisplayModeId = id;
+            getWindow().setAttributes(lp);
         }
-        if (fastest <= 0) return;
-        WindowManager.LayoutParams lp = getWindow().getAttributes();
-        lp.preferredRefreshRate = fastest;
-        lp.preferredDisplayModeId = fastestMode;
-        getWindow().setAttributes(lp);
     }
 
     /**
@@ -1261,6 +1257,9 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         Display d = getWindowManager().getDefaultDisplay();
         int hz = d == null ? 0 : Math.round(d.getRefreshRate());
         surfaceInfo = width + "x" + height + (hz > 0 ? "@" + hz + "Hz" : "");
+        // The panel may have just gone to its faster mode (requestFastDisplay): the session's frame period follows.
+        MirrorSession s = session;
+        if (s != null && d != null) s.displayRate(d.getRefreshRate());
     }
 
     /** Rendering surface size and refresh rate, or "?" before the surface exists. */

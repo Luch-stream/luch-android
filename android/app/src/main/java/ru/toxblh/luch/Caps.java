@@ -100,7 +100,8 @@ final class Caps {
                 out.put(mime, decoder(info.getName(), v.getSupportedWidths().getUpper(),
                         v.getSupportedHeights().getUpper(), v.areSizeAndRateSupported(1920, 1080, 60),
                         v.areSizeAndRateSupported(1920, 1080, 120), v.areSizeAndRateSupported(3840, 2160, 30),
-                        v.areSizeAndRateSupported(3840, 2160, 60), tenBit(mime, caps),
+                        v.areSizeAndRateSupported(3840, 2160, 60), v.areSizeAndRateSupported(3840, 2160, 120),
+                        tenBit(mime, caps),
                         Build.VERSION.SDK_INT >= 30
                                 && caps.isFeatureSupported(MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency)));
             }
@@ -110,7 +111,7 @@ final class Caps {
 
     /** One hardware decoder in hw.video (PROTOCOL.md 5; protocol/schema/welcome.json, videoDecoder). */
     static JSONObject decoder(String name, int maxWidth, int maxHeight, boolean fullHd60, boolean fullHd120,
-            boolean uhd30, boolean uhd60, boolean tenBit, boolean lowLatency) throws JSONException {
+            boolean uhd30, boolean uhd60, boolean uhd120, boolean tenBit, boolean lowLatency) throws JSONException {
         return new JSONObject()
                 .put("decoder", name)
                 .put("max", maxWidth + "x" + maxHeight)
@@ -118,6 +119,7 @@ final class Caps {
                 .put("1080p120", fullHd120)
                 .put("2160p30", uhd30)
                 .put("2160p60", uhd60)
+                .put("2160p120", uhd120)
                 .put("10bit", tenBit)
                 .put("low_latency", lowLatency);
     }

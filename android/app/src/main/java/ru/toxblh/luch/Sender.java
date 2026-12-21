@@ -70,7 +70,7 @@ final class Sender {
         }
         return s;
     }
-    private static final int MAX_LONG_SIDE = 1920, FPS = 60;
+    private static final int MAX_LONG_SIDE = 1920;
     /**
      * An encoder that made frames and then none for this long is nudged (a still screen is repeated ten times only,
      * EncoderStall), again after each PROBE_MS with nothing; NUDGES unanswered with the screen on and it has broken.
@@ -344,6 +344,10 @@ final class Sender {
         final boolean color;
         /** Android's own encoder, not the phone's hardware one. */
         final boolean software;
+        /** Pictures a second (FrameRate.pick, by {@link #rated}): 60 until rated. */
+        int fps = FrameRate.DEFAULT;
+        /** The most a second the encoder is given when the screen draws faster than {@link #fps}; 0: as it draws. */
+        int cap;
 
         Plan(String mime, int w, int h, boolean extras) {
             this(mime, w, h, extras, false, false);
@@ -385,6 +389,25 @@ final class Sender {
         }
         if (codecs.contains("video/avc")) out.add(new Plan("video/avc", small[0], small[1], false, false, true));
         return out;
+    }
+
+    /**
+     * {@code plans} with each one's rate (PROTOCOL.md 5, "Frame rate"): what the receiver of {@code welcome}, this
+     * phone's screen ({@code screenHz}, 0: unknown), the plan's encoder ({@code encoderMax}) and the person
+     * ({@code chosen}, 0: Auto) all go at; the encoder is held to it when the screen draws faster.
+     */
+    static java.util.List<Plan> rated(java.util.List<Plan> plans, JSONObject welcome, int screenHz, int chosen,
+                                      EncoderMax encoderMax) {
+        for (Plan p : plans) {
+            p.fps = FrameRate.pick(welcome, p.mime, p.w, p.h, screenHz, encoderMax.of(p), chosen);
+            p.cap = screenHz > p.fps ? p.fps : 0;
+        }
+        return plans;
+    }
+
+    /** The most a second a plan's encoder makes (FrameRate.encoderMax on a phone, a number in the tests). */
+    interface EncoderMax {
+        int of(Plan p);
     }
 
     /** A size with the same proportions, the long side at most {@code longSide}, both sides a multiple of 16. */
@@ -451,7 +474,7 @@ final class Sender {
      */
     static JSONObject mirrorStart(Plan p, JSONObject welcome) throws org.json.JSONException {
         return new JSONObject().put("t", "start").put("mode", "mirror").put("video", new JSONObject()
-                .put("codec", p.mime).put("width", p.w).put("height", p.h).put("fps", FPS)
+                .put("codec", p.mime).put("width", p.w).put("height", p.h).put("fps", p.fps)
                 .put("color", color(welcome, p.mime)));
     }
 
@@ -491,7 +514,7 @@ final class Sender {
      */
     static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color)
             throws IOException {
-        return makeEncoder(name, mime, w, h, fps, extras, color, null, 0);
+        return makeEncoder(name, mime, w, h, fps, extras, color, null, 0, 0);
     }
 
     /**
@@ -501,11 +524,18 @@ final class Sender {
      */
     static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color,
                                   String avcProfile, int keyEveryMs) throws IOException {
-        MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
-        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        f.setInteger(MediaFormat.KEY_BIT_RATE, 12_000_000);
-        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
-        // an IDR when the receiver asks, not on a timer (a minute), unless the TV wants them in time
+        return makeEncoder(name, mime, w, h, fps, extras, color, avcProfile, keyEveryMs, 0);
+    }
+
+    /**
+     * As {@link #makeEncoder(String, String, int, int, int, boolean, boolean, String, int)}, given at most
+     * {@code capFps} pictures a second (Android 10+; 0: every one the screen draws): a 120 Hz screen for a 60 Hz TV.
+     */
+    static MediaCodec makeEncoder(String name, String mime, int w, int h, int fps, boolean extras, boolean color,
+                                  String avcProfile, int keyEveryMs, int capFps) throws IOException {
+        MediaFormat f = format(mime, w, h, fps, capFps, Build.VERSION.SDK_INT);
+        // an IDR when the receiver asks, not on a timer (a minute), unless the TV wants them in time: in seconds, so
+        // the same at any rate
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, keyFrameSeconds(keyEveryMs));
         int[] pl = MediaFormat.MIMETYPE_VIDEO_AVC.equals(mime)
                 ? avcProfileLevel(avcProfile, w, h, fps, Build.VERSION.SDK_INT) : null;
@@ -537,6 +567,19 @@ final class Sender {
             throw failed;
         }
         return e;
+    }
+
+    /**
+     * The format's rate keys: the bit rate (12 Mbit/s, more above 60 a second: FrameRate.bitRateAt), the rate, and
+     * on Android 10+ the most pictures the encoder is given ({@code capFps}, 0: none).
+     */
+    static MediaFormat format(String mime, int w, int h, int fps, int capFps, int sdk) {
+        MediaFormat f = MediaFormat.createVideoFormat(mime, w, h);
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, FrameRate.bitRateAt(12_000_000, fps));
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
+        if (capFps > 0 && sdk >= 29) f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, capFps);
+        return f;
     }
 
     /** KEY_I_FRAME_INTERVAL for a key frame at least every {@code everyMs} (whole seconds, at least 1); 60 for 0. */
@@ -887,12 +930,12 @@ final class Sender {
                     Session::openOne);
             if (BuildConfig.DEBUG) failAfter = EncoderLadder.failAfter(getprop("debug.luch.encoder"));
             // The encoder before the start: the receiver is told the codec and size that one took.
-            java.util.List<Plan> plans = ladder(chosen, codecs, wanted[0], wanted[1]);
+            java.util.List<Plan> plans = rate(ladder(chosen, codecs, wanted[0], wanted[1]));
             Plan took = openEncoder(plans);
             String mime = took.mime;
             int[] size = {took.w, took.h};
             Log.i(TAG, "sender codec " + mime + " (" + pref + ", encoder " + encoder.getName() + ") " + size[0] + "x"
-                    + size[1]);
+                    + size[1] + " at " + took.fps + " fps" + (took.cap > 0 ? " (the screen draws faster)" : ""));
             DisplayMetrics dm = metrics();
             JSONObject start = mirrorStart(took, welcome);
             // The sound in a format the receiver plays: none when it plays nothing this phone sends.
@@ -1091,9 +1134,18 @@ final class Sender {
             }
         }
 
+        /** The ladder's plans rated for this receiver, this phone's screen and the person's choice. */
+        private java.util.List<Plan> rate(java.util.List<Plan> plans) {
+            android.view.Display d = ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE))
+                    .getDisplay(android.view.Display.DEFAULT_DISPLAY);
+            return rated(plans, welcome, FrameRate.screenHz(d), FrameRate.chosen(context),
+                    p -> FrameRate.encoderMax(p.software ? softwareEncoderFor(p.mime) : encoderFor(p.mime), p.mime,
+                            p.w, p.h, p.software));
+        }
+
         /** {@code name} made for {@code p} and started; when it refuses, what it says it takes goes to the log. */
         private static Opened openOne(Plan p, String name) throws IOException {
-            MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, FPS, p.extras, p.color);
+            MediaCodec e = Sender.makeEncoder(name, p.mime, p.w, p.h, p.fps, p.extras, p.color, null, 0, p.cap);
             try {
                 Surface input = e.createInputSurface();
                 e.start();
@@ -1204,7 +1256,7 @@ final class Sender {
             // The display lets go of the broken encoder first: a phone may have room for one hardware encoder only.
             if (display != null) display.setSurface(null);
             releaseEncoder();
-            EncoderLadder.Step<Opened> step = encoders.broke(why, ladder(chosen, codecs, currentSize[0], currentSize[1]));
+            EncoderLadder.Step<Opened> step = encoders.broke(why, rate(ladder(chosen, codecs, currentSize[0], currentSize[1])));
             logLadder();
             Reports.error(context, "encoder broke mid-show", new IllegalStateException(was + ": " + why), null);
             if (step.next == null) throw new IOException(step.words);
@@ -1246,7 +1298,7 @@ final class Sender {
             if (display != null) display.setSurface(null);
             releaseEncoder();
             // the same codec (the receiver's session goes on in it), the size an encoder takes
-            Plan took = openEncoder(ladder(mime, java.util.Collections.singletonList(mime), wanted[0], wanted[1]));
+            Plan took = openEncoder(rate(ladder(mime, java.util.Collections.singletonList(mime), wanted[0], wanted[1])));
             tell(took, "new size");
             // the rotation watch compares with the size asked for, not a smaller one an encoder took
             currentSize = wanted;
