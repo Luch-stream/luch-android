@@ -1702,7 +1702,7 @@ Schemas: `camera_start`, `camera_state`, `camera_set`; `camera_stop` is `{"t":"c
 `welcome` also carries:
 
 - `hw`: read from the hardware, instant. `video`: per MIME type with a hardware decoder, `decoder`, `max` (WxH),
-  `1080p60`, `1080p120`, `2160p30`, `2160p60`, `10bit`, `low_latency` (booleans; one left out is unknown, not
+  `1080p60`, `1080p120`, `2160p30`, `2160p60`, `2160p120`, `10bit`, `low_latency` (booleans; one left out is unknown, not
   false), and on desktop receivers `hardware` (false: the decoder runs on the processor). `audio`: the sound formats the
   receiver plays, best first: first the two a session's sound may come in (section 4), then every other MIME type it
   has a decoder for (for cast media, 4b; a session never sends those). `audio_red`: true when it reads redundant
@@ -1749,6 +1749,29 @@ Schemas: `camera_start`, `camera_state`, `camera_set`; `camera_stop` is `{"t":"c
   person chose. An extended desktop or virtual screen (the sender's own screen at the receiver's size) stays at
   `current`: 4K at scale 1 would make its text tiny. `type` is not read: a phone whose person lowered its
   resolution draws below its panel too, and its decoder's flags still have to vouch for the size.
+
+  **Frame rate.** A mirror goes as fast as both screens, the encoder and the decoder go: a 120 Hz laptop shows on
+  a 120 Hz tablet at 120, on a 144 Hz monitor at 120, and on a 60 Hz TV at 60. Every sender picks `start.video.fps`
+  by one rule, and luch-parity's `spec/fps.json` holds them to it:
+
+  1. The receiver's rate is the largest of `refresh`, `current`'s rate and the rates of those `modes` that are its
+     panel's size (`output`'s, else `current`'s; long side first, as in rule 2 above). A mode of another size is not
+     one the picture gets. A receiver that says none of these is taken at 60, as every receiver before this rule.
+  2. The rate is the smallest of that, the refresh of the sender's own screen (60 when it cannot tell), the most its
+     encoder makes (the processor's encoders and a VPU: 60), the rate the person chose (Auto: none) and 240.
+  3. The decoder of the codec (`hw.video[codec]`) holds it down at the picture's size: above 60 to 60 when its 120
+     flag says false (`1080p120` up to 1920x1088 pixels, `2160p120` above), above 30 to 30 when its 60 flag does
+     (`1080p60`, `2160p60`). A flag that is not there is unknown and holds nothing back; the 120 flag stands for the
+     faster rates too.
+
+  The size comes first, judged at no more than 60 as above, so a faster rate never makes the picture smaller. The
+  sender keeps to the rate: a screen that draws faster (a 144 Hz laptop for a 60 Hz TV) has its pictures dropped
+  before they are encoded. What goes by time stays in time at any rate: a keyframe is asked for (section 4), not
+  counted in frames, and a still screen's last picture goes again at most every 33 ms. A sender may give the picture
+  more bits at a faster rate (luchd and the Android phone: the size's bitrate times √(fps/60) above 60). The Android
+  receiver puts its panel in its fastest mode of the panel's size for the session (it lists them as `modes`) and
+  shows each picture as it is decoded; a rate lowered on the way (a hot TV, a Cast TV dropping frames) is lowered
+  from this one.
 
 - `hw.play`: what cast media (4b) plays here, the criteria a sender picks a source by. Read once from the decoders,
   hardware ones first, and taken back where a playback here dropped too many frames:
