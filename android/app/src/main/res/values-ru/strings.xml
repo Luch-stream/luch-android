@@ -404,6 +404,7 @@
     <string name="gallery_yesterday">Вчера</string>
     <string name="gallery_selection_full">Не больше %d за раз</string>
     <string name="gallery_slideshow">Слайд-шоу</string>
+    <string name="gallery_autoplay">Автоплей видео</string>
     <string name="gallery_slideshow_stop">Остановить слайд-шоу</string>
     <string name="gallery_speed">Скорость</string>
     <string name="gallery_sound">Звук</string>

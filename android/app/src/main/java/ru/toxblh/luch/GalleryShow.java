@@ -17,6 +17,9 @@ final class GalleryShow {
     /** How long a show whose video has ended waits for the gallery's next thing before it ends too. */
     static final long WAIT_MS = 5 * 60_000;
 
+    /** Whether a video paged onto starts by itself on the TV; off (the default), it waits there for Play. */
+    static final String AUTOPLAY = "gallery_autoplay";
+
     /**
      * The receiver's {@code stop} (PROTOCOL.md 4b) that is not the end of the gallery's show: the video played to its
      * end. The person pages on and the next thing goes over the same connection; any other reason (Back on the TV's
@@ -67,6 +70,11 @@ final class GalleryShow {
     }
 
     private GalleryShow() {
+    }
+
+    /** Whether something paged onto waits on the TV for Play: a video, unless Autoplay is on. */
+    static boolean waits(Step step, boolean autoplay) {
+        return step.video && !autoplay;
     }
 
     /** What shows {@code items[position]} on the TV: up to {@code max} photos around it, or the video alone. */

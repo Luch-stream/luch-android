@@ -405,6 +405,7 @@
     <string name="gallery_yesterday">Yesterday</string>
     <string name="gallery_selection_full">No more than %d at once</string>
     <string name="gallery_slideshow">Slideshow</string>
+    <string name="gallery_autoplay">Autoplay videos</string>
     <string name="gallery_slideshow_stop">Stop slideshow</string>
     <string name="gallery_speed">Speed</string>
     <string name="gallery_sound">Sound</string>

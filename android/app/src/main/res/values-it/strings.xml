@@ -404,6 +404,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="gallery_yesterday">Ieri</string>
     <string name="gallery_selection_full">Non più di %d alla volta</string>
     <string name="gallery_slideshow">Presentazione</string>
+    <string name="gallery_autoplay">Autoplay video</string>
     <string name="gallery_slideshow_stop">Ferma la presentazione</string>
     <string name="gallery_speed">Velocità</string>
     <string name="gallery_sound">Audio</string>
