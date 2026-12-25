@@ -379,6 +379,7 @@ Il file è ancora qui: condividilo o salvalo.</string>
     <string name="gallery_title">Foto e video</string>
     <string name="gallery_entry_sub">Gli originali sulla TV, sfogliati dal telefono</string>
     <string name="gallery_all">Tutti</string>
+    <string name="gallery_screenshots">Screenshot</string>
     <string name="gallery_close">Indietro</string>
     <string name="gallery_access_title">Le tue foto e i tuoi video sulla TV</string>
     <string name="gallery_access_text">Per elencarli qui, Luch deve vedere le foto e i video di questo telefono. Un file va solo alla TV su cui lo mostri, nella tua rete, e solo mentre è mostrato.</string>

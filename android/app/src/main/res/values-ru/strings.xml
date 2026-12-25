@@ -379,6 +379,7 @@
     <string name="gallery_title">Фото и видео</string>
     <string name="gallery_entry_sub">Оригиналы на телевизоре, листаются с телефона</string>
     <string name="gallery_all">Все</string>
+    <string name="gallery_screenshots">Скриншоты</string>
     <string name="gallery_close">Назад</string>
     <string name="gallery_access_title">Ваши фото и видео на телевизоре</string>
     <string name="gallery_access_text">Чтобы показать их здесь, Лучу нужен доступ к фото и видео на телефоне. Файл уходит только на тот телевизор, где вы его показываете, по вашей сети и только на время показа.</string>

@@ -380,6 +380,7 @@
     <string name="gallery_title">Photos and videos</string>
     <string name="gallery_entry_sub">The originals on the TV, turned from the phone</string>
     <string name="gallery_all">All</string>
+    <string name="gallery_screenshots">Screenshots</string>
     <string name="gallery_close">Back</string>
     <string name="gallery_access_title">Your photos and videos on the TV</string>
     <string name="gallery_access_text">To list them here, Luch needs to see the photos and videos on this phone. A file goes only to the TV you show it on, over your own network, and only while it is shown.</string>
