@@ -89,7 +89,7 @@ public class CastService extends Service {
         /** It is on the TV (else still connecting, pairing, or asking); {@code loading}: the next thing is on its way. */
         final boolean showing, loading;
         final SharePlan.Kind kind;
-        /** The file up on the TV: the photo there, or the video. */
+        /** The file up on the TV: the photo there, or the video; null once a video of the gallery's has played to its end. */
         final Uri up;
         /** Whether the last turn came from the TV (its remote), not from this phone. */
         final boolean turnedOnTv;
@@ -133,7 +133,7 @@ public class CastService extends Service {
                 SharePlan.Thing t = plan.things.get(i);
                 if (!t.isLink() && t.index < uris.size()) u = uris.get(t.index);
             }
-            up = u;
+            up = s.playedOut ? null : u;
             turnedOnTv = s.turnedOnTv;
             tvTurns = s.tvTurns;
             paused = s.paused;
@@ -889,6 +889,8 @@ public class CastService extends Service {
         private volatile int tvTurns;
         /** A video's state from its last media_state. */
         private volatile String mediaState = "";
+        /** The gallery's video played to its end: nothing is on the TV, the show waits for the gallery's next thing. */
+        private volatile boolean playedOut;
         private volatile double pos, dur, rate = 1;
         private volatile long posAt;
         private volatile MediaTracks tracks = MediaTracks.NONE;
@@ -916,6 +918,7 @@ public class CastService extends Service {
         private volatile boolean noZoom;
         private boolean viewQueued;
         private final Runnable slide = this::slideOn;
+        private final Runnable nothingMore = this::stop;
         /** One thread sends the gallery's turns, in order. */
         private final java.util.concurrent.ExecutorService sends = java.util.concurrent.Executors.newSingleThreadExecutor();
         /**
@@ -1661,6 +1664,14 @@ public class CastService extends Service {
                             replacing = false;   // the old list (or video), ended by the next one
                             break;
                         }
+                        if (shared != null && GalleryShow.goesOnAfter(m.optString("reason")) && plan.kind == SharePlan.Kind.MEDIA
+                                && move == null && movingTo == null) {
+                            if (awaiting > 0) break;   // it ended just as the next thing went out
+                            playedOut = true;
+                            main.postDelayed(nothingMore, GalleryShow.WAIT_MS);
+                            notifyState();
+                            break;
+                        }
                         if ("stopped_elsewhere".equals(m.optString("reason"))) {
                             // Another paired device stopped it (PROTOCOL.md 4o): the person is told who.
                             String who = m.optString("who");
@@ -1846,6 +1857,8 @@ public class CastService extends Service {
                 count = next.kind == SharePlan.Kind.PHOTOS ? next.things.size() : 0;
                 paused = next.paused;
                 mediaState = "";
+                playedOut = false;
+                main.removeCallbacks(nothingMore);
                 pos = 0;
                 dur = 0;
                 rate = 1;
@@ -1894,7 +1907,7 @@ public class CastService extends Service {
         void media(String what, double value, String id) {
             later(() -> {
                 try {
-                    if (link == null || !showing || ended || plan.kind != SharePlan.Kind.MEDIA) return;
+                    if (link == null || !showing || ended || playedOut || plan.kind != SharePlan.Kind.MEDIA) return;
                     JSONObject c = new JSONObject().put("t", "media_cmd").put("do", what);
                     if ("rate".equals(what)) {
                         c.put("rate", value);
@@ -2238,6 +2251,7 @@ public class CastService extends Service {
             sends.shutdown();
             volumes.shutdown();
             main.removeCallbacks(slide);
+            main.removeCallbacks(nothingMore);
             Session next = movingTo;
             if (next != null && next.move != null && !next.move.over()) next.move.oldGone();
             main.post(() -> {
