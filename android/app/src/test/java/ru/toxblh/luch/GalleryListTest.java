@@ -51,6 +51,22 @@ public class GalleryListTest {
         assertEquals(4, GalleryList.in(s, null).size());
     }
 
+    private static GalleryList.Item file(String name, String mime, String album) {
+        return new GalleryList.Item("content://x/" + album + name, 1, mime, name, 0, album, album, 0);
+    }
+
+    @Test
+    public void aRawPhotoWithItsOrdinaryTwinIsLeftOut() {
+        GalleryList.Item pixel = file("PXL_1.RAW-01.COVER.jpg", "image/jpeg", "camera"),
+                pixelRaw = file("PXL_1.RAW-02.ORIGINAL.dng", "image/x-adobe-dng", "camera"),
+                heic = file("IMG_2.heic", "image/heic", "camera"), nef = file("IMG_2.NEF", "image/x-nikon-nef", "camera"),
+                alone = file("PXL_3.dng", "image/x-adobe-dng", "camera"),
+                elsewhere = file("PXL_3.jpg", "image/jpeg", "downloads"),
+                video = file("IMG_4.mp4", "video/mp4", "camera"), beside = file("IMG_4.dng", "image/x-adobe-dng", "camera");
+        assertEquals(Arrays.asList(pixel, heic, alone, elsewhere, video, beside), GalleryList.withoutRawTwins(
+                Arrays.asList(pixel, pixelRaw, heic, nef, alone, elsewhere, video, beside)));
+    }
+
     @Test
     public void videosAreToldByTheirType() {
         assertTrue(item(1, "video/mp4", 0, "").video);

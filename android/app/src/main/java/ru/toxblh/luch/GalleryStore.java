@@ -85,7 +85,7 @@ final class GalleryStore {
         List<GalleryList.Item> out = new ArrayList<>();
         query(c, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, out);
         query(c, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, out);
-        return GalleryList.newestFirst(out);
+        return GalleryList.newestFirst(GalleryList.withoutRawTwins(out));
     }
 
     private static void query(Context c, Uri base, boolean video, List<GalleryList.Item> out) {
