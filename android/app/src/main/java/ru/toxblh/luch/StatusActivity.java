@@ -2224,8 +2224,9 @@ public class StatusActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
             // Android asks once whether Luch may install apps; some TVs have no page for it.
             try {
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
+                Intent allow = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()));
+                if (SettingsPages.stubbed(this, allow)) throw new ActivityNotFoundException("only a stub");
+                startActivity(allow);
                 Updater.markAsked(this, true);   // in the preferences: Android 11 ends the app when it is allowed
                 Log.i(LuchService.TAG, "update: may not install apps, Android's install unknown apps page opened");
             } catch (ActivityNotFoundException | SecurityException e) {
@@ -2652,7 +2653,7 @@ public class StatusActivity extends Activity {
         }
         if (screens) {
             Intent cast = new Intent("android.settings.CAST_SETTINGS");
-            if (Wfd.castSettingsUseful(systemWifiDisplay(), cast.resolveActivity(getPackageManager()) != null)) {
+            if (Wfd.castSettingsUseful(systemWifiDisplay(), SettingsPages.there(this, cast))) {
                 note.addView(Ui.button(this, getString(R.string.refresh_open_cast), false, R.drawable.ic_way_miracast,
                         v -> {
                             try {

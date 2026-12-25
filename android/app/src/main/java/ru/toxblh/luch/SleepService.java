@@ -104,7 +104,8 @@ public class SleepService extends AccessibilityService {
      * {@code AccessibilityServiceInfo} in {@code accessibilityServiceInfo}, the service's own page. It is exported for
      * OEM links; in the older ("classic") TvSettings flavour it exists but closes at once, which
      * {@link #returnedTooSoon} catches.</li>
-     * <li>Otherwise the accessibility list, where the person picks Luch.</li>
+     * <li>Otherwise the accessibility list, where the person picks Luch; without one ({@link SettingsPages}), the
+     * settings' front page and words on what to look for.</li>
      * </ul>
      */
     static void openSettings(Activity a) {
@@ -144,7 +145,7 @@ public class SleepService extends AccessibilityService {
         android.os.Bundle args = new android.os.Bundle();
         args.putString(":settings:fragment_args_key", key);
         list.putExtra(":settings:fragment_args_key", key).putExtra(":settings:show_fragment_args", args);
-        start(a, list);
+        SettingsPages.openAccessibility(a, list, R.string.sleep_service_label);
     }
 
     private static AccessibilityServiceInfo info(Context c) {
@@ -162,7 +163,7 @@ public class SleepService extends AccessibilityService {
     }
 
     private static boolean start(Activity a, Intent i) {
-        if (i.resolveActivity(a.getPackageManager()) == null) return false;
+        if (!SettingsPages.there(a, i)) return false;
         try {
             a.startActivity(i);
             return true;
