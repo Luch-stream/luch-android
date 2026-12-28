@@ -41,6 +41,14 @@ public class GalleryShowTest {
     }
 
     @Test
+    public void aVideoPagedOntoWaitsForPlayUnlessAutoplayIsOn() {
+        List<GalleryList.Item> g = gallery("pv");
+        assertTrue(GalleryShow.waits(GalleryShow.at(g, 1), false));
+        assertFalse(GalleryShow.waits(GalleryShow.at(g, 1), true));
+        assertFalse("a photo has nothing to wait for", GalleryShow.waits(GalleryShow.at(g, 0), false));
+    }
+
+    @Test
     public void videosAreLeftOutOfThePhotos() {
         GalleryShow.Step s = GalleryShow.at(gallery("pvpvp"), 2, 200);
         assertEquals(Arrays.asList(0, 2, 4), s.positions);

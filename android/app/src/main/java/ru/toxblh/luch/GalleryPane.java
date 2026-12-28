@@ -30,6 +30,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -94,8 +95,9 @@ final class GalleryPane implements CastService.Watcher {
 
     private FrameLayout pagerLayer;
     private SwipePager pager;
-    private LinearLayout pagerTop, pagerBottom, mediaRow, photoRow;
+    private LinearLayout pagerTop, pagerBottom, mediaRow;
     private TextView pagerName, pagerTv, time, slideButton;
+    private Switch autoSwitch;
     private TextView rateChip, soundChip, subsChip;
     private ImageButton playButton;
     private SeekBar seek;
@@ -888,6 +890,10 @@ final class GalleryPane implements CastService.Watcher {
         a.startActivity(share);
     }
 
+    private boolean autoplay() {
+        return a.getSharedPreferences("luch", Context.MODE_PRIVATE).getBoolean(GalleryShow.AUTOPLAY, false);
+    }
+
     /** The pages came to rest on {@code position}: the TV turns there too, while something is shown. */
     private void settled(int position) {
         chrome();
@@ -899,12 +905,13 @@ final class GalleryPane implements CastService.Watcher {
             CastService.turn(t.index);
             shown = moved(shown, t.index);
         } else if (t.send != null) {
-            // a video paged onto waits for Play on the TV; a photo out of the TV's list comes with a new list
+            // a video paged onto starts, or waits for Play on the TV (the person's choice); a photo out of the TV's
+            // list comes with a new list
             GalleryShow.Step step = t.send;
             List<GalleryList.Item> list = items;   // the step's positions are in this one (setItems drops it)
             pendingSend = () -> {
                 pendingSend = null;
-                if (items == list && CastService.now() != null) send(list, step, step.video);
+                if (items == list && CastService.now() != null) send(list, step, GalleryShow.waits(step, autoplay()));
             };
             main.postDelayed(pendingSend, SEND_AFTER_MS);
         }
@@ -1002,14 +1009,25 @@ final class GalleryPane implements CastService.Watcher {
         pagerBottom.setPadding(dp(16), dp(28), dp(16), dp(16));
         pagerBottom.addView(mediaControls(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        photoRow = new LinearLayout(a);
-        photoRow.setGravity(Gravity.CENTER);
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        autoSwitch = new Switch(a);
+        Ui.skin(autoSwitch);
+        autoSwitch.setText(R.string.gallery_autoplay);
+        autoSwitch.setTextSize(15);
+        autoSwitch.setTextColor(Color.WHITE);
+        autoSwitch.setSwitchPadding(dp(8));
+        autoSwitch.setChecked(autoplay());
+        autoSwitch.setOnCheckedChangeListener((b, on) -> a.getSharedPreferences("luch", Context.MODE_PRIVATE).edit()
+                .putBoolean(GalleryShow.AUTOPLAY, on).apply());
+        row.addView(autoSwitch);
+        row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
         slideButton = pill(R.drawable.ic_slideshow, a.getString(R.string.gallery_slideshow), v -> {
             CastService.Now n = CastService.now();
             if (n != null) CastService.slideshow(!n.slideshow);
         });
-        photoRow.addView(slideButton);
-        pagerBottom.addView(photoRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        row.addView(slideButton);
+        pagerBottom.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         pagerAction = Ui.button(a, a.getString(R.string.share_label), true, R.drawable.ic_cast, v -> {
             int p = pager.position();
@@ -1273,7 +1291,8 @@ final class GalleryPane implements CastService.Watcher {
         mediaRow.setVisibility(controls ? View.VISIBLE : View.GONE);
         // the page's own Play is for a video not on the TV: there the buttons below are the ones
         ((FrameLayout) pager.current()).getChildAt(2).setVisibility(it != null && it.video && !controls ? View.VISIBLE : View.GONE);
-        photoRow.setVisibility(photos ? View.VISIBLE : View.GONE);
+        slideButton.setVisibility(photos ? View.VISIBLE : View.GONE);
+        autoSwitch.setVisibility(n != null ? View.VISIBLE : View.GONE);
         if (photos) {
             slideButton.setText(n.slideshow ? R.string.gallery_slideshow_stop : R.string.gallery_slideshow);
             slideButton.setBackground(Ui.round(a, n.slideshow ? Ui.AMBER : 0x33FFFFFF, 18, 0));
@@ -1283,7 +1302,7 @@ final class GalleryPane implements CastService.Watcher {
         }
         pagerAction.setVisibility(action && !controls ? View.VISIBLE : View.GONE);
         if (action) pagerAction.setText(n == null ? R.string.share_label : R.string.gallery_play_on_tv);
-        pagerBottom.setVisibility(chromeShown && (controls || photos || action) ? View.VISIBLE : View.GONE);
+        pagerBottom.setVisibility(chromeShown && (n != null || action) ? View.VISIBLE : View.GONE);
         updateMedia();
     }
 

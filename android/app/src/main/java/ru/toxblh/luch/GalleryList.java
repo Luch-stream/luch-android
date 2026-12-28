@@ -2,11 +2,14 @@
 package ru.toxblh.luch;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What the gallery lists: this phone's photos and videos, newest first, and the albums (folders) they are in. Plain
@@ -63,6 +66,34 @@ final class GalleryList {
 
     static boolean isVideo(String mime) {
         return mime != null && mime.startsWith("video/");
+    }
+
+    /** The raw formats MediaStore names, whatever camera they come from. */
+    private static final Set<String> RAW = new HashSet<>(Arrays.asList("image/x-adobe-dng", "image/x-canon-cr2",
+            "image/x-canon-cr3", "image/x-fuji-raf", "image/x-nikon-nef", "image/x-nikon-nrw", "image/x-olympus-orf",
+            "image/x-panasonic-rw2", "image/x-pentax-pef", "image/x-samsung-srw", "image/x-sony-arw"));
+
+    /**
+     * A camera set to "raw + JPEG" keeps every shot twice, and both came up in the gallery and one after the other on
+     * the TV. The raw one is left out where the same album has the shot as an ordinary photo; a raw photo on its own
+     * stays, there is nothing else to show of it.
+     */
+    static List<Item> withoutRawTwins(List<Item> items) {
+        Set<String> shots = new HashSet<>();
+        for (Item it : items) if (!it.video && !isRaw(it)) shots.add(shot(it));
+        List<Item> out = new ArrayList<>(items.size());
+        for (Item it : items) if (!isRaw(it) || !shots.contains(shot(it))) out.add(it);
+        return out;
+    }
+
+    private static boolean isRaw(Item it) {
+        return RAW.contains(it.mime.toLowerCase(Locale.ROOT));
+    }
+
+    /** What the files of one shot share: PXL_1.RAW-01.COVER.jpg and PXL_1.RAW-02.ORIGINAL.dng, or 1.jpg and 1.dng. */
+    private static String shot(Item it) {
+        int dot = it.name.indexOf('.');
+        return it.albumId + "/" + (dot > 0 ? it.name.substring(0, dot) : it.name);
     }
 
     /** Newest first; the same moment keeps the higher MediaStore id (added later) first, then the order given. */
