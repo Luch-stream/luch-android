@@ -132,6 +132,20 @@ final class GalleryList {
         return out;
     }
 
+    /** Whether screenshots are in the gallery's list of everything. On unless switched off. */
+    static final String SCREENSHOTS = "gallery_screenshots";
+
+    /** The folder screenshots go to is called so on every phone, whatever its language. */
+    static boolean isScreenshots(String albumName) {
+        return "Screenshots".equalsIgnoreCase(albumName);
+    }
+
+    static List<Item> withoutScreenshots(List<Item> items) {
+        List<Item> out = new ArrayList<>(items.size());
+        for (Item i : items) if (!isScreenshots(i.albumName)) out.add(i);
+        return out;
+    }
+
     /** Where the item with link {@code uri} is in {@code items}, -1 when it is not there. */
     static int find(List<Item> items, String uri) {
         if (uri == null) return -1;

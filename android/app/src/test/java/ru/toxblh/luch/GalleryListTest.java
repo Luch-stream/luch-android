@@ -68,6 +68,17 @@ public class GalleryListTest {
     }
 
     @Test
+    public void withoutScreenshotsTheRestKeepsItsOrder() {
+        GalleryList.Item a = item(1, "image/jpeg", 400, "camera"), shot = item(2, "image/png", 300, "screenshots"),
+                video = item(3, "video/mp4", 200, "camera"), loose = item(4, "image/jpeg", 100, "");
+        List<GalleryList.Item> all = Arrays.asList(a, shot, video, loose);
+        assertEquals(Arrays.asList(a, video, loose), GalleryList.withoutScreenshots(all));
+        assertEquals("their album still has them", Arrays.asList(shot), GalleryList.in(all, "screenshots"));
+        assertTrue(GalleryList.isScreenshots("Screenshots"));
+        assertFalse(GalleryList.isScreenshots("Screenshots of the trip"));
+    }
+
+    @Test
     public void videosAreToldByTheirType() {
         assertTrue(item(1, "video/mp4", 0, "").video);
         assertFalse(item(1, "image/heic", 0, "").video);

@@ -282,6 +282,8 @@ final class GalleryPane implements CastService.Watcher {
 
     private List<GalleryList.Item> itemsOf(String id) {
         if (PICKED.equals(id)) return picked;
+        // out of the list of everything, not out of reach: their own album still has them
+        if (id.isEmpty() && !screenshots()) return GalleryList.withoutScreenshots(all);
         return GalleryList.in(all, id);
     }
 
@@ -492,11 +494,44 @@ final class GalleryPane implements CastService.Watcher {
         scroll.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(a);
         row.setPadding(dp(12), 0, dp(12), dp(10));
-        row.addView(chip(a.getString(R.string.gallery_all), all.size(), ""));
+        row.addView(chip(a.getString(R.string.gallery_all), itemsOf("").size(), ""));
+        for (GalleryList.Album al : albums) {
+            if (GalleryList.isScreenshots(al.name)) {
+                row.addView(screenshotsSwitch());
+                break;
+            }
+        }
         if (!picked.isEmpty()) row.addView(chip(a.getString(R.string.gallery_album_picked), picked.size(), PICKED));
         for (GalleryList.Album al : albums) row.addView(chip(al.name, al.count, al.id));
         scroll.addView(row);
         return scroll;
+    }
+
+    private boolean screenshots() {
+        return a.getSharedPreferences("luch", Context.MODE_PRIVATE).getBoolean(GalleryList.SCREENSHOTS, true);
+    }
+
+    /** Beside "All", which it changes: off, the screenshots are left out of it. */
+    private View screenshotsSwitch() {
+        Switch sw = new Switch(a);
+        Ui.skin(sw);
+        sw.setText(R.string.gallery_screenshots);
+        sw.setTextSize(15);
+        sw.setTextColor(Ui.TEXT);
+        sw.setSwitchPadding(dp(8));
+        sw.setChecked(screenshots());
+        sw.setOnCheckedChangeListener((b, on) -> {
+            a.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().putBoolean(GalleryList.SCREENSHOTS, on).apply();
+            // once the switch has moved: the row it is in is made again
+            main.post(() -> {
+                setItems(itemsOf(album));
+                render();
+            });
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        lp.setMargins(dp(4), 0, dp(12), 0);
+        sw.setLayoutParams(lp);
+        return sw;
     }
 
     private View chip(String name, int count, String id) {

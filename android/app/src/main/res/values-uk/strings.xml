@@ -380,6 +380,7 @@
     <string name="gallery_title">Фото і відео</string>
     <string name="gallery_entry_sub">Оригінали на ТБ, гортаються з телефона</string>
     <string name="gallery_all">Усі</string>
+    <string name="gallery_screenshots">Знімки екрана</string>
     <string name="gallery_close">Назад</string>
     <string name="gallery_access_title">Ваші фото і відео на ТБ</string>
     <string name="gallery_access_text">Щоб показати їх тут, Luch потрібен доступ до фото і відео на цьому телефоні. Файл іде лише на той ТБ, де ви його показуєте, вашою мережею і лише на час показу.</string>
