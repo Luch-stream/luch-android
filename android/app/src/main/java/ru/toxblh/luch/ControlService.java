@@ -99,11 +99,8 @@ public class ControlService extends AccessibilityService {
                 Log.w(LuchService.TAG, "control: no own settings page: " + refused);
             }
         }
-        try {
-            c.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-        } catch (RuntimeException none) {
-            Log.w(LuchService.TAG, "control: no accessibility settings: " + none);
-        }
+        SettingsPages.openAccessibility(c, new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                R.string.control_service_label);
     }
 
     /** Carries out tracked events on the main thread; nothing when the service is not running. */

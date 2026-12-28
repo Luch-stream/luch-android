@@ -498,7 +498,7 @@ final class ScreenOpener {
 
     private static boolean start(Activity a, Intent i) {
         try {
-            if (i.resolveActivity(a.getPackageManager()) == null) return false;
+            if (!SettingsPages.there(a, i)) return false;
             a.startActivity(i);
             askedAt = SystemClock.uptimeMillis();
             return true;
