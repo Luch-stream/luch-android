@@ -9,8 +9,12 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.view.TextureView;
+import android.view.ViewGroup;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -379,6 +383,51 @@ public class MediaCastTest {
         } finally {
             other.close();
         }
+    }
+
+    /**
+     * A phone films upright lying down and marks the file to be turned (here by 90 degrees: red on the left becomes red
+     * on top). Whether a TV's video layer follows the mark is up to the TV (Amlogic: MIBOX4 does not), so the picture
+     * has to come from the app's own renderer; an ordinary video after it goes back to the video layer.
+     */
+    @Test
+    public void aTurnedVideoStandsUpright() throws Exception {
+        sender.send(new JSONObject().put("t", "media").put("via", "sender").put("title", "Turned").put("src",
+                new JSONArray().put(new JSONObject().put("url", http.url("turned.mp4")).put("mime", "video/mp4"))));
+        moving(0, 15_000);
+        waitFor(() -> picture() != null, 5_000, "a turned video is drawn by the app");
+        Bitmap b = picture();
+        assertTrue("upright: " + b.getWidth() + "x" + b.getHeight(), b.getHeight() > b.getWidth());
+        int top = b.getPixel(b.getWidth() / 2, b.getHeight() / 4);
+        int bottom = b.getPixel(b.getWidth() / 2, b.getHeight() * 3 / 4);
+        assertTrue("red on top: " + Integer.toHexString(top), Color.red(top) > 150 && Color.blue(top) < 100);
+        assertTrue("blue below: " + Integer.toHexString(bottom), Color.blue(bottom) > 150 && Color.red(bottom) < 100);
+
+        sender.send(media());
+        state(m -> "Test clip".equals(MediaCast.current == null ? null : MediaCast.current.title)
+                && m.optString("state").equals("playing"), "the ordinary video");
+        waitFor(() -> texture() == null, 5_000, "an ordinary video is on the video layer");
+    }
+
+    /** What the player's TextureView shows, null without one or before its first picture. */
+    private Bitmap picture() {
+        Bitmap[] out = new Bitmap[1];
+        instrumentation.runOnMainSync(() -> {
+            TextureView v = texture();
+            if (v != null && v.isAvailable()) out[0] = v.getBitmap();
+        });
+        return out[0] == null || Color.alpha(out[0].getPixel(out[0].getWidth() / 2, out[0].getHeight() / 4)) == 0
+                ? null : out[0];
+    }
+
+    private static TextureView texture() {
+        MediaActivity a = MediaActivity.shown;
+        if (a == null) return null;
+        ViewGroup root = (ViewGroup) ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            if (root.getChildAt(i) instanceof TextureView) return (TextureView) root.getChildAt(i);
+        }
+        return null;
     }
 
     /** java.util.function only exists from Android 7: a test class naming it does not even load before that. */

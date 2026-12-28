@@ -17,6 +17,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -129,6 +130,8 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     private FrameLayout root;
     private SurfaceView surface;
+    /** Over {@link #surface} while the video is a turned one ({@link #showTurned}), else null. */
+    private TextureView turned;
     /** The presenter's pointer and ink over the video (PROTOCOL.md 4h). */
     private InkView ink;
     private TextView subtitle, message, title, time, badge;
@@ -399,7 +402,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
             player = p;
             p.addListener(this);
             p.addAnalyticsListener(analytics);
-            p.setVideoSurfaceHolder(surface.getHolder());
+            putVideoOn(p);
             // The sender's subtitles start switched off, as a file's own do; a forced one is chosen once the tracks
             // are known (showForced).
             p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon()
@@ -700,6 +703,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     @Override
     public void onTracksChanged(Tracks tracks) {
+        showTurned(isTurned(tracks));
         // A source made again first has no tracks: what is chosen waits for its real ones.
         if (tracks.getGroups().isEmpty()) {
             report(null);
@@ -1268,6 +1272,44 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
                 : String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60);
     }
 
+    /** Whether the video that plays says it is to be turned: a phone films upright lying down and only marks it so. */
+    private static boolean isTurned(Tracks tracks) {
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (g.isTrackSelected(i)) return g.getTrackFormat(i).rotationDegrees != 0;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A turned video goes to a TextureView. The turn is only a mark on the decoder's buffers, and whoever shows them
+     * has to follow it: a SurfaceView's go straight to the TV's video layer, and some ignore the mark (Amlogic: MIBOX4,
+     * Android 9), so the picture lay on its side, squeezed into the upright rectangle fit() had made for it. A
+     * TextureView is drawn by the app's own renderer, which turns it on every device. Other videos stay on the
+     * SurfaceView: the video layer costs less and is the way to HDR. It stays below either way, its callbacks say when
+     * the screen is there.
+     */
+    private void showTurned(boolean on) {
+        if (on == (turned != null)) return;
+        if (on) {
+            turned = new TextureView(this);
+            root.addView(turned, root.indexOfChild(surface) + 1, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        }
+        TextureView gone = on ? null : turned;
+        if (!on) turned = null;
+        if (player != null) putVideoOn(player);
+        if (gone != null) root.removeView(gone);
+        fit();
+    }
+
+    private void putVideoOn(ExoPlayer p) {
+        if (turned != null) p.setVideoTextureView(turned);
+        else p.setVideoSurfaceHolder(surface.getHolder());
+    }
+
     /** The surface the size of the video, centred: black bars, never stretched. */
     private void fit() {
         if (videoW <= 0 || videoH <= 0) return;
@@ -1282,6 +1324,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         lp.height = Math.round(videoH * scale);
         lp.gravity = Gravity.CENTER;
         surface.setLayoutParams(lp);
+        if (turned != null) turned.setLayoutParams(new FrameLayout.LayoutParams(lp.width, lp.height, Gravity.CENTER));
         // Picture subtitles are placed on the video's own rectangle.
         FrameLayout.LayoutParams bp = (FrameLayout.LayoutParams) bitmapCues.getLayoutParams();
         bp.width = lp.width;
@@ -1784,7 +1827,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     public void surfaceCreated(SurfaceHolder holder) {
         surfaceReady = true;
         if (player == null) open();
-        else player.setVideoSurfaceHolder(holder);
+        else putVideoOn(player);
     }
 
     @Override
