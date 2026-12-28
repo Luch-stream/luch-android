@@ -188,6 +188,28 @@ public class GalleryCastTest {
      * A big photo reaches the TV as the file on the phone, byte for byte (the TV keeps what it downloads in its cache),
      * and the TV decodes it from its full size: the phone sends no copy made smaller.
      */
+    /** A video of the gallery's plays to its end: the show stays connected and the next photo goes over it. */
+    @Test
+    public void theShowGoesOnAfterAVideoHasEnded() throws Exception {
+        List<Uri> one = new ArrayList<>();
+        one.add(clip);
+        List<SharePlan.Shared> type = new ArrayList<>();
+        type.add(new SharePlan.Shared("video/mp4", "clip.mp4"));
+        CastService.start(context, me(), one, null, CastService.share(context, one, type, 0, false));
+        waitFor("the video plays", 30_000, () -> CastService.now() != null && CastService.now().playing);
+        assertEquals(clip, CastService.now().up);
+        CastService.media("seek", 11);
+        waitFor("the video has ended", 20_000, () -> MediaCast.current == null);
+        waitFor("nothing up on the TV", 5_000, () -> CastService.now() == null || CastService.now().up == null);
+        SystemClock.sleep(2_000);
+        assertNotNull("still connected", CastService.now());
+        assertTrue(CastService.now().showing);
+
+        assertTrue(CastService.replace(photos, photoTypes, 1, false));
+        waitFor("the photos on the TV", 20_000, () -> PhotoSession.current != null && CastService.now() != null
+                && photos.get(1).equals(CastService.now().up));
+    }
+
     @Test
     public void aPhotoReachesTheTvAsTheOriginal() throws Exception {
         File big = new File(context.getCacheDir(), "gallery-test/BIG_4000x3000.jpg");

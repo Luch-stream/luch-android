@@ -14,6 +14,18 @@ import java.util.List;
 final class GalleryShow {
     static final int MAX = PhotoSession.MAX_ITEMS;
 
+    /** How long a show whose video has ended waits for the gallery's next thing before it ends too. */
+    static final long WAIT_MS = 5 * 60_000;
+
+    /**
+     * The receiver's {@code stop} (PROTOCOL.md 4b) that is not the end of the gallery's show: the video played to its
+     * end. The person pages on and the next thing goes over the same connection; any other reason (Back on the TV's
+     * remote, another device) does end it.
+     */
+    static boolean goesOnAfter(String reason) {
+        return "ended".equals(reason);
+    }
+
     /** One thing sent: a photo list ({@code positions} in the gallery, {@code index} the one up) or one video. */
     static final class Step {
         final boolean video;
