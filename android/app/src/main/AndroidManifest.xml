@@ -163,8 +163,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Back comes here as a key, not through OnBackInvokedCallback, which does not say what pressed it: many TVs'
+             firmware makes one of a mouse's right button (MouseBack). Android 14+ reads this per activity; Android 13
+             does not, and there a right click is still Back. -->
         <activity
             android:name=".MirrorActivity"
+            android:enableOnBackInvokedCallback="false"
             android:exported="true"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"

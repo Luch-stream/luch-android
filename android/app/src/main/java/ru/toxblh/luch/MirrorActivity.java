@@ -78,6 +78,8 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // The app opts into the new back handling (Android 13+), where onBackPressed is no longer called: without this,
         // Back closed the screen and the session ended a second later as "screen_closed" instead of "back" at once.
+        // Android 14+ takes this screen out of it again (the manifest) and calls onBackPressed: the registration is
+        // Android 13's.
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
@@ -620,7 +622,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         super.onDestroy();
     }
 
-    // Android 12 and older only: from 13 the app opts into OnBackInvokedCallback (registered in onCreate).
+    // Android 13 calls it from its OnBackInvokedCallback (registered in onCreate), every other version itself.
 
     @android.annotation.SuppressLint("GestureBackNavigation")
 
@@ -682,7 +684,16 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     private Touchpad touchpad;
     private boolean threeDown;
     private long threeAt;
-    private int mouseButtons;
+    /** The mouse's buttons as the sender was told, and as the mouse says them. */
+    private int mouseButtons, said;
+    private final MouseBack mouseBack = new MouseBack();
+    private final Runnable mouseBackSettles = () -> {
+        if (mouseBack.settle(said)) tellButtons();
+    };
+    private final Runnable mouseBackEnds = () -> {
+        mouseBack.release();
+        tellButtons();
+    };
     private boolean captured;
     /** Gamepads by device id: their slot in the record and what they hold. */
     private final android.util.SparseIntArray padSlots = new android.util.SparseIntArray();
@@ -895,11 +906,8 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         } else if (action != MotionEvent.ACTION_HOVER_EXIT) {
             w.moveTo(nx(e.getX()), ny(e.getY()), now);
         }
-        int b = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ? 0 : e.getButtonState() & 0x1f;
-        if (b != mouseButtons) {
-            mouseButtons = b;
-            w.setButtons(b, now);
-        }
+        said = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL ? 0 : e.getButtonState() & 0x1f;
+        buttons(w, now);
         sent();
         return true;
     }
@@ -925,12 +933,50 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             dy += e.getY();
             if (dx != 0 || dy != 0) w.moveBy(dx, dy, now);
         }
-        int b = e.getButtonState() & 0x1f;
-        if (b != mouseButtons) {
-            mouseButtons = b;
-            w.setButtons(b, now);
-        }
+        said = e.getButtonState() & 0x1f;
+        buttons(w, now);
         sent();
+        return true;
+    }
+
+    private void buttons(InputWire w, int now) {
+        int b = mouseBack.with(said);
+        if (b == mouseButtons) return;
+        mouseButtons = b;
+        w.setButtons(b, now);
+    }
+
+    private void tellButtons() {
+        InputLink link = link();
+        InputWire w = link == null ? null : link.wire();
+        if (w == null) return;
+        buttons(w, InputLink.now());
+        link.kick();
+    }
+
+    /** A Back key a mouse made while it controls the sender ({@link MouseBack}): not the TV's Back. */
+    private boolean mouseBackKey(KeyEvent e) {
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK || !MouseBack.from(e.isFromSource(InputDevice.SOURCE_MOUSE)
+                || e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE), e.getScanCode())) return false;
+        // the panel is this screen's own: Back closes it, whatever pressed it
+        if (panelShown()) return false;
+        if (wire("mouse") == null) {
+            InputLink link = link();
+            return link != null && link.waiting();   // asked, no answer yet: not a Back either
+        }
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            if (e.getRepeatCount() > 0) return true;
+            handler.removeCallbacks(mouseBackEnds);
+            mouseBack.release();
+            mouseBack.down();
+            handler.postDelayed(mouseBackSettles, MouseBack.WAIT_MS);
+        } else if (mouseBack.waiting()) {
+            handler.removeCallbacks(mouseBackSettles);
+            mouseBackSettles.run();
+            handler.postDelayed(mouseBackEnds, MouseBack.HOLD_MS);
+        } else {
+            mouseBackEnds.run();
+        }
         return true;
     }
 
@@ -1082,6 +1128,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getAction() == KeyEvent.ACTION_MULTIPLE) return super.dispatchKeyEvent(e);
+        if (mouseBackKey(e)) return true;
         if (isPad(e)) {
             if (padKey(e)) return true;
         } else if (isKeyboard(e) && !KeyMap.staysHere(e.getKeyCode())) {

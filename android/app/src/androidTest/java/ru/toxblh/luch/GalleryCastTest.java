@@ -184,10 +184,6 @@ public class GalleryCastTest {
         assertNull(MediaCast.current);
     }
 
-    /**
-     * A big photo reaches the TV as the file on the phone, byte for byte (the TV keeps what it downloads in its cache),
-     * and the TV decodes it from its full size: the phone sends no copy made smaller.
-     */
     /** A video of the gallery's plays to its end: the show stays connected and the next photo goes over it. */
     @Test
     public void theShowGoesOnAfterAVideoHasEnded() throws Exception {
@@ -210,6 +206,10 @@ public class GalleryCastTest {
                 && photos.get(1).equals(CastService.now().up));
     }
 
+    /**
+     * A big photo reaches the TV as the file on the phone, byte for byte (the TV keeps what it downloads in its cache),
+     * and the TV decodes it from its full size: the phone sends no copy made smaller.
+     */
     @Test
     public void aPhotoReachesTheTvAsTheOriginal() throws Exception {
         File big = new File(context.getCacheDir(), "gallery-test/BIG_4000x3000.jpg");
@@ -429,8 +429,15 @@ public class GalleryCastTest {
                 && CastService.now().showing);
         List<SharePlan.Shared> odd = new ArrayList<>();
         odd.add(new SharePlan.Shared("video/x-luch-unplayable", "clip.xyz"));
+        // no video inside either: a real one under an odd type is converted by the phone, and plays
+        File junk = new File(context.getCacheDir(), "gallery-test/clip.xyz");
+        try (OutputStream out = new FileOutputStream(junk)) {
+            byte[] b = new byte[64 * 1024];
+            new java.util.Random(1).nextBytes(b);
+            out.write(b);
+        }
         List<Uri> one = new ArrayList<>();
-        one.add(clip);
+        one.add(Uri.fromFile(junk));
         assertTrue(CastService.replace(one, odd, 0, false));
         waitFor("the show over on the phone", 15_000, () -> CastService.now() == null);
         waitFor("and nothing left on the TV", 5_000, () -> PhotoSession.current == null && MediaCast.current == null);

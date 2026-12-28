@@ -267,6 +267,32 @@ public class InputTest {
         assertNull("no new request", nextOfTypeOrNull("input_request", 300));
     }
 
+    /** Many TVs' firmware makes a Back key of a mouse's right button: a right click, not the end of the show. */
+    @Test
+    public void aMousesBackKeyIsItsRightButton() throws Exception {
+        startSession(MirrorActivity.TOUCH_DIRECT);
+        mouseBack(KeyEvent.ACTION_DOWN);
+        mouseBack(KeyEvent.ACTION_UP);
+        assertEquals("mouse", nextOfType("input_request", 3_000).getJSONArray("devices").getString(0));
+        grant("pointer");
+        for (int i = 0; i < 2; i++) {
+            mouseBack(KeyEvent.ACTION_DOWN);
+            mouseBack(KeyEvent.ACTION_UP);
+            List<byte[]> got = datagrams(400);
+            boolean right = false;
+            for (byte[] p : got) right |= record(p, 2) != null && record(p, 2)[0] == InputWire.RIGHT;
+            assertTrue("the right button went down", right);
+            assertEquals("and up", 0, record(got.get(got.size() - 1), 2)[0]);
+        }
+        assertTrue("the show goes on", MirrorActivity.isShown() && MirrorSession.current != null);
+    }
+
+    private void mouseBack(int action) {
+        long now = SystemClock.uptimeMillis();
+        instrumentation.getUiAutomation().injectInputEvent(new KeyEvent(now, now, action, KeyEvent.KEYCODE_BACK, 0, 0,
+                KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_MOUSE), true);
+    }
+
     // ---- helpers ------------------------------------------------------------------------------------------------
 
     private static void assertNear(double want, double got, String what) {

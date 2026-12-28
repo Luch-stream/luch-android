@@ -48,8 +48,8 @@ sides together.
     and a lossy path). `Caps.soundFormats` is what `hw.audio` lists (the status screen's "Sound format" puts PCM
     first). Measuring the sound: `AudioTap` (debug builds), `AudioQualityTest`, `tools/audio_check.py`, docs/audio.md.
   - Input to the sender (PROTOCOL.md 4i): `InputLink` (the grant, the sending thread), `InputWire` (the state and
-    its datagrams), `KeyMap` (Android key codes as evdev codes, gamepad bits), `Touchpad` (touchpad gestures); the
-    last three are plain Java with JVM tests. `MirrorActivity` feeds them: a remote's keys stay on the receiver, only
+    its datagrams), `KeyMap` (Android key codes as evdev codes, gamepad bits), `Touchpad` (touchpad gestures), `MouseBack` (the Back key
+    many TVs' firmware makes of a mouse's right button, sent as that button); the last four are plain Java with JVM tests. `MirrorActivity` feeds them: a remote's keys stay on the receiver, only
     keyboards with letters, mice, devices with sticks and the touch screen go to the sender.
   - The phone obeying a TV's input as a sender (PROTOCOL.md 4i, "On the sender"): `SenderInput` (the hello's
     "input", the answer to `input_request`, the datagrams off the mirror's video socket), `InputWire.parse` and

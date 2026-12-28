@@ -49,6 +49,13 @@ public class GalleryShowTest {
     }
 
     @Test
+    public void onlyAVideoThatPlayedToItsEndLeavesTheShowOn() {
+        assertTrue(GalleryShow.goesOnAfter("ended", "ended"));
+        assertFalse("the TV could not play it", GalleryShow.goesOnAfter("ended", "error"));
+        assertFalse(GalleryShow.goesOnAfter("back", "playing"));
+    }
+
+    @Test
     public void videosAreLeftOutOfThePhotos() {
         GalleryShow.Step s = GalleryShow.at(gallery("pvpvp"), 2, 200);
         assertEquals(Arrays.asList(0, 2, 4), s.positions);

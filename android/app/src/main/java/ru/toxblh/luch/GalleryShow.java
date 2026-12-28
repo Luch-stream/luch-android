@@ -23,10 +23,11 @@ final class GalleryShow {
     /**
      * The receiver's {@code stop} (PROTOCOL.md 4b) that is not the end of the gallery's show: the video played to its
      * end. The person pages on and the next thing goes over the same connection; any other reason (Back on the TV's
-     * remote, another device) does end it.
+     * remote, another device) does end it, and so does a video the TV could not play: its last {@code state} is an
+     * error.
      */
-    static boolean goesOnAfter(String reason) {
-        return "ended".equals(reason);
+    static boolean goesOnAfter(String reason, String state) {
+        return "ended".equals(reason) && !"error".equals(state);
     }
 
     /** One thing sent: a photo list ({@code positions} in the gallery, {@code index} the one up) or one video. */

@@ -65,14 +65,16 @@ public class PhotoActivity extends Activity {
 
     /** The sender turns to another photo of its list ({"t":"photo_index"}, PROTOCOL.md 4a): only the one shown obeys. */
     static void turnTo(MirrorSession.Control control, int index) {
-        PhotoSession s = PhotoSession.current;
-        PhotoActivity a = instance;
-        if (s == null || s.control != control || index < 0 || index >= s.items.size()) return;
-        if (a == null) {
-            s.index = index;   // the screen is still coming up (Android 5 holds it for a while): it opens on this one
-            return;
-        }
-        a.runOnUiThread(() -> {
+        // On the screen's own thread, where it opens: asked from the connection's, a screen that came up between the
+        // look and the turn stayed on the photo before it.
+        new Handler(Looper.getMainLooper()).post(() -> {
+            PhotoSession s = PhotoSession.current;
+            PhotoActivity a = instance;
+            if (s == null || s.control != control || index < 0 || index >= s.items.size()) return;
+            if (a == null) {
+                s.index = index;   // the screen is still coming up (Android 5 holds it for a while): it opens on this one
+                return;
+            }
             if (index != a.shown || s != a.inked) {
                 a.show(index);
                 return;

@@ -1664,7 +1664,8 @@ public class CastService extends Service {
                             replacing = false;   // the old list (or video), ended by the next one
                             break;
                         }
-                        if (shared != null && GalleryShow.goesOnAfter(m.optString("reason")) && plan.kind == SharePlan.Kind.MEDIA
+                        // One the TV could not play ends the same way, and is an end (its error came first).
+                        if (shared != null && GalleryShow.goesOnAfter(m.optString("reason"), mediaState) && plan.kind == SharePlan.Kind.MEDIA
                                 && move == null && movingTo == null) {
                             if (awaiting > 0) break;   // it ended just as the next thing went out
                             playedOut = true;
