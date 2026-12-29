@@ -26,7 +26,12 @@ final class DlnaLive {
     /** About how late the screen shows on the TV: its player buffers before it plays (2 to 5 s). */
     static final int SCREEN_MS = 3000;
     static final long FETCH_WITHIN_MS = 30_000;
-    static final long LEAD_US = 200_000, START_US = 1_000_000, PSI_EVERY_US = 100_000;
+    /**
+     * How far each PTS is ahead of the PCR: all the time a TV that keeps to the PCR has for the network and its
+     * decoders. 200 ms was less than a Wi-Fi's stall once the AAC encoder took its 45, and the sound ran dry (an LG
+     * crackled, silence included); 0.7 s is what FFmpeg's muxer gives.
+     */
+    static final long LEAD_US = 700_000, START_US = 1_000_000, PSI_EVERY_US = 100_000;
     static final int QUEUE = 128;
     static final String LIVE_REFUSED = "will not play this phone's screen as a live video";
     static final String LIVE_UNFETCHED = "did not fetch this phone's screen";
