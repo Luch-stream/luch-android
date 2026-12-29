@@ -153,9 +153,27 @@ final class Card {
      */
     static final class Pairing {
         private static final SecureRandom RANDOM = new SecureRandom();
+        private static final Tries TRIES = new Tries();
         private static String token;
 
         private Pairing() {
+        }
+
+        /** Wrong tokens in the last minute: a probe can ask as often as it likes, so guessing has to be slow. */
+        static final class Tries {
+            static final int MAX = 10;
+            private long since;
+            private int wrong;
+
+            /** Whether a token is looked at now ({@code now} in ms, of a clock that only goes forward). */
+            boolean open(long now) {
+                if (wrong > 0 && now - since >= 60_000) wrong = 0;
+                return wrong < MAX;
+            }
+
+            void wrong(long now) {
+                if (wrong++ == 0) since = now;
+            }
         }
 
         static synchronized String current() {
@@ -169,7 +187,9 @@ final class Card {
          */
         static synchronized String check(String given, boolean probe) {
             if (given == null || given.isEmpty()) return null;
-            boolean ok = given.equalsIgnoreCase(current());
+            long now = System.nanoTime() / 1_000_000;
+            boolean ok = TRIES.open(now) && given.equalsIgnoreCase(current());
+            if (!ok) TRIES.wrong(now);
             if (ok && !probe) {
                 token = null;
                 Luch.notifyListeners();
