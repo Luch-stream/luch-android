@@ -16,6 +16,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Map;
@@ -93,6 +94,8 @@ public class LuchService extends Service {
         watchStandby();
         browseSenders();
         browseReceivers();
+        self = this;
+        refreshAsk();
         // Where mDNS does not get through: the card over Bluetooth LE too, when the TV has it (PROTOCOL.md 1c).
         Nearby.start(this);
         // After install or a firmware update there is no measurement yet: take it once things have settled.
@@ -143,6 +146,8 @@ public class LuchService extends Service {
         } catch (RuntimeException ignored) {
         }
         if (server != null) server.stop();
+        self = null;
+        stopAsk();
         if (standby != null) unregisterReceiver(standby);
         Nearby.stop();
         DirectGroup.stop();
@@ -283,6 +288,95 @@ public class LuchService extends Service {
         nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, registration);
     }
 
+    // ---- this phone asked for its screen (PROTOCOL.md 4n): the ask port, and "_luchsrc._tcp" saying so ----
+
+    private static volatile LuchService self;
+    private ScreenAnswer ask;
+    private NsdManager.RegistrationListener askRegistration;
+    /** Counts the starts: one overtaken by a stop closes what it opened. */
+    private int askTurn;
+
+    /** The setting changed. */
+    static void askChanged() {
+        LuchService s = self;
+        if (s != null) s.refreshAsk();
+    }
+
+    /** Main thread. */
+    private void refreshAsk() {
+        stopAsk();
+        if (!ScreenAsked.enabled(this)) return;
+        int turn = askTurn;
+        Thread t = new Thread(() -> {
+            try {
+                int[] port = {0};
+                ScreenAnswer a = ScreenAsked.listen(this, port);
+                main.post(() -> {
+                    if (destroyed || turn != askTurn) {
+                        a.stop();
+                        return;
+                    }
+                    ask = a;
+                    announceAsk(port[0], 0);
+                });
+            } catch (IOException | java.security.GeneralSecurityException | RuntimeException e) {
+                Log.w(TAG, "no ask port", e);
+            }
+        }, "luch-ask-start");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void stopAsk() {
+        askTurn++;
+        if (ask != null) ask.stop();
+        ask = null;
+        try {
+            if (askRegistration != null) nsd.unregisterService(askRegistration);
+        } catch (RuntimeException ignored) {
+            // never registered
+        }
+        askRegistration = null;
+    }
+
+    private void announceAsk(int port, int tried) {
+        int turn = askTurn;
+        NsdServiceInfo info = new NsdServiceInfo();
+        // Unique across all of the device's services, whatever their type (announce).
+        String base = Luch.name(this) + " · Luch screen";
+        info.setServiceName(tried == 0 ? base : base + " (" + (tried + 1) + ")");
+        info.setServiceType(Luch.TYPE_SENDER);
+        info.setPort(port);
+        info.setAttribute("v", String.valueOf(Luch.VERSION));
+        info.setAttribute("id", Luch.id(this));
+        info.setAttribute("name", Luch.name(this));
+        info.setAttribute("ask", String.valueOf(port));
+        info.setAttribute("asks", "screen");   // no reports (6d) on this port
+        askRegistration = new NsdManager.RegistrationListener() {
+            @Override
+            public void onServiceRegistered(NsdServiceInfo s) {
+                Log.i(TAG, "can be asked for its screen on port " + port);
+            }
+
+            @Override
+            public void onRegistrationFailed(NsdServiceInfo s, int error) {
+                Log.w(TAG, "ask register failed " + error);
+                main.postDelayed(() -> {
+                    if (!destroyed && turn == askTurn && tried < 3) announceAsk(port, tried + 1);
+                }, 1000);
+            }
+
+            @Override
+            public void onServiceUnregistered(NsdServiceInfo s) {
+            }
+
+            @Override
+            public void onUnregistrationFailed(NsdServiceInfo s, int error) {
+            }
+        };
+        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, askRegistration);
+    }
+
     private static String[] shortCodecs() {
         java.util.List<String> out = new java.util.ArrayList<>();
         for (String mime : Luch.decoders()) {
@@ -397,9 +491,11 @@ public class LuchService extends Service {
                     // only through a VPN or with no address: not a peer on this LAN (PROTOCOL.md 2)
                     Log.i(TAG, "found with no LAN address, left out: " + name);
                 } else if (s.getServiceType() != null && s.getServiceType().contains("luchsrc")) {
+                    if (!id.equals(Luch.id(LuchService.this))) {   // this phone's own
                     Log.i(TAG, "sender nearby: " + name + " " + host + " id=" + id + " ask=" + text(txt, "ask", "-"));
                     Luch.nearby(s.getServiceName(), new Luch.Peer(id, name, host, ScreenAsk.port(text(txt, "ask", "")),
                             Luch.Peer.asksScreen(text(txt, "asks", ""))));
+                    }
                 } else if (!id.equals(Luch.id(LuchService.this))) {
                     Log.i(TAG, "receiver nearby: " + name + " " + hosts + " port " + s.getPort() + " id=" + id);
                     Luch.receiver(s.getServiceName(), new Luch.Receiver(id, name, text(txt, "model", ""), hosts,

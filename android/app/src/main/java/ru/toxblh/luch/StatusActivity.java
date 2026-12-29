@@ -1355,6 +1355,13 @@ public class StatusActivity extends Activity {
         TextView head = Ui.label(this, getString(R.string.senders_nearby));
         head.setPadding(dp(8), dp(22), 0, dp(10));
         content.addView(head);
+        peerCard(peers);
+        TextView hint = Ui.text(this, getString(tv ? R.string.hint_choose_tv : R.string.hint_choose, name), 15, Ui.MUTED, false);
+        hint.setPadding(dp(8), dp(14), dp(8), 0);
+        content.addView(hint);
+    }
+
+    private void peerCard(List<Luch.Peer> peers) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(Ui.round(this, Ui.CARD, 28, 0));
@@ -1402,9 +1409,6 @@ public class StatusActivity extends Activity {
             }
         }
         content.addView(card, Ui.below(this, 0));
-        TextView hint = Ui.text(this, getString(tv ? R.string.hint_choose_tv : R.string.hint_choose, name), 15, Ui.MUTED, false);
-        hint.setPadding(dp(8), dp(14), dp(8), 0);
-        content.addView(hint);
     }
 
     /** The request for a screen under way, its dialog, and the wait for the mirror after a yes. */
@@ -1702,6 +1706,10 @@ public class StatusActivity extends Activity {
 
         List<View> security = new ArrayList<>();
         security.add(switchRow(getString(R.string.setting_guest), gate.guest(), (b, on) -> gate.setGuest(on)));
+        security.add(switchRow(getString(R.string.setting_screen_asked), ScreenAsked.enabled(this), (b, on) -> {
+            ScreenAsked.setEnabled(this, on);
+            LuchService.askChanged();
+        }));
         int paired = gate.paired().size();
         if (paired > 0) security.add(forgetRow(gate, paired));
         security.addAll(blockedRows(gate));
@@ -2560,6 +2568,19 @@ public class StatusActivity extends Activity {
         View miracast = demo ? null : miracastNote(list);
         if (miracast != null) content.addView(miracast, Ui.below(this, 12));
         content.addView(galleryRow(), Ui.below(this, 16));
+        if (!demo) askList(Luch.nearby());
+    }
+
+    /** The other way round: the devices nearby this phone can ask for their screen (PROTOCOL.md 4n), when there are any. */
+    private void askList(List<Luch.Peer> nearby) {
+        List<String> paired = ScreenAsk.ids(ControlServer.gate(this).paired());
+        List<Luch.Peer> can = new ArrayList<>();
+        for (Luch.Peer p : nearby) if (ScreenAsk.can(p, paired) != ScreenAsk.Can.NO) can.add(p);
+        if (can.isEmpty()) return;
+        TextView head = Ui.label(this, getString(R.string.ask_list));
+        head.setPadding(dp(8), dp(22), 0, dp(10));
+        content.addView(head);
+        peerCard(can);
     }
 
     // ---- pull to refresh (luch-parity spec/refresh.json) ----
