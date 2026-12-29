@@ -1,0 +1,1 @@
+Ask for a screen: this phone can ask a paired computer for its screen, and a paired computer can ask this phone (you allow it each time; there is a switch in the settings). A TV that takes long to start the screen over DLNA keeps the show, and its sound has more time to arrive. Safer pairing on TVs; broken data from the network no longer closes the app.
