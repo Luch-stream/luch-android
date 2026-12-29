@@ -1424,10 +1424,12 @@ Android: the L2CAP server needs Android 10 and, on 12+, "Nearby devices" (`BLUET
 They are asked for once on the status screen, never because of a request. The group's own address is never put in
 the card or used for discovery.
 
-## 4n. The TV asks for a computer's screen
+## 4n. A device asks for another's screen
 
-The other way round from everything above: the person is at the TV and wants a computer's screen on it ("Show this
-computer's screen"), like picking a laptop from the TV's remote. The TV only asks; the sender decides and, on yes,
+The other way round from everything above: the person is at the device that will show the picture and wants another's
+screen on it ("Ask for the screen"), like picking a laptop from the TV's remote. **Any receiver may ask**: a TV, a
+phone or a tablet, and a computer that receives (it asks as its receiver: the receiver's id, name and certificate).
+**Any sender may be asked**: a computer, a phone or a tablet. "The TV" below is whichever asks. The TV only asks; the sender decides and, on yes,
 starts its usual mirror (section 4) over its own control channel. Nothing is ever shown without the sender's person
 saying yes, except for a TV they told to be let in always.
 
@@ -1481,6 +1483,21 @@ sender   → {"t":"screen_answer","answer":"yes"}                    or "yes" wi
 6. **On the TV.** The list of senders, then "Asking Linux Laptop..." with Cancel; on `asking`, "Waiting for the
    answer on Linux Laptop"; on `yes`, "Linux Laptop is starting" until its mirror comes (20 s, then "Linux Laptop
    did not start"); on `no`, the reason in words (`retry_s` as a time).
+
+7. **A computer asks as its receiver.** Its receiver must run to be shown on: one that is off is started first, and is
+   listening before the request goes out (else the yes finds nobody). The certificate and the id are the receiver's
+   (`_luch._tcp`'s), never its sender's; the pins checked are the receiver's list of paired senders. It never lists
+   itself (its own sender's id).
+8. **A sender whose system asks each time** (Android: the screen capture's own dialog, every time and for every show)
+   cannot say yes by itself: it offers Allow and Deny without Allow always, never answers `remembered`, and says `yes`
+   only once the system's dialog was granted; that dialog refused or closed is `dismissed`. All of it is within the
+   60 s. The setting `first` is then as `ask`. In the background it asks with a notification that opens the question;
+   with notifications denied and the app not in front there is nobody to ask: `no`, `unavailable`. Its question is
+   withdrawn like any other when the asking device goes.
+9. **Who says `ask=`.** A phone or a tablet announces it as long as it announces itself at all (it keeps no radio awake
+   for it), and not while its person switched requests off. A device lists only senders seen now with `ask` (and
+   `asks` absent or with `screen`); a sender it is not paired with is listed with what to do: show something from
+   that device here once.
 
 Which senders take requests is in `luch-parity` (`spec/screen_request.json`: the answers to every setting, limit
 and pairing, the same on every sender).
