@@ -102,6 +102,11 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         view.getHolder().addCallback(this);
         FrameLayout root = new FrameLayout(this);
         rootView = root;
+        // Motion otherwise comes in batches, one per refresh of this screen: up to 17 ms late at 60 Hz.
+        if (Build.VERSION.SDK_INT >= 30 && Trying.on(Trying.INPUT)) {
+            root.requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER | InputDevice.SOURCE_CLASS_JOYSTICK
+                    | InputDevice.SOURCE_CLASS_TRACKBALL);
+        }
         root.setBackgroundColor(0xFF000000);   // the bars beside a picture that does not fill the screen
         root.addView(view, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));

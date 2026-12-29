@@ -588,10 +588,16 @@ final class Sender {
      */
     static void frame(byte[] packet, MediaCrypt c, int seq, boolean key, long pts, int host, byte[] data, Packets out)
             throws IOException {
+        frame(packet, c, seq, key, pts, host, data, false, out);
+    }
+
+    /** The same, with parity shards after the data when {@code fec} (PROTOCOL.md 4). */
+    static void frame(byte[] packet, MediaCrypt c, int seq, boolean key, long pts, int host, byte[] data, boolean fec,
+            Packets out) throws IOException {
         int len = c == null ? data.length : data.length + MediaCrypt.TAG_BYTES;
-        int shards = Math.max(1, (len + SHARD - 1) / SHARD);
+        int shards = Math.max(1, (len + SHARD - 1) / SHARD), parity = fec ? Fec.count(shards) : 0;
         ByteBuffer.wrap(packet).put((byte) 1).put((byte) (key ? 1 : 0)).putShort((short) 0).putShort((short) shards)
-                .putShort((short) 0).putInt(seq).putInt((int) (pts & 0xFFFFFFFFL)).putInt(len).putShort((short) host)
+                .putShort((short) parity).putInt(seq).putInt((int) (pts & 0xFFFFFFFFL)).putInt(len).putShort((short) host)
                 .putShort((short) 0);
         byte[] wire = data;
         if (c != null) {
@@ -606,6 +612,12 @@ final class Sender {
             ByteBuffer.wrap(packet).putShort(2, (short) k);
             System.arraycopy(wire, off, packet, HEADER, n);
             out.send(HEADER + n);
+        }
+        if (parity > 0) packet[1] |= 4;
+        for (int j = 0; j < parity; j++) {
+            ByteBuffer.wrap(packet).putShort(2, (short) j);
+            Fec.parity(wire, len, parity, j, packet, HEADER);
+            out.send(HEADER + SHARD);
         }
     }
 
@@ -1508,10 +1520,27 @@ final class Sender {
             }
         }
 
+        /** How long sending may fail before the show ends, and since when it does (0: it does not). */
+        private static final long SEND_FAILS_MS = 8000;
+        private long sendFailsSince;
+
         private void sendFrame(byte[] packet, InetAddress peer, int port, byte[] data, boolean key, long pts, int host)
                 throws IOException {
             lastPts = laterPts(lastPts, pts);
-            frame(packet, crypt, seq++, key, lastPts, host, data, n -> udp.send(new DatagramPacket(packet, n, peer, port)));
+            try {
+                frame(packet, crypt, seq++, key, lastPts, host, data, Trying.on(Trying.FEC),
+                        n -> udp.send(new DatagramPacket(packet, n, peer, port)));
+                sendFailsSince = 0;
+            } catch (IOException e) {
+                // The network away for a moment (Wi-Fi changing its access point: ENETUNREACH): this frame is lost, as
+                // one lost on the way is. One that stays away ends the show.
+                long now = SystemClock.elapsedRealtime();
+                if (sendFailsSince == 0) {
+                    sendFailsSince = now;
+                    Log.i(LuchService.TAG, "video not sent: " + e);
+                }
+                if (ended || udp.isClosed() || now - sendFailsSince > SEND_FAILS_MS) throw e;
+            }
         }
     }
 

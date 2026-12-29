@@ -346,6 +346,7 @@ final class Link implements TvLink {
             socket.setSoTimeout((int) Math.min(Integer.MAX_VALUE, left));
             String line = in.readLine();
             if (line == null) throw new EOFException("the receiver closed the connection");
+            heardAt = System.nanoTime();
             if (line.isEmpty()) continue;
             JSONObject m;
             try {
@@ -364,6 +365,13 @@ final class Link implements TvLink {
             }
             if (passPongs || !"pong".equals(t)) return m;
         }
+    }
+
+    private volatile long heardAt = System.nanoTime();
+
+    @Override
+    public long quietMs() {
+        return (System.nanoTime() - heardAt) / 1_000_000;
     }
 
     @Override

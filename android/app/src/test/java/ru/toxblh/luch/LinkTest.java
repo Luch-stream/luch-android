@@ -147,6 +147,26 @@ public class LinkTest {
         out.send(welcome(1));
     }
 
+    /** A photo nobody touches: next() gives no ping, but the link knows the TV is there. */
+    @Test
+    public void aPingIsASignOfLife() throws Exception {
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        Link l = connect((in, out) -> {
+            Thread.sleep(400);
+            out.send(new JSONObject().put("t", "ping").put("n", 1));
+            assertEquals("pong", read(in).getString("t"));
+            read(in);   // bye
+        }, null, null, failed);
+        try {
+            l.next(600);
+            org.junit.Assert.fail("a ping is nobody's message");
+        } catch (java.net.SocketTimeoutException nothing) {
+            assertTrue("heard " + l.quietMs() + " ms ago", l.quietMs() < 400);
+        }
+        l.close();
+        assertNull(failed.get());
+    }
+
     @Test
     public void aNewPhonePairsWithTheCodeAndPins() throws Exception {
         AtomicReference<Throwable> failed = new AtomicReference<>();

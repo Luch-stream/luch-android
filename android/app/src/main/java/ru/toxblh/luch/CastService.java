@@ -1598,13 +1598,19 @@ public class CastService extends Service {
             return out;
         }
 
+        private static final long QUIET_MS = 40_000;
+
         /** What the receiver says while it shows the thing; a quiet 40 s means it is gone. */
         private void listen() throws IOException, JSONException {
             while (!ended) {
                 JSONObject m;
                 try {
-                    m = link.next(40_000);
-                } catch (SocketTimeoutException | EOFException gone) {
+                    m = link.next(QUIET_MS);
+                } catch (SocketTimeoutException nothing) {
+                    // A photo nobody touches: the TV has nothing to say, but it pings, so it is there.
+                    if (link.quietMs() < QUIET_MS) continue;
+                    break;
+                } catch (EOFException gone) {
                     break;
                 }
                 TvLevels.heard(to.id, m);   // the TVs page shows its volume and battery (4e)

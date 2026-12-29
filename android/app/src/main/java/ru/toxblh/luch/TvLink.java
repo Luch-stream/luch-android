@@ -26,6 +26,14 @@ interface TvLink extends Closeable {
     /** The next message from the TV, waiting at most {@code ms}: SocketTimeoutException, or EOFException once it is gone. */
     JSONObject next(long ms) throws IOException;
 
+    /**
+     * Milliseconds since any sign of life from the TV, its pings too: {@link #next} gives those to nobody. A link whose
+     * next() counts them itself says it has been quiet for ever.
+     */
+    default long quietMs() {
+        return Long.MAX_VALUE;
+    }
+
     /** This phone's address towards the TV, where it serves what it shares. */
     InetAddress localAddress();
 

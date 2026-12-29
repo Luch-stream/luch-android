@@ -295,6 +295,22 @@ final class MirrorSession {
     private final MediaCrypt videoCrypt, audioCrypt;
     /** The authenticated header of the frame being assembled (MediaCrypt.aad). */
     private byte[] curAad;
+    private static final byte[][] NO_SPARE = new byte[0][];
+    /** The parity shards of the frame being assembled that came. */
+    private byte[][] curSpare = NO_SPARE;
+    /** Datagrams put back from the parity shards, for the end's line. */
+    private volatile long repaired;
+    /** Decoded to on the screen, in whole ms, of the frames drawn at once: how much a picture waits for the refresh. */
+    private final int[] shownAfterMs = new int[64];
+
+    /** The value a share {@code p} of the counted ones is not above; -1 with none. */
+    static int percentile(int[] counts, double p) {
+        long all = 0;
+        for (int c : counts) all += c;
+        long left = (long) Math.ceil(all * p);
+        for (int i = 0; i < counts.length && all > 0; i++) if ((left -= counts[i]) <= 0) return i;
+        return -1;
+    }
 
     private MirrorSession(Context context, Control control, JSONObject start, InetAddress from, byte[] key)
             throws java.security.GeneralSecurityException {
@@ -676,14 +692,15 @@ final class MirrorSession {
                 long seq = h.getInt(8) & 0xffffffffL;
                 int frameLen = h.getInt(16);
                 int hostLatency = h.getShort(20) & 0xffff;   // 0.1 ms units
-                if ((flags & FLAG_PARITY) != 0) continue;      // FEC comes later
-                if (dataShards == 0 || dataShards > MAX_SHARDS || idx >= dataShards) continue;
+                int parity = h.getShort(6) & 0xffff;
+                if (dataShards == 0 || dataShards > MAX_SHARDS || parity > dataShards) continue;
+                if (idx >= ((flags & FLAG_PARITY) != 0 ? parity : dataShards)) continue;
                 if (frameLen <= 0 || frameLen > dataShards * SHARD) continue;
                 // The clock runs on the audio socket when there is one: it is the stream that needs it most.
                 if (sync != null && audioRate == 0) sync.mediaFrom(videoSocket, p.getAddress(), p.getPort());
                 curPts32 = h.getInt(12);
                 curDelayUs = Wire.delayUs(buf);
-                onShard(seq, idx, dataShards, flags, frameLen, hostLatency, buf, n);
+                onShard(seq, idx, dataShards, parity, flags, frameLen, hostLatency, buf, n);
                 retryKeyframe();
             }
         } catch (IOException e) {
@@ -697,8 +714,8 @@ final class MirrorSession {
         }
     }
 
-    private void onShard(long seq, int idx, int shards, int flags, int frameLen, int hostLatency, byte[] buf, int n)
-            throws IOException {
+    private void onShard(long seq, int idx, int shards, int parity, int flags, int frameLen, int hostLatency, byte[] buf,
+            int n) throws IOException {
         if (surfaceSwapped) {
             surfaceSwapped = false;
             newSurfaces++;
@@ -725,14 +742,26 @@ final class MirrorSession {
             curLen = frameLen;
             if (videoCrypt != null) curAad = MediaCrypt.aad(buf, 0);
             java.util.Arrays.fill(curSeen, 0, shards, false);
+            curSpare = parity == 0 ? NO_SPARE : new byte[parity][];
             curActive = true;
         }
-        if (!curActive || shards != curShards || curSeen[idx]) return;
-        System.arraycopy(buf, HEADER, frameBuf, idx * SHARD, Math.min(SHARD, n - HEADER));
-        curSeen[idx] = true;
-        curGot++;
+        if (!curActive || shards != curShards || parity != curSpare.length) return;
+        if ((flags & FLAG_PARITY) != 0) {
+            if (n != HEADER + SHARD || curSpare[idx] != null) return;
+            curSpare[idx] = java.util.Arrays.copyOfRange(buf, HEADER, n);
+        } else {
+            if (curSeen[idx]) return;
+            System.arraycopy(buf, HEADER, frameBuf, idx * SHARD, Math.min(SHARD, n - HEADER));
+            curSeen[idx] = true;
+            curGot++;
+        }
         curFlags |= flags;
-        if (curGot < curShards) return;
+        if (curGot < curShards) {
+            if (curShards - curGot > curSpare.length) return;
+            int back = Fec.repair(frameBuf, curLen, curSeen, curShards, curSpare, curSpare.length);
+            if (back == 0) return;
+            repaired += back;
+        }
 
         curActive = false;
         if (videoCrypt != null) {
@@ -1058,6 +1087,12 @@ final class MirrorSession {
                 videoMs.clear();   // estimates made while it was late: the measurements take over
             }
             videoMs.add(path);
+        }
+        if (due == 0 && decoded != 0) {
+            long after = (nanoTime - decoded - hold) / 1_000_000;
+            synchronized (shownAfterMs) {
+                shownAfterMs[(int) Math.max(0, Math.min(shownAfterMs.length - 1, after))]++;
+            }
         }
         if (sync != null && sender != Long.MIN_VALUE) {
             sync.videoShown((nanoTime / 1000 - sync.toLocal(sender)) / 1000.0);
@@ -2371,6 +2406,12 @@ final class MirrorSession {
     }
 
     /** Ends the session; {@code byReceiver} is the reason when the receiver ends it, null otherwise. */
+    private String shownAfter() {
+        synchronized (shownAfterMs) {
+            return percentile(shownAfterMs, .05) + "/" + percentile(shownAfterMs, .5) + "/" + percentile(shownAfterMs, .95);
+        }
+    }
+
     private void end(String byReceiver) {
         cancelOffer();
         synchronized (this) {
@@ -2396,7 +2437,8 @@ final class MirrorSession {
         }
         Log.i(LuchService.TAG, "mirror ended" + (byReceiver != null ? " here (" + byReceiver + ")" : "") + ": in=" + framesIn + " rendered="
                 + framesRendered + " dropped=" + framesDropped + " lost=" + framesLost + " decoder=" + decoderName
-                + " datagrams=" + videoDatagrams + " sound=" + soundPackets);
+                + " datagrams=" + videoDatagrams + " sound=" + soundPackets + " repaired=" + repaired
+                + " decoded-to-screen ms p5/p50/p95=" + shownAfter());
         synchronized (MirrorSession.class) {
             // a later start judges its own picture again; under the lock, so a late sayNoPicture cannot put it back
             if (current == null) MirrorActivity.notice(null);

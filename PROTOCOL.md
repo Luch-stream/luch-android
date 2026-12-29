@@ -465,7 +465,7 @@ the sequence never repeats under one key.
 | 1 | u8 | flags: bit0 IDR, bit1 codec config, bit2 parity shard, bit3 new timeline, bit4 clock reply (4k), bit5 redundant sound copies follow (audio) |
 | 2 | u16 | shard index |
 | 4 | u16 | data shards in the frame |
-| 6 | u16 | parity shards (0 for now; Reed-Solomon FEC later) |
+| 6 | u16 | parity shards after the data ones (P; 0: none, what every sender does unless its experiment `fec` is on) |
 | 8 | u32 | frame sequence, per kind, +1 per frame |
 | 12 | u32 | pts in µs (capture time, low 32 bits; one clock for video and audio) |
 | 16 | u32 | frame length; the frame is the data shards joined and cut to this |
@@ -586,6 +586,12 @@ ran out, the sound faded to silence), `repaired` (frames played from a redundant
 TVs, the sound resampled to it), `fast` (the track got the system's low-latency path, Android 8+), and without a group
 `jitter_ms` (the lateness D covers), `sender_ppm` (the sender's clock against this one) and `target_rises`.
 `out.audio_concealed` (section 4k) is `plc` again, for older senders.
+
+**Parity shards** (video, `P` > 0): the sender may follow a frame's data shards with P more, their flag bit2 set and
+their shard index 0..P-1. Parity shard j is the XOR of the data shards i with i mod P = j, over what goes on the wire (the
+sealed frame), the last data shard padded with zeros to 1376 bytes; P is a tenth of the data shards, rounded up. One loss
+in each of the P groups is put back by the receiver, a run of up to P datagrams in a row too. P stands in every header of
+the frame (it is authenticated); a receiver that does not repair drops the parity shards by their flag.
 
 **Receiver rules**: a frame goes to the decoder the moment its last shard arrives. A frame is lost when a packet of a
 later frame arrives; after a loss everything is dropped until an IDR, which is asked for once a frame completes
@@ -1992,7 +1998,7 @@ Which senders join is in `luch-parity` (`spec/report_started.json`).
 
 ## 7. Later versions (reserved)
 
-Reed-Solomon FEC shards (the header already has room; parity shards are made over the sealed frame); pairing with a
+Parity shards by default (4: an experiment so far); pairing with a
 code shown on the TV (done, section 3a); `media` (done, section 4b); `{"t":"photo",...}` (done, section 4a: a
 sender-served link, no inline data); `{"t":"key","code":...}` from the TV remote back to the sender (next slide,
 pause); sender-served links over HTTPS with the paired certificates; the mirrored screen's cursor drawn by the
