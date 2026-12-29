@@ -1997,7 +1997,7 @@ checked as there), the first and only line:
 receiver → {"t":"report_started","id":"<receiver uuid>","name":"Living room TV","report":"<report id>","app":"luch-android/0.6.3"}
 ```
 
-A sender whose ask port takes nothing else says `asks=report` in its TXT (1a): the TV lists it for no
+A sender whose ask port takes nothing else says `asks=report` in its TXT (1a; several are separated by commas): the TV lists it for no
 screen request. The sender answers nothing and closes. It takes it only from a receiver whose certificate it pinned under that `id`
 (else it closes, shows nothing and keeps nothing), once per report id, at most 5 per TV in 10 minutes, and shows a
 notification that opens a small form: what went wrong (text) and files to attach. Nothing leaves the computer
