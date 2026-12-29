@@ -90,7 +90,7 @@ final class Dlna {
     static String call(String url, String type, int timeoutMs, String action, String... args) throws IOException {
         HttpURLConnection c = OtherTvs.open(url);
         try {
-            c.setConnectTimeout(timeoutMs);
+            c.setConnectTimeout(Math.min(timeoutMs, 5000));   // a TV that is there takes a connection at once
             c.setReadTimeout(timeoutMs);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
@@ -198,6 +198,11 @@ final class Dlna {
         /** How long a Play answered 701 (the TV still taking the link) is asked again. */
         static final long PLAY_WITHIN_MS = 5000;
         private static final int TIMEOUT_MS = 5000;
+        /**
+         * How long a new link and its Play may take, as luchd's dlna.rs: a TV may fetch the link before it answers;
+         * Play of a live stream may be answered only once the TV has buffered enough of it.
+         */
+        private static final int LINK_ANSWER_MS = 20_000, LIVE_PLAY_MS = 30_000;
         private final OtherTv tv;
         private volatile String uri;
         private volatile boolean photo;
@@ -212,7 +217,11 @@ final class Dlna {
         }
 
         private String av(String action, String... args) throws IOException {
-            return call(tv.avTransport, tv.avType, TIMEOUT_MS, action, args);
+            return av(TIMEOUT_MS, action, args);
+        }
+
+        private String av(int withinMs, String action, String... args) throws IOException {
+            return call(tv.avTransport, tv.avType, withinMs, action, args);
         }
 
         @Override
@@ -222,7 +231,7 @@ final class Dlna {
 
         @Override
         public void show(OtherLink.Item item) throws IOException {
-            showRaw(item.url, didl(item));
+            showRaw(item.url, didl(item), LINK_ANSWER_MS);
             synchronized (this) {
                 uri = item.url;
                 photo = item.photo;
@@ -233,22 +242,27 @@ final class Dlna {
             }
         }
 
-        /** SetAVTransportURI with {@code didl} (DlnaScreen's live screen has its own), then Play. */
-        void showRaw(String url, String didl) throws IOException {
+        /** The live screen (DlnaScreen): its own {@code didl}, and Play answered as late as the TV's buffer fills. */
+        void showLive(String url, String didl) throws IOException {
+            showRaw(url, didl, LIVE_PLAY_MS);
+        }
+
+        /** SetAVTransportURI with {@code didl}, then Play, answered within {@code playMs}. */
+        private void showRaw(String url, String didl, int playMs) throws IOException {
             linkSet = false;
             // Some TVs take a new link only when stopped; one already stopped answers 701, which is fine.
             try {
-                av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", url, "CurrentURIMetaData", didl);
+                av(LINK_ANSWER_MS, "SetAVTransportURI", "InstanceID", "0", "CurrentURI", url, "CurrentURIMetaData", didl);
             } catch (IOException busy) {
                 try {
                     av("Stop", "InstanceID", "0");
                 } catch (IOException ignored) {
                     // nothing played
                 }
-                av("SetAVTransportURI", "InstanceID", "0", "CurrentURI", url, "CurrentURIMetaData", didl);
+                av(LINK_ANSWER_MS, "SetAVTransportURI", "InstanceID", "0", "CurrentURI", url, "CurrentURIMetaData", didl);
             }
             linkSet = true;   // it has the link: a Play that fails leaves it ours to stop
-            play();
+            play(playMs);
         }
 
         @Override
@@ -267,11 +281,11 @@ final class Dlna {
          * Play; a TV still taking the link it was just given (an LG among them) answers 701, "transition not
          * available", for a moment: asked again for up to {@link #PLAY_WITHIN_MS}, not a failed show.
          */
-        private void play() throws IOException {
+        private void play(int answerMs) throws IOException {
             long until = System.nanoTime() / 1_000_000 + PLAY_WITHIN_MS;
             while (true) {
                 try {
-                    av("Play", "InstanceID", "0", "Speed", "1");
+                    av(answerMs, "Play", "InstanceID", "0", "Speed", "1");
                     return;
                 } catch (IOException e) {
                     if (System.nanoTime() / 1_000_000 > until || e.getMessage() == null || !e.getMessage().contains("UPnP error 701")) {
