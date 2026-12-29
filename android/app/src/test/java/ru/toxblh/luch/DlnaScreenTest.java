@@ -357,6 +357,45 @@ public class DlnaScreenTest {
         assertTrue(cap.ended, cap.ended != null && cap.ended.contains(DlnaLive.LIVE_REFUSED) && cap.ended.contains("714"));
     }
 
+    /**
+     * The report of 29 December (LUCH-E6): an LG fetched the screen, showed its first picture and answered Play only
+     * once it had buffered enough; the show was given up on after 5 s without that answer.
+     */
+    @Test
+    public void aTvThatAnswersPlayLateButFetchesKeepsTheShow() throws Exception {
+        java.util.concurrent.CountDownLatch never = new java.util.concurrent.CountDownLatch(1);
+        boolean[] asked = {false};
+        FakeRenderer lg = new FakeRenderer() {
+            @Override
+            public void show(String url, String didl) {
+                super.show(url, didl);
+                try {
+                    never.await();
+                } catch (InterruptedException ignored) {
+                    // the test is over
+                }
+            }
+
+            @Override
+            public String state() {
+                asked[0] = true;
+                return super.state();
+            }
+        };
+        DlnaScreen s = new DlnaScreen(InetAddress.getLoopbackAddress(), lg, "", null);
+        s.fetchingMs = 200;
+        s.pollMs = 100;
+        FakeCapture cap = new FakeCapture(s);
+        cap.open(false);
+        cap.play(3, 30);
+        long until = System.currentTimeMillis() + 5000;
+        while (!asked[0] && cap.ended == null && System.currentTimeMillis() < until) Thread.sleep(20);
+        assertNull(cap.ended);
+        assertTrue("its state is asked while Play has no answer", asked[0]);
+        s.close();
+        never.countDown();
+    }
+
     @Test
     public void aLinkNeverFetchedEndsTheShow() throws Exception {
         List<String> shown = new ArrayList<>();
@@ -441,6 +480,11 @@ public class DlnaScreenTest {
         go.countDown();
         t.join(5000);
         assertNull("the open itself went well", failed[0]);
+        // the TV answers on a thread of its own: its stop comes right after it took the link
+        long until = System.currentTimeMillis() + 3000;
+        while (!(said.contains("shown") && "stop".equals(said.get(said.size() - 1)))
+                && System.currentTimeMillis() < until) Thread.sleep(10);
+        assertTrue(said.toString(), said.contains("shown"));
         assertEquals("the TV stopped after it took the link", "stop", said.get(said.size() - 1));
         assertTrue("the sound's encoder closed", aacClosed[0]);
         URL u = new URL(link[0]);

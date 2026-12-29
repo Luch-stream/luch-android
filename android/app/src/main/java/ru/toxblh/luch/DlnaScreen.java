@@ -74,6 +74,11 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
     private final java.util.concurrent.CountDownLatch firstPicture = new java.util.concurrent.CountDownLatch(1);
     /** How long the link waits for the capture's first picture before it goes to the TV anyway. */
     static final long FIRST_PICTURE_MS = 3000;
+    /**
+     * How long the TV's answer is waited for once it fetches the stream: some (an LG) answer Play only when they have
+     * buffered enough of it, which a live stream fills no faster than it is made (luchd's start_live, LUCH-DP).
+     */
+    long fetchingMs = 5000;
     long pollMs = POLL_MS, fetchWithinMs = DlnaLive.FETCH_WITHIN_MS;
 
     DlnaScreen(InetAddress tvAddress, Control tv, String title, AacMaker aac) {
@@ -177,17 +182,34 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
             return false;
         }
         if (closing) return false;
-        try {
-            tv.show(url, didl);
-        } catch (IOException e) {
-            finish(DlnaLive.LIVE_REFUSED + " (" + e.getMessage() + ")");
-            return false;
+        // 0 while its answer is waited for, 1 it took the link, 2 it refused, 3 the show went on without the answer
+        java.util.concurrent.atomic.AtomicInteger answer = new java.util.concurrent.atomic.AtomicInteger();
+        Thread asks = new Thread(() -> {
+            try {
+                tv.show(url, didl);
+                answer.compareAndSet(0, 1);
+                if (closing) tv.stop();   // the Stop's own came before the TV took the link: stopped again after it
+            } catch (IOException e) {
+                // A late refusal is one still; no answer at all from a TV that fetches the stream is not.
+                boolean waited = answer.compareAndSet(0, 2);
+                if (waited || !(e instanceof SocketTimeoutException)) {
+                    finish(DlnaLive.LIVE_REFUSED + " (" + e.getMessage() + ")");
+                }
+            }
+        }, "luch-dlna-show");
+        asks.setDaemon(true);
+        asks.start();
+        long from = System.nanoTime();
+        while (!closing && answer.get() == 0) {
+            // It fetches the stream: it took the link, and its state is asked from now on.
+            if (live.fetched() && (System.nanoTime() - from) / 1_000_000 >= fetchingMs && answer.compareAndSet(0, 3)) break;
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                return false;
+            }
         }
-        if (closing) {
-            tv.stop();   // the Stop's own came before the TV took the link: stopped again after it
-            return false;
-        }
-        return true;
+        return !closing && answer.get() != 2;
     }
 
     /** A Stop came during the open: it goes no further (open frees what it made). */
@@ -350,7 +372,7 @@ final class DlnaScreen implements ScreenSink, ScreenProfile {
         return new Control() {
             @Override
             public void show(String url, String didl) throws IOException {
-                p.showRaw(url, didl);
+                p.showLive(url, didl);
             }
 
             @Override
