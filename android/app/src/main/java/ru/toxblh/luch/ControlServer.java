@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 final class ControlServer {
     private static final int MAX_LINE = 64 * 1024;
+    private static final int MAX_DEPTH = 32;
     private static final int IDLE_MS = 30_000;
     private static final int PING_MS = 10_000;
     static final int TLS_PORT = 47802;
@@ -260,6 +261,7 @@ final class ControlServer {
                 if (line.isEmpty()) continue;
                 JSONObject msg;
                 try {
+                    if (tooDeep(line)) throw new JSONException("nested too deep");
                     msg = new JSONObject(line);
                 } catch (JSONException bad) {
                     send(out, new JSONObject().put("t", "error").put("code", "bad_json"));
@@ -279,7 +281,7 @@ final class ControlServer {
                         // either way, and used up by a real hello only (1e).
                         boolean probe = msg.optBoolean("probe");
                         String token = Card.Pairing.check(msg.optString("token", null), probe);
-                        Arrival how = arrival(msg, secure, ble != null, token != null);
+                        Arrival how = arrival(msg, secure, ble != null, token);
                         if (how == Arrival.PROBE) {
                             // The show in full only to a paired sender's probe (its menu's query, 4e, 4o).
                             boolean paired = secure && gate(context).isPaired(Pairing.hex(fp));
@@ -676,12 +678,13 @@ final class ControlServer {
 
     /**
      * How a hello comes in. A probe is answered whoever else is connected or showing: it shows no toast, joins no
-     * list, runs no bench and leaves another sender's session as it is (PROTOCOL.md 1b).
+     * list, runs no bench and leaves another sender's session as it is (PROTOCOL.md 1b). {@code token} is
+     * Card.Pairing.check's answer: only "ok" lets a sender in; "bad" is somebody who has not seen this screen.
      */
-    static Arrival arrival(JSONObject hello, boolean secure, boolean overBle, boolean token) {
+    static Arrival arrival(JSONObject hello, boolean secure, boolean overBle, String token) {
         if (hello.optBoolean("probe")) return Arrival.PROBE;
         if (overBle) return Arrival.BLE;
-        return secure || token ? Arrival.LET_IN : Arrival.ASK;
+        return secure || "ok".equals(token) ? Arrival.LET_IN : Arrival.ASK;
     }
 
     /**
@@ -1115,6 +1118,29 @@ final class ControlServer {
         // Its camera and microphone for a computer (4q): said over TLS only, where they can be asked for.
         w.camera = secure ? CameraHost.welcome(context) : null;
         return w.json();
+    }
+
+    /**
+     * Whether a line nests deeper than any message does. The parser goes into every bracket by recursion: a line of
+     * brackets, from anybody on the network, would overflow the stack and end the app.
+     */
+    static boolean tooDeep(String line) {
+        int depth = 0;
+        boolean text = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (text) {
+                if (c == '\\') i++;
+                else if (c == '"') text = false;
+            } else if (c == '"') {
+                text = true;
+            } else if (c == '[' || c == '{') {
+                if (++depth > MAX_DEPTH) return true;
+            } else if (c == ']' || c == '}') {
+                depth--;
+            }
+        }
+        return false;
     }
 
     /** A line of at most MAX_LINE characters; longer ones end the connection. */

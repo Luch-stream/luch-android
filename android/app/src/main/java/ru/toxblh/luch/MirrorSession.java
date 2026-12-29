@@ -860,10 +860,18 @@ final class MirrorSession {
         try {
             ByteBuffer in = decoder.getInputBuffer(index);
             in.clear();
-            if (av1 != null) {
-                len = av1.put(frame, len, idr, in);
-            } else {
-                in.put(frame, 0, len);
+            try {
+                if (av1 != null) {
+                    len = av1.put(frame, len, idr, in);
+                } else {
+                    in.put(frame, 0, len);
+                }
+            } catch (java.nio.BufferOverflowException big) {
+                // The decoder has no room for a picture this big: it is lost, and the buffer goes back empty.
+                decoder.queueInputBuffer(index, 0, 0, ptsUs, 0);
+                framesDropped++;
+                lost("frame " + seq + " of " + len + " bytes does not fit the decoder's " + in.capacity());
+                return;
             }
             synchronized (ptsRing) {
                 ptsRing[ringPos] = ptsUs;
@@ -1797,6 +1805,11 @@ final class MirrorSession {
             }
             ByteBuffer b = dec.getInputBuffer(index);
             b.clear();
+            if (data.length > b.remaining()) {   // no sound packet is this big: lost, the buffer goes back empty
+                dec.queueInputBuffer(index, 0, 0, meta[0] * audioFrameUs, 0);
+                audioDecoderBusy++;
+                return;
+            }
             b.put(data);
             dec.queueInputBuffer(index, 0, data.length, meta[0] * audioFrameUs, 0);
             pending.add(new long[]{meta[0], meta[1], meta[2], meta[3], System.nanoTime()});

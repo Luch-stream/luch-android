@@ -159,8 +159,10 @@ sender   → {"t":"hello",...,"token":"0badf00d"}
 receiver → {"t":"welcome",...,"token":"ok"|"bad"}          no "token" when the hello had none
 ```
 
+A receiver looks at a few wrong tokens a minute and then calls every one `bad` until the minute is over.
+
 `ok` proves the sender saw this TV's screen or heard it: it is the right TV, not one at the same address. A probe
-does not use the token up; a real hello does, and the receiver shows a new one. On the plain port a valid token
+does not use the token up; a real hello does, and the receiver shows a new one. On the plain port a valid token (`ok`, never `bad`)
 lets the sender in without the Allow on the TV (section 3a): it was in the room. Pairing over TLS still asks for its
 code, whose rounds keep a man in the middle out; the token, said aloud and shown to everyone, does not.
 

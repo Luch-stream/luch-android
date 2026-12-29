@@ -39,7 +39,7 @@ public class ReceiverLevelsTest {
     public void aProbeDuringAnotherSendersShowIsOnlyAnswered() throws Exception {
         ControlServer.SENDERS.add(showing);
         for (boolean secure : new boolean[]{false, true}) {
-            for (boolean token : new boolean[]{false, true}) {
+            for (String token : new String[]{null, "ok", "bad"}) {
                 JSONObject hello = new JSONObject().put("t", "hello").put("v", 1).put("probe", true)
                         .put("id", "phone-2").put("name", "Phone");
                 // Not let in (no list, no toast, no bench), not asked about on the TV, nothing for Bluetooth.
@@ -55,12 +55,12 @@ public class ReceiverLevelsTest {
     @Test
     public void aRealHelloStillComesInAsBefore() throws Exception {
         JSONObject hello = new JSONObject().put("t", "hello").put("v", 1).put("id", "phone-2");
-        assertEquals(ControlServer.Arrival.LET_IN, ControlServer.arrival(hello, true, false, false));
-        assertEquals(ControlServer.Arrival.LET_IN, ControlServer.arrival(hello, false, false, true));
-        assertEquals(ControlServer.Arrival.ASK, ControlServer.arrival(hello, false, false, false));
-        assertEquals(ControlServer.Arrival.BLE, ControlServer.arrival(hello, true, true, false));
+        assertEquals(ControlServer.Arrival.LET_IN, ControlServer.arrival(hello, true, false, null));
+        assertEquals(ControlServer.Arrival.LET_IN, ControlServer.arrival(hello, false, false, "ok"));
+        assertEquals(ControlServer.Arrival.ASK, ControlServer.arrival(hello, false, false, null));
+        assertEquals(ControlServer.Arrival.BLE, ControlServer.arrival(hello, true, true, null));
         hello.put("probe", false);
-        assertEquals(ControlServer.Arrival.ASK, ControlServer.arrival(hello, false, false, false));
+        assertEquals(ControlServer.Arrival.ASK, ControlServer.arrival(hello, false, false, null));
     }
 
     @Test
