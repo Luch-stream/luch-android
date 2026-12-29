@@ -366,6 +366,15 @@
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <!-- "Show this phone's screen on <device>?" (ScreenAsked): its own task, as CameraAsk's. -->
+        <activity
+            android:name=".ScreenAsked"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- What the phone sends a computer as its webcam, on its own screen, from the camera's notification
              (CameraPreview): upright, as the texture's frames are turned for. -->
         <activity
