@@ -685,6 +685,17 @@ either   → {"t":"stop"}                   receiver adds "by":"receiver","reaso
   sample of each (Android: HEIF from 9, AVIF from 12 on some devices, later on others). A sender sends a photo whose
   type is listed as the original file, and a JPEG made from it (upright, `"mime":"image/jpeg"`) when it is not; a
   receiver without the field gets originals, as before. `image/heic` counts as `image/heif`.
+- `photo_hdr` (welcome, optional): the largest HDR photo this receiver shows, "WxH" (`"3840x2160"`). It says it when
+  `hw.display.hdr` has `hdr10` and it decodes HEVC Main 10 at that size: a TV draws its menus and pictures in SDR, and
+  only its video layer turns the panel to HDR. To such a receiver a sender adds `hdr` to an item whose photo has a gain
+  map (Ultra HDR, ISO 21496-1): `"hdr":{"url":"http://…","mime":"video/hevc"}`, under the same rules as `url`, whose
+  file is as without it. The link is one HEVC Main 10 key frame, an Annex-B access unit with its parameter sets, of the
+  whole photo upright within `photo_hdr`, no bars, both sides even: the SDR picture times the gain map in full, SDR
+  white at 203 nits, BT.2020 / PQ / limited range, said in its VUI. The sender may make it when it is fetched (a
+  second on a phone). The receiver shows `url` at once and the HDR picture over it when it has come; without one (an
+  error, a decoder that gives no picture) `url` stays, and nobody is told. Zoomed in, it shows `url` again. It keeps its
+  video layer from the first HDR photo to the end of the list, so the panel does not leave HDR between photos. An older
+  receiver ignores `hdr`.
 - A new `photo` replaces the list. The receiver shows each picture fitted on black, rotated by its EXIF orientation,
   down-scaled to what the screen can use; left and right on the remote (or a swipe) go to the neighbour, Back leaves.
 - Something already on the screen (a mirroring session, photos, a video, a document): see "Who may take the screen"
@@ -1845,6 +1856,7 @@ when there is no result yet, but only while nothing plays (a video would lose it
 `bench_result`, or `{"t":"error","code":"busy","for":"bench"}` during a session).
 
 - `image_types`: the picture formats `photo` shows here, each checked with a sample (section 4a).
+- `photo_hdr`: the largest HDR photo shown, "WxH"; left out where photos show in SDR only (section 4a).
 - `sub_types`: the picture subtitle formats `media`'s `subs` shows here (`application/pgs`, `application/vobsub`,
   `application/dvbsubs`), each sent as a Matroska file of that one track (section 4b); left out where it shows none.
 - `sdk`: the Android API level (21 = Android 5.0 ... 34 = Android 14).

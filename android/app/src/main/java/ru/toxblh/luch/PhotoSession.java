@@ -22,11 +22,14 @@ final class PhotoSession {
 
     static final class Item {
         final String url, mime, name;
+        /** The same photo as an HDR10 HEVC key frame (PROTOCOL.md 4a); null: none. */
+        final String hdr;
 
-        Item(String url, String mime, String name) {
+        Item(String url, String mime, String name, String hdr) {
             this.url = url;
             this.mime = mime;
             this.name = name;
+            this.hdr = hdr;
         }
     }
 
@@ -52,19 +55,11 @@ final class PhotoSession {
             JSONObject o = list.optJSONObject(i);
             if (o == null) continue;
             String url = o.optString("url");
-            // Only plain http to the address the control connection came from: a link must not make this device fetch
-            // from anywhere else on the network.
-            java.net.URI u;
-            try {
-                u = new java.net.URI(url);
-            } catch (java.net.URISyntaxException e) {
-                throw new IOException("bad url");
-            }
-            // The host as an address (an IPv6 one in brackets, without a zone: PROTOCOL.md 2), the sender's.
-            if (!"http".equals(u.getScheme()) || u.getHost() == null || !Address.sameHost(u.getHost(), senderAddress)) {
-                throw new IOException("link not on the sender");
-            }
-            s.items.add(new Item(url, o.optString("mime", "image/jpeg"), o.optString("name")));
+            onSender(url, senderAddress);
+            JSONObject h = o.optJSONObject("hdr");
+            String hdr = h != null && "video/hevc".equals(h.optString("mime")) ? h.optString("url") : null;
+            if (hdr != null) onSender(hdr, senderAddress);
+            s.items.add(new Item(url, o.optString("mime", "image/jpeg"), o.optString("name"), hdr));
         }
         if (s.items.isEmpty()) throw new IOException("no items");
         s.index = Math.max(0, Math.min(msg.optInt("index", 0), s.items.size() - 1));
@@ -72,6 +67,23 @@ final class PhotoSession {
         current = s;
         if (old != null) old.control.send(stop("replaced"));
         return s;
+    }
+
+    /**
+     * Only plain http to the address the control connection came from: a link must not make this device fetch from
+     * anywhere else on the network.
+     */
+    private static void onSender(String url, String senderAddress) throws IOException {
+        java.net.URI u;
+        try {
+            u = new java.net.URI(url);
+        } catch (java.net.URISyntaxException e) {
+            throw new IOException("bad url");
+        }
+        // The host as an address (an IPv6 one in brackets, without a zone: PROTOCOL.md 2), the sender's.
+        if (!"http".equals(u.getScheme()) || u.getHost() == null || !Address.sameHost(u.getHost(), senderAddress)) {
+            throw new IOException("link not on the sender");
+        }
     }
 
     static JSONObject stop(String reason) {

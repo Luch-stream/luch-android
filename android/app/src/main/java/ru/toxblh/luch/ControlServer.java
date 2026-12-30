@@ -1112,6 +1112,8 @@ final class ControlServer {
         w.limits = Caps.limits();
         w.sync = SyncSession.capabilities();
         w.hw = Caps.collect(context);
+        JSONObject screen = w.hw.optJSONObject("display");
+        w.photoHdr = HdrLayer.says(screen == null ? null : screen.optJSONArray("hdr"));
         w.input = Caps.input(context);
         w.touchPoints = Caps.touchPoints(context);
         w.bench = Bench.cached(context);

@@ -193,6 +193,11 @@ final class SharpStill extends SurfaceView implements SurfaceHolder.Callback {
         return told;
     }
 
+    /** Out of the way of another surface over the whole screen, or back: the layers draw in the window meanwhile. */
+    void away(boolean on) {
+        if (size != null) setVisibility(on ? GONE : VISIBLE);
+    }
+
     /** The layers are drawn here now, not in the window. */
     boolean on() {
         return size != null && ready;

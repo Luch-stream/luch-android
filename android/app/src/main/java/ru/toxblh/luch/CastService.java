@@ -498,7 +498,7 @@ public class CastService extends Service {
     }
 
     /** A shared file, served from where the share left it: a seek opens it again from that byte. */
-    private static ShareServer.Source file(Context c, Uri uri) {
+    static ShareServer.Source file(Context c, Uri uri) {
         long length = -1;
         try (AssetFileDescriptor afd = c.getContentResolver().openAssetFileDescriptor(uri, "r")) {
             if (afd != null) length = afd.getLength();
@@ -1217,7 +1217,7 @@ public class CastService extends Service {
                     movePlan = movedFrom.planForMove(isOther ? other.way : "luch");
                     plan = plan.moved(movePlan.start, movePlan.rate, movePlan.paused);
                 }
-                JSONObject msg = plan.message(links());
+                JSONObject msg = hdr(plan, plan.message(links()));
                 // a TV without Luch is shown a PDF as its pages made into pictures here (luchd's album/deck)
                 if (isOther && plan.kind == SharePlan.Kind.DOC) msg = slides(msg);
                 shown = converted(plan, uris, msg, null, move != null);
@@ -1556,6 +1556,29 @@ public class CastService extends Service {
             return doc.put("pages", items).put("blank", new JSONObject().put("url", black).put("name", "black.jpg"));
         }
 
+        /**
+         * An HDR photo's second link, its HDR10 picture (PROTOCOL.md 4a), for a receiver that shows them; made when the
+         * TV fetches it. {@code uris} are {@code p}'s.
+         */
+        private JSONObject hdr(SharePlan p, JSONObject msg) throws JSONException {
+            int[] max = isOther || p.kind != SharePlan.Kind.PHOTOS || welcome == null ? null : HdrPixels.max(welcome.optString("photo_hdr"));
+            if (max == null || HdrStill.encoder() == null) return msg;
+            JSONArray items = msg.getJSONArray("items");
+            for (int i = 0; i < p.things.size() && i < items.length(); i++) {
+                SharePlan.Thing t = p.things.get(i);
+                if (t.isLink() || !HdrStill.has(service, uris.get(t.index))) continue;
+                String key = uris.get(t.index) + "#hdr" + max[0] + "x" + max[1];
+                String at = served.get(key);
+                if (at == null) {
+                    at = server.share(HdrStill.source(service, uris.get(t.index), max[0], max[1]), "video/hevc",
+                            "hdr.h265", link.localAddress().getHostAddress());
+                    served.put(key, at);
+                }
+                items.getJSONObject(i).put("hdr", new JSONObject().put("url", at).put("mime", "video/hevc"));
+            }
+            return msg;
+        }
+
         private List<String> links() throws IOException {
             List<String> out = new ArrayList<>();
             List<Object[]> toFit = new ArrayList<>();
@@ -1852,7 +1875,7 @@ public class CastService extends Service {
                 lastState = next.kind != SharePlan.Kind.MEDIA ? null : new JSONObject().put("t", "media_state")
                         .put("state", pause ? "paused" : "loading").put("pos", 0).put("rate", 1);
                 lastStateAt = SystemClock.elapsedRealtime();
-                msg = next.message(links());
+                msg = hdr(next, next.message(links()));
                 shown = msg;
                 index = next.index;
                 count = next.kind == SharePlan.Kind.PHOTOS ? next.things.size() : 0;

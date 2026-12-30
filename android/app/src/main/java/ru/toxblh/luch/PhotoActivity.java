@@ -46,6 +46,9 @@ public class PhotoActivity extends Activity {
     private ZoomImage zoom;
     /** The photo, the pointer and the ink at the panel's resolution, where it has more pixels than the window. */
     private SharpStill sharp;
+    /** An HDR photo on the video layer (PROTOCOL.md 4a), from the first one to the end of the photos. */
+    private HdrLayer hdr;
+    private FrameLayout root;
     private TextView badge, message;
     /** In the corner while the photo turned to is fetched and opened: the old one stays up meanwhile. */
     private android.widget.LinearLayout loading;
@@ -97,7 +100,7 @@ public class PhotoActivity extends Activity {
         tvSession = new TvSession(this, this::sessionCommand);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         MirrorActivity.comeUp(this);   // over the TV's sleep, lock screen and screensaver
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         // Only on a screen whose mode has more pixels than the window (SharpStill.make): elsewhere nothing changes.
         sharp = SharpStill.make(this, root, Color.BLACK);
@@ -201,6 +204,7 @@ public class PhotoActivity extends Activity {
         if (instance == this) instance = null;
         tvSession.release();
         loader.shutdownNow();
+        if (hdr != null) hdr.release();
         super.onDestroy();
     }
 
@@ -274,6 +278,7 @@ public class PhotoActivity extends Activity {
     private void look(PhotoView v) {
         PhotoView was = zoom.view();
         PhotoView now = zoom.set(v);
+        hdrOrMenus();
         PhotoSession s = PhotoSession.current;
         if (s == null || now.same(was)) return;
         try {
@@ -297,7 +302,45 @@ public class PhotoActivity extends Activity {
         int index = msg.optInt("index", -1);
         PhotoView v = PhotoView.of(msg);
         a.runOnUiThread(() -> {
-            if (index == a.shown && s == a.inked) a.zoom.set(v);
+            if (index != a.shown || s != a.inked) return;
+            a.zoom.set(v);
+            a.hdrOrMenus();
+        });
+    }
+
+    /** The photo up is on the video layer too, in HDR. */
+    private boolean hdrUp;
+
+    /** The photo up shows in HDR now (for the tests, on the main thread). */
+    static boolean inHdr() {
+        PhotoActivity a = instance;
+        return a != null && a.hdr != null && a.hdr.isOpen();
+    }
+
+    /** The whole photo in HDR where there is one; zoomed in, its original in the menus' layer, sharp but SDR. */
+    private void hdrOrMenus() {
+        if (hdr == null) return;
+        boolean on = hdrUp && zoom.view().fitted();
+        if (on == hdr.isOpen()) return;
+        if (on) hdr.open();
+        // Both surfaces at once would hide the ink, drawn on the lower one: with it gone the ink is the window's
+        if (sharp != null) sharp.away(on);
+        image.setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        if (!on) hdr.close();
+    }
+
+    /** The photo's HDR10 picture, fetched: over the one in the menus' layer as soon as it is decoded. */
+    private void showHdr(int index, byte[] au) {
+        if (wanted != index || isDestroyed()) return;
+        if (hdr == null) {
+            hdr = new HdrLayer(this);
+            root.addView(hdr, sharp == null ? 0 : 1);
+            root.addView(hdr.cover);
+        }
+        hdr.show(au, () -> {
+            if (wanted != index || isDestroyed()) return;
+            hdrUp = true;
+            hdrOrMenus();
         });
     }
 
@@ -323,6 +366,7 @@ public class PhotoActivity extends Activity {
         if (index == shown) return;
         shown = index;
         wanted = index;
+        hdrUp = false;
         String name = s.items.get(index).name;
         tvSession.show(ShowNow.photo(index, s.items.size(), name,
                 getString(R.string.cast_photo_of, index + 1, s.items.size())));
@@ -381,6 +425,7 @@ public class PhotoActivity extends Activity {
                 if (wanted != index || isDestroyed()) return;
                 main.removeCallbacks(loadingLater);
                 loading.setVisibility(View.GONE);
+                hdrOrMenus();   // the last one leaves the video layer
                 if (result != null) {
                     image.setAlpha(0f);
                     image.setImageBitmap(result);
@@ -395,11 +440,21 @@ public class PhotoActivity extends Activity {
             // went on to download it for nobody, holding this screen meanwhile; the show ends before onDestroy, so a
             // screen finishing or a show no longer current stops it too). Only downloaded: decoding it here would hold
             // a second full bitmap for nothing, as turning to it decodes it again.
+            if (result != null && item.hdr != null && wanted == index && PhotoSession.current == s) {
+                try {
+                    byte[] au = hdr(item);
+                    main.post(() -> showHdr(index, au));
+                } catch (Exception e) {
+                    android.util.Log.w("LuchPhoto", "no HDR picture of the photo: " + e.getMessage());   // it stays as it is
+                }
+            }
             if (wanted == index && PhotoSession.current == s && !isFinishing() && !isDestroyed()
                     && !Thread.currentThread().isInterrupted()
                     && index + 1 < s.items.size()) {
                 try {
-                    cache(s.items.get(index + 1), null);
+                    PhotoSession.Item next = s.items.get(index + 1);
+                    cache(next, null);
+                    if (next.hdr != null && wanted == index) hdr(next);
                 } catch (Exception ignored) {
                 }
             }
@@ -468,6 +523,20 @@ public class PhotoActivity extends Activity {
             if (sb.length() > 8192) throw new java.io.IOException("header too long");
         }
         return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /** The item's HDR10 picture, by way of the cache. */
+    private byte[] hdr(PhotoSession.Item item) throws Exception {
+        File file = new File(new File(getCacheDir(), "photos"), Integer.toHexString(item.hdr.hashCode()) + ".hdr");
+        if (!file.isFile() || file.length() == 0) {
+            PhotoSession s = PhotoSession.current;
+            download(s == null ? null : s.path, item.hdr, file, null);
+        }
+        byte[] b = new byte[(int) file.length()];
+        try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(file))) {
+            in.readFully(b);
+        }
+        return b;
     }
 
     /** Downloads one item into the cache unless it is there; true when it was downloaded now. */

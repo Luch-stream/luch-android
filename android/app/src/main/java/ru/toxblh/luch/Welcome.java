@@ -25,6 +25,8 @@ final class Welcome {
     JSONArray apps;
     List<String> mediaTypes;
     List<String> imageTypes;
+    /** The largest HDR photo shown, "WxH" (PROTOCOL.md 4a); null leaves it out: HDR photos show in SDR. */
+    String photoHdr;
     /** "on", "off" or "no" (SleepService.state). */
     String sleep;
     /** The music volume, or null when apps may not set it: then the welcome leaves it out (PROTOCOL.md 4e). */
@@ -60,6 +62,7 @@ final class Welcome {
                 .put("media_types", new JSONArray(mediaTypes))
                 // The picture formats "photo" shows here, read from samples by this decoder (PROTOCOL.md 4a, 5).
                 .put("image_types", new JSONArray(imageTypes))
+                .putOpt("photo_hdr", photoHdr)
                 // The picture subtitle formats media's subs shows, a Matroska file each (PROTOCOL.md 4b): a sender sends
                 // them beside a converted film instead of burning one in.
                 .put("sub_types", new JSONArray(PictureSubs.TYPES))
