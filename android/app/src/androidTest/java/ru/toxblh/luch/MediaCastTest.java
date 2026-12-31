@@ -216,6 +216,58 @@ public class MediaCastTest {
         }
     }
 
+    /** A live HLS playlist of the clip's own pieces over and over, {@code first} the oldest still there. */
+    private void live(long first) {
+        StringBuilder b = new StringBuilder("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:")
+                .append(first).append("\n#EXT-X-DISCONTINUITY-SEQUENCE:").append(first).append('\n');
+        for (long n = first; n < first + 6; n++) {
+            b.append("#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"init_0.mp4\"\n#EXTINF:4.0,\nseg_0_").append(n % 3)
+                    .append(".m4s?").append(n).append('\n');
+        }
+        http.put("cmaf/live.m3u8", b.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /** The stream moves on past all this TV has of it (LUCH-EL): the show goes on from the live edge. */
+    @Test
+    public void aLiveStreamThatMovedOnIsPlayedFromItsEdge() throws Exception {
+        java.util.concurrent.atomic.AtomicLong ahead = new java.util.concurrent.atomic.AtomicLong(30);
+        long from = SystemClock.uptimeMillis();
+        live(30);
+        Thread moves = new Thread(() -> {
+            try {
+                while (true) {
+                    live(ahead.get() + (SystemClock.uptimeMillis() - from) / 4_000);
+                    Thread.sleep(500);
+                }
+            } catch (InterruptedException over) {
+                // the test is over
+            }
+        });
+        moves.start();
+        try {
+            sender.send(new JSONObject().put("t", "media").put("via", "sender").put("title", "Live")
+                    .put("src", new JSONArray().put(new JSONObject().put("url", http.url("cmaf/live.m3u8"))
+                            .put("mime", "application/vnd.apple.mpegurl"))));
+            JSONObject s = state(m -> !"loading".equals(m.optString("state")), "live plays");
+            assertEquals(s.toString(), "playing", s.getString("state"));
+            ahead.set(3_000);
+            long end = SystemClock.uptimeMillis() + 40_000;
+            while (http.requests.stream().noneMatch(r -> r.matches("cmaf/seg_0_\\d\\.m4s\\?30\\d\\d"))) {
+                for (JSONObject m : sender.drain()) assertFalse(m.toString(), "error".equals(m.optString("state")));
+                assertTrue("never asked for the new pieces", SystemClock.uptimeMillis() < end);
+                SystemClock.sleep(200);
+            }
+            SystemClock.sleep(4_000);   // past the moment a failed show's screen would have closed
+            for (JSONObject m : sender.drain()) {
+                assertFalse(m.toString(), "error".equals(m.optString("state")) || m.optString("t").equals("stop"));
+            }
+            cmd(new JSONObject().put("do", "state"));
+            assertEquals("playing", state(m -> true, "state after").optString("state"));
+        } finally {
+            moves.interrupt();
+        }
+    }
+
     @Test
     public void theRemoteTogglesAndBackStops() throws Exception {
         sender.send(media());

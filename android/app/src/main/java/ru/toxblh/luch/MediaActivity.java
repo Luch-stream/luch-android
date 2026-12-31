@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -90,6 +91,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
     private MediaCast cast;
     private ExoPlayer player;
     private boolean prepared, surfaceReady, ended;
+    private final LiveJumps liveJumps = new LiveJumps();
     /** The screen's close after an end or a failure, waiting (closeSoon). */
     private Runnable closing;
     private String state = "loading";
@@ -650,7 +652,7 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
 
     @Override
     public void onPlayerError(PlaybackException e) {
-        if (beyondTheDecoders(e)) return;
+        if (beyondTheDecoders(e) || backToLive(e)) return;
         // A refused piece says which host and what status (the whole link may carry a token, so not the link).
         Throwable c = e.getCause();
         JSONObject details = new JSONObject();
@@ -717,6 +719,20 @@ public class MediaActivity extends Activity implements SurfaceHolder.Callback, P
         } else {
             report(null);
         }
+    }
+
+    /**
+     * A live stream moved on past where this one was (a long pause, a slow network, LUCH-EL): played on from its live
+     * edge, as the player's own guide says, instead of ending the show. One that keeps falling behind is an error.
+     */
+    private boolean backToLive(PlaybackException e) {
+        ExoPlayer p = player;
+        if (p == null || e.errorCode != PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                || !liveJumps.allowed(SystemClock.elapsedRealtime())) return false;
+        Log.i(LuchService.TAG, "media: behind the live window, on from the live edge");
+        p.seekToDefaultPosition();
+        p.prepare();
+        return true;
     }
 
     /**
