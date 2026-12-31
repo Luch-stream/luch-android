@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation,UnusedResources">
+    <string name="way_luch_name">Luch</string>
+    <string name="way_luch_line">电视上安装 Luch：延迟最低（约 20–40 毫秒），全部功能可用</string>
+    <string name="way_cast_name">Google Cast</string>
+    <string name="way_cast_line">Chromecast、Google TV：屏幕约 150 毫秒，视频全画质</string>
+    <string name="way_cast_line_no_mirror">Chromecast、Google TV：视频和照片全画质，启动约 2 秒</string>
+    <string name="way_miracast_name">Miracast</string>
+    <string name="way_miracast_line">多数三星、LG、索尼电视：屏幕约 100–250 毫秒，无需安装应用；投屏期间 Wi-Fi 会暂停</string>
+    <string name="way_mice_name">网络版 Miracast</string>
+    <string name="way_mice_line">Windows 电脑、Surface Hub、微软适配器：屏幕约 100–250 毫秒，Wi-Fi 保持连接</string>
+    <string name="way_airplay_name">AirPlay</string>
+    <string name="way_airplay_line">Apple TV 及部分三星/LG/Roku 电视：屏幕约 250 毫秒，支持视频</string>
+    <string name="way_airplay_line_no_mirror">HomePod、AirPlay 音箱、仅支持 AirPlay 1 的电视：播放此电脑的声音</string>
+    <string name="way_airplay_line_no_mirror_photo">Apple TV 及部分三星/LG/Roku 电视：视频、照片和视频链接；不支持手机投屏</string>
+    <string name="way_airplay_line_no_mirror_media">AirPlay 1 电视（极米）等：仅视频和视频链接，不支持照片或手机投屏</string>
+    <string name="way_browser_name">电视浏览器</string>
+    <string name="way_browser_line">用电视自带浏览器打开 Luch 页面：屏幕约 150–400 毫秒，无需安装</string>
+    <string name="way_dlna_name">DLNA</string>
+    <string name="way_dlna_line">几乎所有智能电视：仅视频和照片；屏幕画面延迟数秒</string>
+    <string name="way_dlna_line_no_mirror">几乎所有智能电视：仅视频和照片；不支持手机投屏</string>
+    <string name="badge_fast_name">低延迟</string>
+    <string name="badge_fast_hint">适合游戏、鼠标和手写笔</string>
+    <string name="badge_mirror_name">显示屏幕</string>
+    <string name="badge_mirror_hint">将本机屏幕或某个窗口显示到电视上</string>
+    <string name="badge_media_name">播放视频</string>
+    <string name="badge_media_hint">电视直接播放文件或链接，保持全画质</string>
+    <string name="badge_audio_name">仅声音</string>
+    <string name="badge_audio_hint">仅发送本机声音，电视作为扬声器</string>
+    <string name="badge_speaker_name">扬声器</string>
+    <string name="badge_speaker_hint">无画面：仅声音</string>
+    <string name="ways_auto">自动</string>
+    <string name="ways_auto_hint">由 Luch 自动选择最佳方式</string>
+    <string name="ways_other_ways">其他方式…</string>
+    <string name="ways_ways">连接方式</string>
+    <string name="ways_via">通过 %1$s</string>
+    <string name="ways_picked_gone">当前无法通过 %2$s 找到 %1$s，已改用自动方式。</string>
+</resources>

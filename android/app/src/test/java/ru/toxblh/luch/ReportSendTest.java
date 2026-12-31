@@ -85,7 +85,7 @@ public class ReportSendTest {
         keys.put("thanks_later", "report_thanks_later");
         keys.put("close", "report_close");
         keys.put("cannot_send", "report_cannot_send");
-        String[][] langs = {{"en", "values"}, {"ru", "values-ru"}, {"uk", "values-uk"}, {"it", "values-it"}};
+        String[][] langs = {{"en", "values"}, {"zh", "values-zh-rCN"}, {"ru", "values-ru"}, {"uk", "values-uk"}, {"it", "values-it"}};
         for (String[] l : langs) {
             String xml = new String(Files.readAllBytes(new File("src/main/res/" + l[1] + "/strings.xml").toPath()),
                     StandardCharsets.UTF_8);
