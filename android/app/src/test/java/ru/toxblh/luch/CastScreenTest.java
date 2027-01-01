@@ -104,6 +104,16 @@ public class CastScreenTest {
         return b;
     }
 
+    /** A tablet's 3:2 screen went as 1920x1248, more than a Chromecast decodes (LUCH-EN's twin). */
+    @Test
+    public void thePictureIsNeverMoreThanFullHd() {
+        assertEquals("[1664, 1088]", Arrays.toString(CastScreen.size(2560, 1664)));
+        assertEquals("[1088, 1664]", Arrays.toString(CastScreen.size(1664, 2560)));
+        assertEquals("[864, 1920]", Arrays.toString(CastScreen.size(1080, 2400)));
+        assertEquals("[1920, 1072]", Arrays.toString(CastScreen.size(1920, 1080)));
+        assertEquals("[1280, 720]", Arrays.toString(CastScreen.size(1280, 720)));
+    }
+
     @Test
     public void theMirroringReceiverIsLaunchedAndOfferedAsLuchdOffersIt() throws Exception {
         FakeCastMirror tv = tv();

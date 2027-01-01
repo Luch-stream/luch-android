@@ -372,19 +372,52 @@ final class Sender {
      * Android's own software encoder, at the smaller size (slow, but the screen is shown).
      */
     static java.util.List<Plan> ladder(String first, java.util.List<String> usable, int w, int h) {
+        return ladder(first, usable, w, h, null);
+    }
+
+    /** The same for the receiver of {@code welcome}: each codec at a size its decoder there takes ({@link #within}). */
+    static java.util.List<Plan> ladder(String first, java.util.List<String> usable, int w, int h, JSONObject welcome) {
         java.util.List<String> codecs = new java.util.ArrayList<>();
         codecs.add(first);
         for (String m : usable) if (!codecs.contains(m)) codecs.add(m);
-        int[] small = shrink(w, h, 1280);
         java.util.List<Plan> out = new java.util.ArrayList<>();
         for (String m : codecs) {
-            out.add(new Plan(m, w, h, true, true, false));
-            out.add(new Plan(m, w, h, true));
-            out.add(new Plan(m, w, h, false));
-            if (small[0] != w || small[1] != h) out.add(new Plan(m, small[0], small[1], false));
+            int[] s = within(w, h, decoderMax(welcome, m)), small = shrink(s[0], s[1], 1280);
+            out.add(new Plan(m, s[0], s[1], true, true, false));
+            out.add(new Plan(m, s[0], s[1], true));
+            out.add(new Plan(m, s[0], s[1], false));
+            if (small[0] != s[0] || small[1] != s[1]) out.add(new Plan(m, small[0], small[1], false));
         }
+        int[] avc = within(w, h, decoderMax(welcome, "video/avc")), small = shrink(avc[0], avc[1], 1280);
         if (codecs.contains("video/avc")) out.add(new Plan("video/avc", small[0], small[1], false, false, true));
         return out;
+    }
+
+    /**
+     * The biggest picture the receiver's decoder of {@code mime} takes, as "1920x1080" (PROTOCOL.md 5,
+     * hw.video[mime].max; the welcome's own max is H.264's), or null when it does not say.
+     */
+    static String decoderMax(JSONObject welcome, String mime) {
+        if (welcome == null) return null;
+        JSONObject hw = welcome.optJSONObject("hw"), video = hw == null ? null : hw.optJSONObject("video");
+        JSONObject d = video == null ? null : video.optJSONObject(mime);
+        String max = d == null ? "" : d.optString("max");
+        if (max.isEmpty() && "video/avc".equals(mime)) max = welcome.optString("max");
+        return max.isEmpty() ? null : max;
+    }
+
+    /**
+     * {@code w}x{@code h} as it is when it fits {@code max} ("1920x1080", either way round), else the same proportions
+     * inside it, both sides a multiple of 16. A tablet's 1920x1248 showed nothing on a TV that decodes 1920x1080
+     * (LUCH-EN).
+     */
+    static int[] within(int w, int h, String max) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{2,5})x(\\d{2,5})").matcher(max == null ? "" : max);
+        if (!m.matches()) return new int[] {w, h};
+        int a = Integer.parseInt(m.group(1)), b = Integer.parseInt(m.group(2));
+        double k = Math.min(Math.max(a, b) / (double) Math.max(w, h), Math.min(a, b) / (double) Math.min(w, h));
+        if (k >= 1) return new int[] {w, h};
+        return new int[] {Math.max(16, ((int) (w * k)) / 16 * 16), Math.max(16, ((int) (h * k)) / 16 * 16)};
     }
 
     /** A size with the same proportions, the long side at most {@code longSide}, both sides a multiple of 16. */
@@ -887,7 +920,7 @@ final class Sender {
                     Session::openOne);
             if (BuildConfig.DEBUG) failAfter = EncoderLadder.failAfter(getprop("debug.luch.encoder"));
             // The encoder before the start: the receiver is told the codec and size that one took.
-            java.util.List<Plan> plans = ladder(chosen, codecs, wanted[0], wanted[1]);
+            java.util.List<Plan> plans = ladder(chosen, codecs, wanted[0], wanted[1], welcome);
             Plan took = openEncoder(plans);
             String mime = took.mime;
             int[] size = {took.w, took.h};
@@ -1204,7 +1237,7 @@ final class Sender {
             // The display lets go of the broken encoder first: a phone may have room for one hardware encoder only.
             if (display != null) display.setSurface(null);
             releaseEncoder();
-            EncoderLadder.Step<Opened> step = encoders.broke(why, ladder(chosen, codecs, currentSize[0], currentSize[1]));
+            EncoderLadder.Step<Opened> step = encoders.broke(why, ladder(chosen, codecs, currentSize[0], currentSize[1], welcome));
             logLadder();
             Reports.error(context, "encoder broke mid-show", new IllegalStateException(was + ": " + why), null);
             if (step.next == null) throw new IOException(step.words);
@@ -1246,7 +1279,7 @@ final class Sender {
             if (display != null) display.setSurface(null);
             releaseEncoder();
             // the same codec (the receiver's session goes on in it), the size an encoder takes
-            Plan took = openEncoder(ladder(mime, java.util.Collections.singletonList(mime), wanted[0], wanted[1]));
+            Plan took = openEncoder(ladder(mime, java.util.Collections.singletonList(mime), wanted[0], wanted[1], welcome));
             tell(took, "new size");
             // the rotation watch compares with the size asked for, not a smaller one an encoder took
             currentSize = wanted;

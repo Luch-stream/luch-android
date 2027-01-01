@@ -102,6 +102,24 @@ public class SenderCodecTest {
         assertEquals(java.util.Collections.singletonList("video/avc"), Sender.usable(new JSONObject(), ALL));
     }
 
+    /** LUCH-EN: a tablet sent 1920x1248 to a TV whose decoder takes 1920x1080, and it showed nothing. */
+    @Test
+    public void aPictureFitsTheReceiversDecoder() throws Exception {
+        assertEquals("[1648, 1072]", Arrays.toString(Sender.within(1920, 1248, "1920x1080")));
+        assertEquals("[1072, 1648]", Arrays.toString(Sender.within(1248, 1920, "1920x1080")));
+        assertEquals("[864, 1920]", Arrays.toString(Sender.within(864, 1920, "1920x1080")));
+        assertEquals("[1920, 1248]", Arrays.toString(Sender.within(1920, 1248, "4096x2304")));
+        for (String none : new String[] {null, "", "big", "0x0"})
+            assertEquals("[1920, 1248]", Arrays.toString(Sender.within(1920, 1248, none)));
+
+        // each codec by its own decoder; a receiver older than hw.video says H.264's alone
+        JSONObject hw = new JSONObject("{\"max\":\"1920x1080\",\"hw\":{\"video\":{\"video/hevc\":{\"max\":\"4096x2304\"}}}}");
+        java.util.List<String> l = plans(Sender.ladder("video/hevc", Arrays.asList("video/hevc", "video/avc"), 1920, 1248, hw));
+        assertEquals("video/hevc 1920x1248", l.get(0));
+        assertTrue(l.toString(), l.contains("video/avc 1648x1072"));
+        assertFalse(l.toString(), l.toString().contains("video/avc 1920x1248"));
+    }
+
     @Test
     public void shrinkKeepsTheProportionsInSixteens() {
         assertEquals("[576, 1280]", Arrays.toString(Sender.shrink(864, 1920, 1280)));

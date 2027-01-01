@@ -27,7 +27,7 @@ import java.util.Set;
 final class CastScreen implements ScreenSink {
     static final String MIRRORING_APP = "0F5096E8", AUDIO_APP = "85CDB22F";
     static final int DEFAULT_DELAY_MS = 100;
-    static final int FPS = 60, MAX_LONG_SIDE = 1920;
+    static final int FPS = 60, MAX_LONG_SIDE = 1920, MAX_SHORT_SIDE = 1088;
     static final int RATE = 48_000, CHANNELS = 2;
     /** Packets per burst before a short pause, so a big key frame does not overflow the Wi-Fi queue (as luchd). */
     static final int BURST = 16;
@@ -84,9 +84,10 @@ final class CastScreen implements ScreenSink {
         ended = why == null ? w -> { } : why;
     }
 
-    /** The phone's screen in its own proportions, the long side cut to 1920, both sides a multiple of 16 (as Sender). */
+    /** The phone's screen in its own proportions, inside 1920x1080 either way round, both sides a multiple of 16. */
     static int[] size(int screenW, int screenH) {
-        double k = Math.min(1.0, MAX_LONG_SIDE / (double) Math.max(1, Math.max(screenW, screenH)));
+        double k = Math.min(1.0, Math.min(MAX_LONG_SIDE / (double) Math.max(1, Math.max(screenW, screenH)),
+                MAX_SHORT_SIDE / (double) Math.max(1, Math.min(screenW, screenH))));
         return new int[]{Math.max(16, ((int) (screenW * k)) / 16 * 16), Math.max(16, ((int) (screenH * k)) / 16 * 16)};
     }
 
