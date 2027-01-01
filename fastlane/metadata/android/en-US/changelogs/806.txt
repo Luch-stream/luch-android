@@ -1,0 +1,1 @@
+Showing a tablet's screen on a TV: the picture now fits the size the TV can decode (Full HD at most on a Chromecast). Before, a 16:10 tablet could send a picture too tall for the TV, and nothing was shown.
