@@ -116,6 +116,10 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         });
         root.addView(ink, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+        padView = new PadView(this, padHost);
+        padView.setVisibility(View.GONE);
+        root.addView(padView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
         // Moonlight-style statistics in the corner, toggled with OK (or Info / Menu) and remembered.
         stats = new TextView(this);
         stats.setTypeface(Typeface.MONOSPACE);
@@ -162,6 +166,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             panel.setPadding(c.left, 0, c.right, c.bottom);
             stats.setTranslationX(c.left);
             stats.setTranslationY(c.top);
+            padView.keepClear(c);
             return in;
         });
         shown = this;
@@ -184,6 +189,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         root.addView(badge, badgeParams);
         hotBadge = badge;
         bindSession();
+        showPad();
     }
 
     /**
@@ -524,6 +530,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         super.onNewIntent(intent);
         setIntent(intent);
         bindSession();
+        showPad();
         if (tvSession != null) sessionNow();   // another session's sender
     }
 
@@ -1110,19 +1117,105 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
 
             @Override
             public void onInputDeviceRemoved(int id) {
-                int slot = padSlots.get(id, -1);
-                if (slot < 0) return;
-                padSlots.delete(id);
-                padKeys.delete(id);
-                pads.remove(id);
-                InputLink link = link();
-                InputWire w = link == null ? null : link.wire();
-                if (w == null) return;
-                w.pad(slot, new InputWire.Pad(), SystemClock.uptimeMillis(), InputLink.now());
-                link.kick();
+                padGone(id);
             }
         };
         im.registerInputDeviceListener(padListener, handler);
+    }
+
+    private void padGone(int id) {
+        int slot = padSlots.get(id, -1);
+        if (slot < 0) return;
+        padSlots.delete(id);
+        padKeys.delete(id);
+        pads.remove(id);
+        InputLink link = link();
+        InputWire w = link == null ? null : link.wire();
+        if (w == null) return;
+        w.pad(slot, new InputWire.Pad(), SystemClock.uptimeMillis(), InputLink.now());
+        link.kick();
+    }
+
+    // ---- the gamepad on the screen ------------------------------------------------------------------------------
+
+    /** The on-screen gamepad among the gamepads: no device has this id. */
+    private static final int SCREEN_PAD = Integer.MIN_VALUE;
+    private PadView padView;
+    private final PadView.Host padHost = new PadView.Host() {
+        @Override
+        public void pad(InputWire.Pad p) {
+            InputWire w = wire("gamepad");
+            if (w == null) return;
+            int slot = padSlot(SCREEN_PAD);
+            if (slot < 0) return;
+            w.pad(slot, p, SystemClock.uptimeMillis(), InputLink.now());
+            sent();
+        }
+
+        /** A finger beside the gamepad is a touch of the picture; the panel's while the sender takes none. */
+        @Override
+        public void others(MotionEvent e, PadTouch mine) {
+            InputLink link = link();
+            InputWire w = link == null ? null : link.wire();
+            int action = e.getActionMasked();
+            boolean up = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP;
+            if (w == null) {
+                if (up && !mine.has(e.getPointerId(e.getActionIndex())) && (link == null || !link.waiting())) togglePanel();
+                return;
+            }
+            java.util.List<InputWire.Contact> now = new java.util.ArrayList<>();
+            for (int i = 0; action != MotionEvent.ACTION_CANCEL && i < e.getPointerCount(); i++) {
+                if (up && i == e.getActionIndex() || mine.has(e.getPointerId(i))) continue;
+                now.add(contact(e, i, false));
+            }
+            if (now.isEmpty() && !besidePad) return;   // nothing but the gamepad is touched
+            besidePad = !now.isEmpty();
+            w.setContacts(now, InputLink.now());
+            sent();
+        }
+
+        @Override
+        public void panel() {
+            togglePanel();
+        }
+    };
+    private boolean besidePad;
+
+    /** Whether this sender is played with the gamepad on the screen: chosen in the panel, kept for each sender. */
+    private boolean padChosen() {
+        InputLink link = link();
+        return link != null && prefs().getStringSet("screen_pad", java.util.Collections.emptySet()).contains(link.senderName);
+    }
+
+    /** A screen that is touched and a sender that may take a gamepad from it. */
+    private boolean padOffered() {
+        InputLink link = link();
+        return !Ui.isTv(this) && link != null && link.senderWants && !link.denied()
+                && (!link.granted() || link.accepts("gamepad"))
+                && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
+    }
+
+    private void choosePad(boolean on) {
+        InputLink link = link();
+        if (link == null) return;
+        java.util.Set<String> names = new java.util.HashSet<>(
+                prefs().getStringSet("screen_pad", java.util.Collections.emptySet()));
+        if (on) names.add(link.senderName);
+        else names.remove(link.senderName);
+        prefs().edit().putStringSet("screen_pad", names).apply();
+        showPad();
+        if (on && panel.getVisibility() == View.VISIBLE) togglePanel();   // it covers the gamepad
+        else refreshPanel();
+    }
+
+    /** The gamepad as it is chosen: shown, it is plugged in at the sender at once, so that a game finds it. */
+    private void showPad() {
+        if (padView == null) return;
+        boolean show = padOffered() && padChosen();
+        boolean was = padView.getVisibility() == View.VISIBLE;
+        padView.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) padView.release();
+        else if (was) padGone(SCREEN_PAD);
     }
 
     @Override
@@ -1165,6 +1258,7 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             }
             if (!InputLink.GRANTED.equals(what)) a.releaseCapture();
             say(a, a.getString(text, sender));
+            a.showPad();
             a.refreshPanel();
         });
     }
@@ -1206,6 +1300,10 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         if (s != null && s.input.senderWants && !s.input.denied()) {
             col.addView(Ui.chips(this, new String[] {getString(R.string.touch_direct), getString(R.string.touch_pad)},
                     touchMode, this::setTouchMode), Ui.below(this, 8));
+        }
+        if (padOffered()) {
+            col.addView(Ui.chips(this, new String[] {getString(R.string.pad_off), getString(R.string.pad_on)},
+                    padChosen() ? 1 : 0, i -> choosePad(i == 1)), Ui.below(this, 8));
         }
         android.widget.Button stop = Ui.button(this, getString(R.string.action_stop), true, v -> stop());
         col.addView(stop, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
@@ -1260,6 +1358,17 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
             return true;
         }
         return super.onKeyUp(keyCode, event);
+    }
+
+    /** Tests only: the gamepad on the screen, chosen as in the panel. */
+    static void padForTest(boolean on) {
+        MirrorActivity a = shown;
+        if (a != null) a.choosePad(on);
+    }
+
+    static PadLayout padLayout() {
+        MirrorActivity a = shown;
+        return a == null ? null : a.padView.layoutNow();
     }
 
     /** Whether the mirror screen exists (created and not yet destroyed). */

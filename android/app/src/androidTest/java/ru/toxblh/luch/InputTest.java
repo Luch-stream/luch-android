@@ -253,6 +253,64 @@ public class InputTest {
         assertEquals("and let it go", 0, record(clicked.get(clicked.size() - 1), 2)[0]);
     }
 
+    /** The gamepad on the screen: plugged in at once, its buttons and a touch beside them each where they belong. */
+    @Test
+    public void theGamepadOnTheScreenIsOneToTheSender() throws Exception {
+        try {
+            startSession(MirrorActivity.TOUCH_DIRECT);
+            String name = MirrorSession.current.input.senderName;
+            grant("touch,pointer,keyboard,gamepad");
+            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(true));
+            SystemClock.sleep(500);
+            assertTrue("kept for this sender", context.getSharedPreferences("luch", Context.MODE_PRIVATE)
+                    .getStringSet("screen_pad", new java.util.HashSet<>()).contains(name));
+            InputWire.Pad plugged = lastPad(datagrams(300));
+            assertTrue("plugged in", plugged != null && plugged.connected && plugged.neutral());
+
+            PadLayout l = MirrorActivity.padLayout();
+            PadLayout.Control a = l.get(PadLayout.A), stick = l.get(PadLayout.LEFT_STICK);
+            long t = SystemClock.uptimeMillis();
+            float beside = a.cy + a.hw + 8 * l.unit;   // a little past what is drawn
+            touch(t, MotionEvent.ACTION_DOWN, 0, new float[][] {{a.cx, beside}});
+            touch(t, MotionEvent.ACTION_POINTER_DOWN | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT, 0,
+                    new float[][] {{a.cx, beside}, {stick.cx, stick.cy}});
+            touch(t, MotionEvent.ACTION_MOVE, 20, new float[][] {{a.cx, beside}, {stick.cx + stick.hw, stick.cy}});
+            InputWire.Pad held = lastPad(datagrams(200));
+            assertEquals("A", 1, held.buttons);
+            assertTrue("the stick to the right: " + held.lx, held.lx > 32000);
+            touch(t, MotionEvent.ACTION_POINTER_UP | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT, 40,
+                    new float[][] {{a.cx, beside}, {stick.cx + stick.hw, stick.cy}});
+            touch(t, MotionEvent.ACTION_UP, 60, new float[][] {{a.cx, beside}});
+            assertTrue("let go", lastPad(datagrams(300)).neutral());
+
+            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(false));
+            assertTrue("unplugged", !lastPad(datagrams(300)).connected);
+        } finally {
+            context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().remove("screen_pad").commit();
+        }
+    }
+
+    /** The newest gamepad record of these datagrams (version 0: the records follow the 20-byte header). */
+    private static InputWire.Pad lastPad(List<byte[]> got) {
+        InputWire.Pad last = null;
+        for (byte[] d : got) {
+            ByteBuffer b = ByteBuffer.wrap(d);
+            for (int at = 20; at + 2 <= d.length; at += 2 + (d[at + 1] & 0xff)) {
+                if (d[at] != 4) continue;
+                last = new InputWire.Pad();
+                last.connected = d[at + 3] == 1;
+                last.buttons = b.getInt(at + 4);
+                last.lx = b.getShort(at + 8);
+                last.ly = b.getShort(at + 10);
+                last.rx = b.getShort(at + 12);
+                last.ry = b.getShort(at + 14);
+                last.lt = b.getShort(at + 16) & 0xffff;
+                last.rt = b.getShort(at + 18) & 0xffff;
+            }
+        }
+        return last;
+    }
+
     @Test
     public void noKeepsTheTapsForThePanel() throws Exception {
         startSession(MirrorActivity.TOUCH_DIRECT);
