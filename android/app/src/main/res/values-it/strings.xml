@@ -202,6 +202,7 @@ Luch usa quell\'accesso solo per mettere in standby la TV: non legge lo schermo 
     <string name="touch_pad">Tocco: touchpad</string>
     <string name="pad_off">Gamepad: no</string>
     <string name="pad_on">Gamepad: sullo schermo</string>
+    <string name="pad_mouse">Trackpad e tasti</string>
     <string name="takeover_ask">%s vuole mostrare qualcos\'altro. Fermare ciò che è sullo schermo e consentirlo?</string>
     <string name="direct_ask">%s vuole connettersi direttamente (Wi-Fi Direct). La TV mantiene il proprio Wi-Fi, se può.</string>
     <string name="report_problem">Segnala un problema</string>

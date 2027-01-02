@@ -203,6 +203,7 @@
     <string name="touch_pad">Touch: touchpad</string>
     <string name="pad_off">Gamepad: off</string>
     <string name="pad_on">Gamepad: on screen</string>
+    <string name="pad_mouse">Trackpads and keys</string>
     <string name="takeover_ask">%s wants to show something else. Stop what is on the screen and let it?</string>
     <string name="direct_ask">%s wants to connect directly (Wi-Fi Direct). The TV keeps its own Wi-Fi if it can.</string>
     <!-- "Report a problem" (ProblemReport, ReportActivity): what went wrong, said or typed; a file to share, or sent

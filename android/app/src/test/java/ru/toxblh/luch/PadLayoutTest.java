@@ -13,14 +13,17 @@ public class PadLayoutTest {
             {720, 1280, 2f}, {2560, 1600, 2f}, {1600, 2560, 2f}};
 
     private static PadLayout on(float[] s) {
-        return new PadLayout(0, 0, s[0], s[1], s[2]);
+        return new PadLayout(0, 0, s[0], s[1], s[2], false);
+    }
+
+    private static PadLayout[] both(float[] s) {
+        return new PadLayout[] {on(s), new PadLayout(0, 0, s[0], s[1], s[2], true)};
     }
 
     @Test
     public void everyControlIsOnTheScreenAndNoneCoversAnother() {
-        for (float[] s : SCREENS) {
-            PadLayout l = on(s);
-            assertEquals(16, l.controls.size());
+        for (float[] s : SCREENS) for (PadLayout l : both(s)) {
+            assertEquals(l.mouse ? 24 : 17, l.controls.size());
             for (PadLayout.Control c : l.controls) {
                 String at = c.id + " on " + s[0] + "x" + s[1];
                 assertTrue(at, c.cx - c.hw >= 0 && c.cx + c.hw <= s[0] && c.cy - c.hh >= 0 && c.cy + c.hh <= s[1]);
@@ -43,8 +46,7 @@ public class PadLayoutTest {
 
     @Test
     public void aFingerThatMissesALittleStillPressesTheNearestOne() {
-        for (float[] s : SCREENS) {
-            PadLayout l = on(s);
+        for (float[] s : SCREENS) for (PadLayout l : both(s)) {
             for (PadLayout.Control c : l.controls) {
                 for (int i = 0; i < 16; i++) {
                     double a = Math.PI * i / 8;
@@ -55,8 +57,8 @@ public class PadLayoutTest {
                             l.at(c.cx + dx * d, c.cy + dy * d));
                 }
             }
-            PadLayout.Control stick = l.get(PadLayout.LEFT_STICK);
-            assertEquals(PadLayout.LEFT_STICK, l.at(stick.cx, stick.cy + stick.hw + 20 * l.unit));
+            PadLayout.Control stick = l.get(l.mouse ? PadLayout.WALK : PadLayout.LEFT_STICK);
+            assertEquals(stick.id, l.at(stick.cx, stick.cy + stick.hw + 20 * l.unit));
             if (s[0] > s[1]) assertEquals(PadLayout.NONE, l.at(s[0] / 2, s[1] - 40 * l.unit));
         }
     }

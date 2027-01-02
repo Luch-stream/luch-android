@@ -12,7 +12,7 @@ import java.util.Map;
 final class PadTouch {
     /** A second touch of a stick this soon is its click (L3, R3), held as long as the finger is down. */
     static final long CLICK_MS = 250;
-    private static final int[] BITS = new int[16];
+    private static final int[] BITS = new int[PadLayout.KEYS + 256];
 
     static {
         BITS[PadLayout.A] = 1;

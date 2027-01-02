@@ -1178,13 +1178,64 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
         public void panel() {
             togglePanel();
         }
+
+        @Override
+        public void swap() {
+            choosePad(padChosen() == PAD_MOUSE ? PAD_GAMEPAD : PAD_MOUSE);
+        }
+
+        @Override
+        public void moveBy(int dx, int dy) {
+            InputWire w = wire("mouse");
+            if (w == null) return;
+            w.moveBy(dx, dy, InputLink.now());
+            sent();
+        }
+
+        @Override
+        public void notches(int down) {
+            InputWire w = wire("mouse");
+            if (w == null) return;
+            w.wheel(down * 120, 0, false, InputLink.now());
+            sent();
+        }
+
+        @Override
+        public void buttons(int b) {
+            InputWire w = wire("mouse");
+            if (w == null) return;
+            w.setButtons(b, InputLink.now());
+            sent();
+        }
+
+        @Override
+        public void key(int code, boolean down) {
+            InputWire w = wire("keyboard");
+            if (w == null) return;
+            w.key(code, down, SystemClock.uptimeMillis(), InputLink.now());
+            sent();
+        }
+
+        @Override
+        public int area() {
+            InputLink link = link();
+            return link == null ? 0 : link.areaWidth();
+        }
     };
+    /** What is on the screen: nothing, a gamepad, or trackpads and keys for a game that takes no gamepad. */
+    static final int PAD_OFF = 0, PAD_GAMEPAD = 1, PAD_MOUSE = 2;
     private boolean besidePad;
 
-    /** Whether this sender is played with the gamepad on the screen: chosen in the panel, kept for each sender. */
-    private boolean padChosen() {
+    /** What this sender is played with on the screen: chosen in the panel, kept for each sender. */
+    private int padChosen() {
         InputLink link = link();
-        return link != null && prefs().getStringSet("screen_pad", java.util.Collections.emptySet()).contains(link.senderName);
+        if (link == null) return PAD_OFF;
+        if (padNames("screen_pad").contains(link.senderName)) return PAD_GAMEPAD;
+        return padNames("screen_pad_mouse").contains(link.senderName) ? PAD_MOUSE : PAD_OFF;
+    }
+
+    private java.util.Set<String> padNames(String key) {
+        return new java.util.HashSet<>(prefs().getStringSet(key, java.util.Collections.emptySet()));
     }
 
     /** A screen that is touched and a sender that may take a gamepad from it. */
@@ -1195,27 +1246,35 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
                 && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
     }
 
-    private void choosePad(boolean on) {
+    private void choosePad(int what) {
         InputLink link = link();
         if (link == null) return;
-        java.util.Set<String> names = new java.util.HashSet<>(
-                prefs().getStringSet("screen_pad", java.util.Collections.emptySet()));
-        if (on) names.add(link.senderName);
-        else names.remove(link.senderName);
-        prefs().edit().putStringSet("screen_pad", names).apply();
+        java.util.Set<String> pad = padNames("screen_pad"), mouse = padNames("screen_pad_mouse");
+        pad.remove(link.senderName);
+        mouse.remove(link.senderName);
+        if (what == PAD_GAMEPAD) pad.add(link.senderName);
+        if (what == PAD_MOUSE) mouse.add(link.senderName);
+        prefs().edit().putStringSet("screen_pad", pad).putStringSet("screen_pad_mouse", mouse).apply();
         showPad();
-        if (on && panel.getVisibility() == View.VISIBLE) togglePanel();   // it covers the gamepad
+        if (what != PAD_OFF && panel.getVisibility() == View.VISIBLE) togglePanel();   // it covers the gamepad
         else refreshPanel();
     }
 
     /** The gamepad as it is chosen: shown, it is plugged in at the sender at once, so that a game finds it. */
     private void showPad() {
         if (padView == null) return;
-        boolean show = padOffered() && padChosen();
+        int what = padOffered() ? padChosen() : PAD_OFF;
+        boolean show = what != PAD_OFF;
         boolean was = padView.getVisibility() == View.VISIBLE;
         padView.setVisibility(show ? View.VISIBLE : View.GONE);
-        if (show) padView.release();
-        else if (was) padGone(SCREEN_PAD);
+        if (show) {
+            // The gamepad stays plugged in beside the trackpads: the Steam and ••• buttons are its.
+            padView.mouse(what == PAD_MOUSE);
+            padView.release();
+        } else if (was) {
+            padView.release();
+            padGone(SCREEN_PAD);
+        }
     }
 
     @Override
@@ -1302,8 +1361,8 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
                     touchMode, this::setTouchMode), Ui.below(this, 8));
         }
         if (padOffered()) {
-            col.addView(Ui.chips(this, new String[] {getString(R.string.pad_off), getString(R.string.pad_on)},
-                    padChosen() ? 1 : 0, i -> choosePad(i == 1)), Ui.below(this, 8));
+            col.addView(Ui.chips(this, new String[] {getString(R.string.pad_off), getString(R.string.pad_on),
+                    getString(R.string.pad_mouse)}, padChosen(), this::choosePad), Ui.below(this, 8));
         }
         android.widget.Button stop = Ui.button(this, getString(R.string.action_stop), true, v -> stop());
         col.addView(stop, new android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
@@ -1361,9 +1420,9 @@ public class MirrorActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     /** Tests only: the gamepad on the screen, chosen as in the panel. */
-    static void padForTest(boolean on) {
+    static void padForTest(int what) {
         MirrorActivity a = shown;
-        if (a != null) a.choosePad(on);
+        if (a != null) a.choosePad(what);
     }
 
     static PadLayout padLayout() {

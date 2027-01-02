@@ -13,7 +13,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** A gamepad drawn over the picture of a sender that takes one (a Steam Deck's games), for a screen that is touched. */
+/** A gamepad, or trackpads and keys, drawn over the picture of a sender that takes one (a Steam Deck's games), for a screen that is touched. */
 @SuppressLint("ViewConstructor")
 final class PadView extends View {
     interface Host {
@@ -25,6 +25,21 @@ final class PadView extends View {
 
         /** Luch's own panel was asked for. */
         void panel();
+
+        /** The other layout was asked for. */
+        void swap();
+
+        /** The mouse and the keyboard, for {@link PadMouse}; its ticks are made here. */
+        void moveBy(int dx, int dy);
+
+        void notches(int down);
+
+        void buttons(int b);
+
+        void key(int code, boolean down);
+
+        /** How wide the sender's screen is, in its logical pixels. */
+        int area();
     }
 
     /** Steam's quick access menu with an Xbox gamepad is the guide button with A: this long for each step. */
@@ -40,12 +55,54 @@ final class PadView extends View {
     private final Path path = new Path();
     private PadLayout layout;
     private PadTouch touch;
+    private boolean mouse;
+    /** The fingers that are down came down on another layout: nobody's until they all lift. */
+    private boolean stale;
+    private final PadTicks ticks;
+    private final PadMouse keys = new PadMouse(new PadMouse.Out() {
+        @Override
+        public void moveBy(int dx, int dy) {
+            host.moveBy(dx, dy);
+        }
+
+        @Override
+        public void notches(int down) {
+            host.notches(down);
+        }
+
+        @Override
+        public void buttons(int b) {
+            host.buttons(b);
+        }
+
+        @Override
+        public void key(int code, boolean down) {
+            host.key(code, down);
+        }
+
+        @Override
+        public void tick(float speed) {
+            ticks.tick(speed);
+        }
+
+        @Override
+        public void detent() {
+            ticks.detent();
+        }
+
+        @Override
+        public void later(Runnable r, long ms) {
+            postDelayed(r, ms);
+        }
+    });
+    private final Runnable rolling = this::roll;
     /** Buttons held by the quick access chord. */
     private int chord;
 
     PadView(Context c, Host host) {
         super(c);
         this.host = host;
+        ticks = new PadTicks(this);
         line.setStyle(Paint.Style.STROKE);
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
@@ -56,6 +113,18 @@ final class PadView extends View {
         if (clear.equals(r)) return;
         clear.set(r);
         lay(getWidth(), getHeight());
+    }
+
+    /** Trackpads and keys in place of the gamepad, or back. */
+    void mouse(boolean on) {
+        if (mouse == on) return;
+        keys.clear();
+        mouse = on;
+        lay(getWidth(), getHeight());
+    }
+
+    private void roll() {
+        if (keys.roll(android.os.SystemClock.uptimeMillis())) postOnAnimation(rolling);
     }
 
     PadLayout layoutNow() {
@@ -70,7 +139,10 @@ final class PadView extends View {
     private void lay(int w, int h) {
         if (w <= 0 || h <= 0) return;
         layout = new PadLayout(clear.left, clear.top, w - clear.right, h - clear.bottom,
-                getResources().getDisplayMetrics().density);
+                getResources().getDisplayMetrics().density, mouse);
+        keys.clear();
+        keys.unit(layout.unit);
+        stale = true;
         if (touch != null) touch.layout(layout);
         else touch = new PadTouch(layout);
         if (Build.VERSION.SDK_INT >= 29) {
@@ -85,6 +157,7 @@ final class PadView extends View {
     /** Everything is let go, and the sender told so. */
     void release() {
         if (touch != null) touch.clear();
+        keys.clear();
         removeCallbacks(press);
         removeCallbacks(lift);
         removeCallbacks(done);
@@ -122,20 +195,35 @@ final class PadView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         if (touch == null || e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return false;
         int i = e.getActionIndex(), id = e.getPointerId(i);
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) stale = false;
+        if (stale) return true;
         boolean gone = false;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 touch.clear();
+                keys.clear();
+                keys.area(host.area());
                 // fall through
             case MotionEvent.ACTION_POINTER_DOWN:
                 int control = touch.down(id, e.getX(i), e.getY(i), e.getEventTime());
                 if (control == PadLayout.NONE) break;
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                PadLayout.Control c = layout.get(control);
+                if (PadMouse.mine(c)) keys.down(id, c, e.getX(i), e.getY(i), e.getEventTime());
                 if (control == PadLayout.PANEL) host.panel();
+                else if (control == PadLayout.SWAP) {
+                    MotionEvent off = MotionEvent.obtain(e);   // a finger on the picture lets go of it
+                    off.setAction(MotionEvent.ACTION_CANCEL);
+                    host.others(off, touch);
+                    off.recycle();
+                    host.swap();
+                    return true;
+                }
                 else if (control == PadLayout.QUICK) quickAccess();
                 break;
             case MotionEvent.ACTION_MOVE:
                 for (int n = 0; n < e.getPointerCount(); n++) {
+                    keys.move(e.getPointerId(n), e.getX(n), e.getY(n), e.getEventTime());
                     if (touch.move(e.getPointerId(n), e.getX(n), e.getY(n))) {
                         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     }
@@ -147,12 +235,17 @@ final class PadView extends View {
                 break;
             case MotionEvent.ACTION_CANCEL:
                 touch.clear();
+                keys.clear();
                 break;
             default:
                 return true;
         }
         host.others(e, touch);   // while a finger that lifts is still known as the gamepad's
         if (gone) touch.up(id, e.getEventTime());
+        if (keys.up(gone ? id : -1, e.getEventTime())) {
+            removeCallbacks(rolling);
+            postOnAnimation(rolling);
+        }
         tell();
         return true;
     }
@@ -172,6 +265,10 @@ final class PadView extends View {
             line.setStrokeWidth(1.6f * u);
             if (c.id == PadLayout.DPAD) {
                 cross(g, c, u);
+                continue;
+            }
+            if (c.id == PadLayout.BALL || c.id == PadLayout.WHEEL || c.id == PadLayout.WALK) {
+                ground(g, c, u);
                 continue;
             }
             if (c.round) {
@@ -194,8 +291,70 @@ final class PadView extends View {
             box.set(c.cx - c.hw, c.cy - c.hh, c.cx + c.hw, c.cy + c.hh);
             g.drawRoundRect(box, 9 * u, 9 * u, fill);
             g.drawRoundRect(box, 9 * u, 9 * u, line);
+            if (c.button != 0) {
+                mouseIcon(g, c, u, on);
+                continue;
+            }
+            if (c.key != 0) {
+                label(g, c, c.label, (c.label.length() > 2 ? 11 : 16) * u, on ? 0xFF101014 : 0xFFFFFFFF);
+                continue;
+            }
             label(g, c, name(c.id), (c.id == PadLayout.STEAM ? 10 : 16) * u, on ? 0xFF101014 : 0xFFFFFFFF);
         }
+    }
+
+    /** A pad or the walking stick, with the thumb where it is. */
+    private void ground(Canvas g, PadLayout.Control c, float u) {
+        fill.setColor(0x30000000);
+        float[] thumb = keys.thumb(c.id);
+        line.setColor(thumb != null ? 0xFFFFFFFF : 0xB0FFFFFF);
+        if (c.round) {
+            g.drawCircle(c.cx, c.cy, c.hw, fill);
+            g.drawCircle(c.cx, c.cy, c.hw, line);
+            text.setTextSize(15 * u);
+            text.setColor(0xFFFFFFFF);
+            float d = c.hw * 0.72f, mid = (text.ascent() + text.descent()) / 2;
+            g.drawText("W", c.cx, c.cy - d - mid, text);
+            g.drawText("S", c.cx, c.cy + d - mid, text);
+            g.drawText("A", c.cx - d, c.cy - mid, text);
+            g.drawText("D", c.cx + d, c.cy - mid, text);
+            float x = 0, y = 0;
+            if (thumb != null) {
+                x = thumb[0] - thumb[2];
+                y = thumb[1] - thumb[3];
+                float far = Math.max(c.hw, (float) Math.hypot(x, y));
+                x = x / far * c.hw * 0.5f;
+                y = y / far * c.hw * 0.5f;
+            }
+            fill.setColor(thumb != null ? 0x99FFFFFF : 0x60FFFFFF);
+            g.drawCircle(c.cx + x, c.cy + y, c.hw * 0.38f, fill);
+            return;
+        }
+        box.set(c.cx - c.hw, c.cy - c.hh, c.cx + c.hw, c.cy + c.hh);
+        g.drawRoundRect(box, 14 * u, 14 * u, fill);
+        g.drawRoundRect(box, 14 * u, 14 * u, line);
+        if (c.id == PadLayout.WHEEL) label(g, c, "↕", 24 * u, 0x80FFFFFF);
+        if (thumb == null) return;
+        fill.setColor(0x50FFFFFF);
+        g.drawCircle(Math.max(box.left, Math.min(box.right, thumb[0])), Math.max(box.top, Math.min(box.bottom, thumb[1])),
+                16 * u, fill);
+    }
+
+    /** A mouse with the button this is filled. */
+    private void mouseIcon(Canvas g, PadLayout.Control c, float u, boolean on) {
+        float w = 8 * u, h = 12 * u;
+        int ink = on ? 0xFF101014 : 0xFFFFFFFF;
+        box.set(c.cx - w, c.cy - h, c.cx + w, c.cy + h);
+        path.reset();
+        path.addRoundRect(box, w, w, Path.Direction.CW);
+        g.save();
+        g.clipPath(path);
+        fill.setColor(ink);
+        boolean left = c.button == InputWire.LEFT;
+        g.drawRect(left ? c.cx - w : c.cx, c.cy - h, left ? c.cx : c.cx + w, c.cy - 1 * u, fill);
+        g.restore();
+        line.setColor(ink);
+        g.drawPath(path, line);
     }
 
     private static String name(int id) {
@@ -208,6 +367,7 @@ final class PadView extends View {
             case PadLayout.STEAM: return "STEAM";
             case PadLayout.QUICK: return "•••";
             case PadLayout.MENU: return "▶";
+            case PadLayout.SWAP: return "⇄";
             default: return "⋮";
         }
     }

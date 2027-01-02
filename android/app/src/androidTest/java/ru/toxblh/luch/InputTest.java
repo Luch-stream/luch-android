@@ -260,7 +260,7 @@ public class InputTest {
             startSession(MirrorActivity.TOUCH_DIRECT);
             String name = MirrorSession.current.input.senderName;
             grant("touch,pointer,keyboard,gamepad");
-            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(true));
+            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(MirrorActivity.PAD_GAMEPAD));
             SystemClock.sleep(500);
             assertTrue("kept for this sender", context.getSharedPreferences("luch", Context.MODE_PRIVATE)
                     .getStringSet("screen_pad", new java.util.HashSet<>()).contains(name));
@@ -283,10 +283,58 @@ public class InputTest {
             touch(t, MotionEvent.ACTION_UP, 60, new float[][] {{a.cx, beside}});
             assertTrue("let go", lastPad(datagrams(300)).neutral());
 
-            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(false));
+            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(MirrorActivity.PAD_OFF));
             assertTrue("unplugged", !lastPad(datagrams(300)).connected);
         } finally {
             context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().remove("screen_pad").commit();
+        }
+    }
+
+    @Test
+    public void theTrackpadsAndKeysAreAMouseAndAKeyboard() throws Exception {
+        try {
+            startSession(MirrorActivity.TOUCH_DIRECT);
+            grant("touch,pointer,keyboard,gamepad");
+            instrumentation.runOnMainSync(() -> MirrorActivity.padForTest(MirrorActivity.PAD_GAMEPAD));
+            SystemClock.sleep(500);
+            PadLayout.Control swap = MirrorActivity.padLayout().get(PadLayout.SWAP);
+            long t = SystemClock.uptimeMillis();
+            touch(t, MotionEvent.ACTION_DOWN, 0, new float[][] {{swap.cx, swap.cy}});
+            touch(t, MotionEvent.ACTION_MOVE, 20, new float[][] {{swap.cx + 60, swap.cy + 300}});
+            touch(t, MotionEvent.ACTION_UP, 40, new float[][] {{swap.cx + 60, swap.cy + 300}});
+            SystemClock.sleep(300);
+            PadLayout l = MirrorActivity.padLayout();
+            assertTrue("the other layout", l.mouse);
+            for (byte[] d : datagrams(200)) {
+                byte[] r = record(d, 1);
+                assertTrue("the finger on ⇄ touches nothing else", r == null || r[0] == 0);
+            }
+
+            PadLayout.Control ball = l.get(PadLayout.BALL), walk = l.get(PadLayout.WALK);
+            t = SystemClock.uptimeMillis();
+            touch(t, MotionEvent.ACTION_DOWN, 0, new float[][] {{ball.cx, ball.cy}});
+            touch(t, MotionEvent.ACTION_POINTER_DOWN | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT, 0,
+                    new float[][] {{ball.cx, ball.cy}, {walk.cx, walk.cy}});
+            for (int i = 1; i <= 5; i++) {
+                touch(t, MotionEvent.ACTION_MOVE, 16 * i, new float[][] {{ball.cx + i * ball.hw / 6, ball.cy},
+                        {walk.cx, walk.cy - i * walk.hw / 5}});
+            }
+            List<byte[]> got = datagrams(200);
+            byte[] last = got.get(got.size() - 1), pointer = record(last, 2), keys = record(last, 3);
+            assertTrue("the mouse to the right", pointer != null && ByteBuffer.wrap(pointer).getInt(6) > 16 * 50);
+            assertEquals("no button", 0, pointer[0]);
+            int events = keys[2];
+            assertEquals("one key held", 1, keys[3 + 3 * events]);
+            assertEquals("W", 17, ByteBuffer.wrap(keys).getShort(4 + 3 * events));
+            touch(t, MotionEvent.ACTION_POINTER_UP | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT, 300,
+                    new float[][] {{ball.cx + ball.hw, ball.cy}, {walk.cx, walk.cy - walk.hw}});
+            touch(t, MotionEvent.ACTION_UP, 320, new float[][] {{ball.cx + ball.hw, ball.cy}});
+            got = datagrams(600);
+            keys = record(got.get(got.size() - 1), 3);
+            assertEquals("let go", 0, keys[3 + 3 * keys[2]]);
+        } finally {
+            context.getSharedPreferences("luch", Context.MODE_PRIVATE).edit().remove("screen_pad")
+                    .remove("screen_pad_mouse").commit();
         }
     }
 

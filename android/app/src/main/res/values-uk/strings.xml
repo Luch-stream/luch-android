@@ -201,6 +201,7 @@
     <string name="touch_pad">Дотик: тачпад</string>
     <string name="pad_off">Геймпад: немає</string>
     <string name="pad_on">Геймпад: на екрані</string>
+    <string name="pad_mouse">Майданчики й клавіші</string>
     <string name="takeover_ask">%s хоче показати інше. Зупинити те, що зараз на екрані, і дозволити?</string>
     <string name="direct_ask">%s хоче підключитися напряму (Wi-Fi Direct). Якщо зможе, телевізор залишиться й у своїй Wi-Fi мережі.</string>
     <!-- "Report a problem" (ProblemReport, ReportActivity): what went wrong, said or typed; a file to share, or sent
